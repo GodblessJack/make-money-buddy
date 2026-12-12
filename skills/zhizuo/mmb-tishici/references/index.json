@@ -1,0 +1,220 @@
+{
+  "版本": 1,
+  "说明": "提示词的检索索引：精选模板全文随包，分类索引只作出处与线索（MMB 不联网抓取），都没有时用五段结构组装。",
+  "视频类型": ["口播", "访谈", "跟拍"],
+  "类型关键词": {
+    "口播": ["口播", "talking head", "talking-head", "presenter", "数字人", "带货", "ugc", "新闻播报", "产品", "讲解", "种草"],
+    "访谈": ["访谈", "interview", "播客", "podcast", "采访", "街头", "对话", "对谈", "纪录片"],
+    "跟拍": ["跟拍", "walking", "walk", "vlog", "手持", "走路", "旅行", "mockumentary", "运动镜头", "街拍"]
+  },
+  "精选模板": [
+    {
+      "编号": "koubo-01",
+      "标题": "UGC creator review 六段结构（带货口播标准模板）",
+      "文件": "references/template-talking-head.md",
+      "小节": "1. UGC creator review 六段结构（带货口播标准模板）",
+      "类型": "口播",
+      "模型": ["Seedance 2.5", "Seedance 2.0"],
+      "关键词": ["带货", "ugc", "review", "口播", "产品", "种草", "creator"],
+      "摘要": "人物与产品双锁定，台词内嵌动作节拍；15 秒带货口播的标准六段结构。"
+    },
+    {
+      "编号": "koubo-02",
+      "标题": "数字人口播 persona 模板（固定主播全流程）",
+      "文件": "references/template-talking-head.md",
+      "小节": "2. 数字人口播 persona 模板（固定主播全流程）",
+      "类型": "口播",
+      "模型": ["Grok Video 1.5"],
+      "关键词": ["数字人", "主播", "固定人物", "persona", "参考图", "口播"],
+      "摘要": "同一人物反复出镜：一张参考图 + 一段台词，按 ≤15 秒分段生成。"
+    },
+    {
+      "编号": "koubo-03",
+      "标题": "数字人双引用模板（人物参考 + 音频参考）",
+      "文件": "references/template-talking-head.md",
+      "小节": "3. 数字人双引用模板（人物参考 + 音频参考）",
+      "类型": "口播",
+      "模型": ["即梦", "Seedance 2.0"],
+      "关键词": ["数字人", "音频参考", "音色", "双引用", "人物参考"],
+      "摘要": "给参考人物喂一段音频让其自然说出台词，音色跟着音频走。"
+    },
+    {
+      "编号": "koubo-04",
+      "标题": "音频驱动开口一句话模板（最简同构）",
+      "文件": "references/template-talking-head.md",
+      "小节": "4. 音频驱动开口一句话模板（最简同构）",
+      "类型": "口播",
+      "模型": ["Seedance 2.0"],
+      "关键词": ["音频驱动", "一句话", "参考图", "同构", "音频"],
+      "摘要": "参考人物 + 场景参考 + 音频，三引用一句话；与 pi-H3 音频驱动思路同构。"
+    },
+    {
+      "编号": "koubo-05",
+      "标题": "UGC creator review 完整分镜范例（墨镜 · 15s/9:16）",
+      "文件": "references/template-talking-head.md",
+      "小节": "5. UGC creator review 完整分镜范例（墨镜 · 15s/9:16）",
+      "类型": "口播",
+      "模型": ["MiniMax H3"],
+      "关键词": ["带货", "分镜", "墨镜", "ugc", "范例", "storyboard"],
+      "摘要": "模板 1 的完整落地范例：人物锁定 + 产品锁定 + 逐秒分镜 + 台词内嵌。"
+    },
+    {
+      "编号": "koubo-06",
+      "标题": "极简产品口播（一句话版）",
+      "文件": "references/template-talking-head.md",
+      "小节": "6. 极简产品口播（一句话版）",
+      "类型": "口播",
+      "模型": ["Veo 3"],
+      "关键词": ["产品", "极简", "一句话", "口播", "tiktok"],
+      "摘要": "风格锚点 + 人物动作 + 台词三件事；最快的产品口播写法。"
+    },
+    {
+      "编号": "koubo-07",
+      "标题": "Kling talking-head 七要素结构",
+      "文件": "references/template-talking-head.md",
+      "小节": "7. Kling talking-head 七要素结构",
+      "类型": "口播",
+      "模型": ["Kling 3.0", "Kling 4.0"],
+      "关键词": ["kling", "可灵", "七要素", "口播", "ugc"],
+      "摘要": "可灵全系口播/UGC：风格锚点、场景、光线、人物与产品、动作节拍、台词、负面词槽。"
+    },
+    {
+      "编号": "interview-01",
+      "标题": "街头访谈四段提示词链（问题阶梯法）",
+      "文件": "references/template-interview.md",
+      "小节": "1. 街头访谈四段提示词链（问题阶梯法）",
+      "类型": "访谈",
+      "模型": ["Seedance 2.0"],
+      "关键词": ["街头", "问题阶梯", "带货", "采访", "四段"],
+      "摘要": "承认 → 死产品 → 递入 → 裁决；60 秒成片由 4 条 prompt 顺序生成拼接。"
+    },
+    {
+      "编号": "interview-02",
+      "标题": "播客主持口播（完整 prompt）",
+      "文件": "references/template-interview.md",
+      "小节": "2. 播客主持口播（完整 prompt）",
+      "类型": "访谈",
+      "模型": ["Veo 3"],
+      "关键词": ["播客", "podcast", "主持", "麦克风", "耳机"],
+      "摘要": "正面静态镜头 + 麦克风低语 + 耳机 + 影棚灯光 + no subtitle；换台词即可复用。"
+    },
+    {
+      "编号": "interview-03",
+      "标题": "对话表演节拍（访谈/对话通用）",
+      "文件": "references/template-interview.md",
+      "小节": "3. 对话表演节拍（访谈/对话通用）",
+      "类型": "访谈",
+      "模型": ["Seedance 2.5", "Seedance 2.0"],
+      "关键词": ["对话", "对白", "双人", "表演", "反应链"],
+      "摘要": "声明语言、标说话人、把反应写成因果链、每个节拍收在明确的结束状态。"
+    },
+    {
+      "编号": "vlog-01",
+      "标题": "Handheld UGC vlog 六段结构（132 归档案例）",
+      "文件": "references/template-walking-vlog.md",
+      "小节": "1. Handheld UGC vlog 六段结构（132 归档案例）",
+      "类型": "跟拍",
+      "模型": ["Seedance 2.5", "Seedance 2.0"],
+      "关键词": ["vlog", "手持", "日常", "生活", "handheld", "ugc"],
+      "摘要": "用相机缺陷买真实感：手持晃动、对焦拉扯、曝光呼吸，同时显式关掉电影感修饰。"
+    },
+    {
+      "编号": "vlog-02",
+      "标题": "前后摄翻转行走 vlog（单镜头长拍的走路跟拍标杆）",
+      "文件": "references/template-walking-vlog.md",
+      "小节": "2. 前后摄翻转行走 vlog（单镜头长拍的走路跟拍标杆）",
+      "类型": "跟拍",
+      "模型": ["MiniMax H3"],
+      "关键词": ["走路", "跟拍", "翻转", "长镜头", "街拍", "walking", "vlog"],
+      "摘要": "自拍视角与后摄 POV 物理翻转，无剪辑长镜头；运动缺陷清单是核心。"
+    },
+    {
+      "编号": "vlog-03",
+      "标题": "超现实 mockumentary vlog（固定机位反转喜剧）",
+      "文件": "references/template-walking-vlog.md",
+      "小节": "3. 超现实 mockumentary vlog（固定机位反转喜剧）",
+      "类型": "跟拍",
+      "模型": ["Seedance 2.0"],
+      "关键词": ["mockumentary", "伪纪录片", "反转", "固定机位", "vlog"],
+      "摘要": "日常铺垫 → 超现实 glitch → 喜剧回收；时间码分段是 Seedance 多镜头标准写法。"
+    },
+    {
+      "编号": "vlog-04",
+      "标题": "走路跟拍通用要点（自整理）",
+      "文件": "references/template-walking-vlog.md",
+      "小节": "4. 走路跟拍通用要点（自整理）",
+      "类型": "跟拍",
+      "模型": ["通用"],
+      "关键词": ["跟拍", "走路", "运动镜头", "通用", "手持"],
+      "摘要": "镜头类型、真实感、防修饰、步速同步、转场、对焦与音频的通用约束。"
+    }
+  ],
+  "分类索引": {
+    "文件": "references/catalog.md",
+    "条目数": 41,
+    "分类": [
+      "口播（talking head / presenter）",
+      "访谈（interview / podcast）",
+      "跟拍 / Vlog（walking / handheld）",
+      "更多检索入口（泛库，按需检索口播/访谈/跟拍条目）",
+      "第三方策展网站",
+      "全文未抓取（降级条目汇总）"
+    ],
+    "说明": "索引里的链接只是出处与线索；MMB 不联网抓取。精选已收的条目有全文随包，其余条目用条目说明 + 五段结构现场组装。"
+  },
+  "五段结构": {
+    "文件": "references/structure.md",
+    "段": ["① 人物锁定段", "② 场景光线", "③ 镜头语言", "④ 动作节拍与台词", "⑤ 约束尾"]
+  },
+  "模型差异": {"文件": "references/by-model.md"},
+  "踩坑": {"文件": "references/failure-modes.md"},
+  "组装默认值": {
+    "类型": {
+      "口播": {
+        "人物": "参考图里的人物：脸型与五官、发型发色、服装、皮肤纹理与年龄感分项写；全程保持同一张脸、同一套衣服。",
+        "场景光线": "soft natural window light, bedroom or living room, daytime；光线要和手机拍摄的设备感一致。",
+        "镜头": "camera completely static, tripod-locked, subject centered, medium close-up；写清「镜头完全不动」，防止手伸向镜头。",
+        "约束尾": "9:16 vertical, 15 seconds, realistic hands, consistent face throughout, no subtitle, no watermark, native audio with room ambience。"
+      },
+      "访谈": {
+        "人物": "参考图里的受访者/主持人：面部特征、发型、服装与年龄感分项写；多人时每人一段锁定。",
+        "场景光线": "overcast daylight 或 soft studio three-point lighting；街头访谈禁 cine 词表，播客用影棚光。",
+        "镜头": "handheld at arm's length by the interviewer, chest height, one unbroken take；播客用 front static shot。",
+        "约束尾": "9:16 vertical, 15 seconds, natural pauses, real filler words, no subtitle, no watermark。"
+      },
+      "跟拍": {
+        "人物": "参考图里的出镜人：面部特征、发型、服装分项写；全程同一人物，走路速度与镜头同步。",
+        "场景光线": "自然 HDR 日光或阴天光；自动曝光与白平衡在阴影和阳光下会重新调整。",
+        "镜头": "handheld follow shot from behind / side tracking shot, natural hand micro-shake and walking bounce；禁 cut 与数字变焦转场。",
+        "约束尾": "9:16 vertical, 30 seconds, no cinematic bokeh, no film look, no color grading, no music track, no subtitle, no watermark。"
+      }
+    },
+    "场景": {
+      "带货": {
+        "镜头": "front-facing phone selfie view, arm's length distance, only a very slight natural sway",
+        "场景光线": "soft natural window light from camera-left, cozy home setting, no ring light, no studio lighting"
+      },
+      "数字人": {
+        "镜头": "same selfie framing as the reference, locked-off camera, no zoom",
+        "场景光线": "same lighting and outfit as the reference, quiet room tone"
+      },
+      "播客": {
+        "镜头": "front static shot at a desk, microphone visible, locked-off camera",
+        "场景光线": "soft studio three-point lighting, cozy podcast room"
+      },
+      "街头": {
+        "镜头": "handheld at arm's length, chest height, one unbroken take, off-center framing",
+        "场景光线": "overcast daylight, natural shadows, no dramatic lighting"
+      },
+      "走路": {
+        "镜头": "handheld follow shot from behind or side, camera pace matches walking pace",
+        "场景光线": "natural HDR daylight, auto exposure visibly re-adjusting between shade and sun"
+      }
+    },
+    "节拍": [
+      "0-2s: [动作：人物对镜头微笑，举起产品]",
+      "2-6s: [动作：镜头切近，手指产品细节]",
+      "6-10s: [动作：人物转向窗户光，展示使用动作]"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 640" width="360" height="640">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A1A2E"/>
+      <stop offset="100%" stop-color="#1E2433"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#FF6B35" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#FF6B35" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="360" height="640" fill="url(#g)"/>
+  <rect width="360" height="640" fill="url(#glow)"/>
+  <rect x="16" y="16" width="328" height="608" rx="12" fill="none" stroke="#F8FAFC" stroke-opacity="0.12"/>
+  <rect x="28" y="96" width="8" height="8" rx="2" fill="#FF6B35"/>
+  <text x="44" y="104" fill="#FF6B35" font-size="11" font-weight="700" letter-spacing="1.2" font-family="sans-serif">SOCIAL-MEDIA</text>
+  <text x="28" y="152" fill="#F8FAFC" font-size="19" font-weight="700" font-family="sans-serif">Short Reel — Day in the Life Cre</text>
+  <text x="28" y="192" fill="#F8FAFC" fill-opacity="0.65" font-size="12" font-family="sans-serif">1080×1920 · 15.0s</text>
+  <rect x="28" y="206" width="64" height="3" rx="1.5" fill="#FF6B35"/>
+  <rect x="28" y="330" width="304" height="42" rx="8" fill="#F8FAFC" fill-opacity="0.07" stroke="#FF6B35" stroke-opacity="0.35"/><circle cx="46" cy="351" r="5" fill="#FF6B35"/><text x="62" y="356" fill="#F8FAFC" fill-opacity="0.88" font-size="12" font-family="sans-serif">1 0–3s Bold hook text on</text><rect x="28" y="386" width="304" height="42" rx="8" fill="#F8FAFC" fill-opacity="0.07" stroke="#FF6B35" stroke-opacity="0.35"/><circle cx="46" cy="407" r="5" fill="#FF6B35"/><text x="62" y="412" fill="#F8FAFC" fill-opacity="0.88" font-size="12" font-family="sans-serif">2 3–7s Split-screen or q</text><rect x="28" y="442" width="304" height="42" rx="8" fill="#F8FAFC" fill-opacity="0.07" stroke="#FF6B35" stroke-opacity="0.35"/><circle cx="46" cy="463" r="5" fill="#FF6B35"/><text x="62" y="468" fill="#F8FAFC" fill-opacity="0.88" font-size="12" font-family="sans-serif">3 7–11s Bold typography </text>
+</svg>

@@ -1,0 +1,20 @@
+{
+  "name": "make-money-buddy",
+  "owner": {
+    "name": "GodblessJack",
+    "url": "https://github.com/GodblessJack"
+  },
+  "description": "Make Money Buddy：面向自媒体博主的 skill 集合，从选题、拆解、逐字稿、制作、剪辑到复盘。",
+  "plugins": [
+    {
+      "name": "make-money-buddy",
+      "source": "./",
+      "description": "Make Money Buddy：面向自媒体博主的 skill 集合，以单个包的形式交付给会员。",
+      "keywords": [
+        "content-creation",
+        "self-media",
+        "skills"
+      ]
+    }
+  ]
+}

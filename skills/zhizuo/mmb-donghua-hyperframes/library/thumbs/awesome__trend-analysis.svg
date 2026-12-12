@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" width="360" height="202">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1A1A1A"/>
+      <stop offset="100%" stop-color="#6B7280"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="360" height="202" fill="url(#g)"/>
+  <rect width="360" height="202" fill="url(#glow)"/>
+  <rect x="16" y="16" width="328" height="170" rx="12" fill="none" stroke="#F8FAFC" stroke-opacity="0.12"/>
+  <rect x="28" y="30" width="8" height="8" rx="2" fill="#F59E0B"/>
+  <text x="44" y="38" fill="#F59E0B" font-size="11" font-weight="700" letter-spacing="1.2" font-family="sans-serif">DATA-VISUALIZATION</text>
+  <text x="28" y="78" fill="#F8FAFC" font-size="19" font-weight="700" font-family="sans-serif">HyperFrames Prompt Template: Tre</text>
+  <text x="28" y="108" fill="#F8FAFC" fill-opacity="0.65" font-size="12" font-family="sans-serif">1920×1080 · 20.0s</text>
+  <rect x="28" y="122" width="64" height="3" rx="1.5" fill="#F59E0B"/>
+  
+</svg>

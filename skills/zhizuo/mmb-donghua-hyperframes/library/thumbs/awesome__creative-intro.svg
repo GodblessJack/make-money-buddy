@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 202" width="360" height="202">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0A0A0A"/>
+      <stop offset="100%" stop-color="#1D1A16"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="82%" cy="18%" r="60%">
+      <stop offset="0%" stop-color="#C9A96E" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#C9A96E" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="360" height="202" fill="url(#g)"/>
+  <rect width="360" height="202" fill="url(#glow)"/>
+  <rect x="16" y="16" width="328" height="170" rx="12" fill="none" stroke="#F8FAFC" stroke-opacity="0.12"/>
+  <rect x="28" y="30" width="8" height="8" rx="2" fill="#C9A96E"/>
+  <text x="44" y="38" fill="#C9A96E" font-size="11" font-weight="700" letter-spacing="1.2" font-family="sans-serif">CINEMATIC</text>
+  <text x="28" y="78" fill="#F8FAFC" font-size="19" font-weight="700" font-family="sans-serif">Creative Intro — 电影感创意开场</text>
+  <text x="28" y="108" fill="#F8FAFC" fill-opacity="0.65" font-size="12" font-family="sans-serif">SPEC 模板</text>
+  <rect x="28" y="122" width="64" height="3" rx="1.5" fill="#C9A96E"/>
+  <rect x="24" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="32" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">1 0-5s 全黑画面，</text><rect x="130" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="138" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">2 5-10s 光粒扩散</text><rect x="236" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="244" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">3 10-16s 文字淡</text>
+</svg>

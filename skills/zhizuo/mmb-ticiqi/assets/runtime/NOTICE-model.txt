@@ -1,0 +1,12 @@
+# 中文语音模型：出处、体积与许可证
+
+`vosk-model.tar.gz` 是把 `teleprompter/models/vosk-cn/model-part-00..02` 三段按顺序拼起来得到的完整 gzip 包
+（43,889,453 字节），解开后是 **vosk-model-small-cn-0.22**。包内的 `README` 只写了模型用途与 CER 结果，
+**没有许可证文件**。
+
+**结论**：这是 Vosk / Alphacephei 官方发布的 small Chinese 0.22 模型；Vosk 官方模型页把这类模型列为
+**Apache-2.0**，但本机没有离线证据（包内没有 LICENSE，收编来源也没有单独附）。因此本 skill 按 Apache-2.0 口径
+随包携带，同时把这一条列为**需要产品负责人 / 法务复核**的事项；复核不通过就换成明确许可的模型，或改成首次经会员同意再下载。
+
+体积代价：模型约 42 MB（压缩包 43.9 MB），语音库约 5.8 MB，镜头模型约 3.8 MB，MediaPipe WASM 约 30 MB；
+整个 `assets/runtime/` 约 82 MB，随发布包一起进公开仓库。

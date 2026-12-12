@@ -1,0 +1,12 @@
+.DS_Store
+Thumbs.db
+*.pyc
+__pycache__/
+
+# Python 测试与类型检查的缓存
+.pytest_cache/
+.mypy_cache/
+.venv/
+
+# Claude Code 在仓库里建的隔离工作区，不属于包
+.claude/worktrees/
