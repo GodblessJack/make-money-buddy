@@ -41,6 +41,11 @@ def _encode_path(relpath: str) -> str:
         encoded_parts.append("".join(out))
     return "/".join(encoded_parts)
 
+
+def encode_path(relpath: str) -> str:
+    """把相对路径按段做百分号编码（公开给工作台的其他页面拼链接用）。"""
+    return _encode_path(relpath)
+
 # 各域的中文显示名：会员在菜单里看到的是它，不是拼音目录名。没列出的目录原样显示，不漏。
 DOMAIN_NAMES: dict[str, str] = {
     "shipin": "我的视频",
@@ -50,6 +55,7 @@ DOMAIN_NAMES: dict[str, str] = {
     "pinwei": "我的品味",
     "huaxiang": "会员画像",
     "xuanti": "选题",
+    "xiangmu": "项目",
     "zhuizigao": "逐字稿",
     "ziliao": "飞书资料",
     "sucai": "视频素材",
@@ -369,6 +375,46 @@ def read_page(home: Path, domain: str, relpath: str) -> dict[str, Any]:
     }
 
 
+def _safe_root_page_path(home: Path, relpath: str) -> Path:
+    """把大脑根目录下的一页（如 USER.md）核成一个 .md 文件；只认根目录里的单个文件名。"""
+    check_relpath(relpath)
+    if "/" in relpath or "\\" in relpath:
+        raise Forbidden("只能看大脑里的 Markdown 页面。")
+    root = brain_root(home)
+    candidate = root / relpath
+    try:
+        resolved_root = root.resolve()
+        resolved = candidate.resolve()
+    except (OSError, ValueError) as error:
+        raise Forbidden(f"这一页看不了（{getattr(error, 'strerror', None) or error}）。") from error
+    if not _is_relative_to(resolved, resolved_root):
+        raise Forbidden("只能看大脑里的页面。")
+    if not resolved.is_file() or resolved.suffix != PAGE_SUFFIX:
+        raise NotFound(f"大脑里找不到这一页：{relpath}。")
+    return resolved
+
+
+def read_root_page(home: Path, relpath: str) -> dict[str, Any]:
+    """读大脑根目录下的一页（如 USER.md）的详情：字段、正文、时间线与标题。"""
+    path = _safe_root_page_path(home, relpath)
+    try:
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except (OSError, ValueError) as error:
+        raise Forbidden(f"这一页读不出来（{getattr(error, 'strerror', None) or error}）。") from error
+    fields, start = _parse_frontmatter(lines)
+    body, timeline = _body_and_timeline(lines, start)
+    return {
+        "域": "",
+        "域名": fields.get("页面") or "大脑",
+        "文件": relpath,
+        "相对路径": relpath,
+        "标题": _title_of(fields, body, Path(relpath).stem),
+        "字段": fields,
+        "正文": body,
+        "时间线": timeline,
+    }
+
+
 # ---- 渲染：本地 HTML（样式与脚本内联） ----
 
 STYLE = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--accent:#0969da;--button:#f6f8fa;--button-ink:#24292f}
@@ -555,7 +601,7 @@ def render_list(home: Path, domain: str) -> str:
     return _shell(f"{label} · 大脑记录", body, LIST_SCRIPT if rows else "")
 
 
-def _markdown(text: str) -> str:
+def markdown(text: str) -> str:
     """把一页的正文排成 HTML：标题、段落、列表、代码块、引用。全部转义，不执行任何 HTML。"""
     out: list[str] = []
     in_code = False
@@ -614,9 +660,8 @@ def _markdown(text: str) -> str:
     return "\n".join(out)
 
 
-def render_page(home: Path, domain: str, relpath: str) -> str:
-    """一页的详情：顶部字段卡片、排好版的 Markdown 正文、时间线区块、返回列表按钮。"""
-    page = read_page(home, domain, relpath)
+def _render_document(page: dict[str, Any], back_href: str, back_label: str) -> str:
+    """按页面数据渲染详情：字段卡片、Markdown 正文、时间线与返回按钮。"""
 
     def e(value: object) -> str:
         return html.escape(str(value), quote=True)
@@ -627,7 +672,7 @@ def render_page(home: Path, domain: str, relpath: str) -> str:
     cards = "".join(f"<div><dt>{e(key)}</dt><dd>{e(value)}</dd></div>" for key, value in shown)
     field_block = f'<dl class="fields">{cards}</dl>' if cards else ""
     body = page["正文"]
-    article = f"<article>{_markdown(body)}</article>" if body else '<article><p>（这一页没有正文。）</p></article>'
+    article = f"<article>{markdown(body)}</article>" if body else '<article><p>（这一页没有正文。）</p></article>'
     timeline = page["时间线"]
     timeline_block = ""
     if timeline:
@@ -635,7 +680,19 @@ def render_page(home: Path, domain: str, relpath: str) -> str:
         timeline_block = f'<section class="timeline"><h2>时间线</h2><ul>{items}</ul></section>'
     body_html = (
         f'<div class="wrap"><div class="head"><h1>{e(page["标题"])}</h1>'
-        f'<span class="crumb"><a class="btn" href="/brain/list/{e(domain)}">返回 {e(page["域名"])} 列表</a></span></div>'
+        f'<span class="crumb"><a class="btn" href="{e(back_href)}">{e(back_label)}</a></span></div>'
         f"{field_block}{article}{timeline_block}</div>"
     )
     return _shell(f'{page["标题"]} · {page["域名"]}', body_html)
+
+
+def render_page(home: Path, domain: str, relpath: str) -> str:
+    """一页的详情：顶部字段卡片、排好版的 Markdown 正文、时间线区块、返回列表按钮。"""
+    page = read_page(home, domain, relpath)
+    return _render_document(page, f"/brain/list/{encode_path(domain)}", f"返回 {page['域名']} 列表")
+
+
+def render_root_page(home: Path, relpath: str) -> str:
+    """大脑根目录下的一页（如 USER.md）的详情：与普通详情页一样，返回「关于我」。"""
+    page = read_root_page(home, relpath)
+    return _render_document(page, "/about", "返回关于我")

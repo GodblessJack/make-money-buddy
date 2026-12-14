@@ -100,11 +100,13 @@ def create(
     cover: str = "",
     copy: str = "",
     timeline: str,
+    project: str = "",
 ) -> Path:
     """给一条视频建内容记录（brain/shipin/<编号>.md），返回那一页的位置。
 
     stage 是主线六格之一或「已发布」；video/script/cover/copy 是关联四件套（相对 ~/.mmb/ 的路径），
     还没有的留空；link 是发布链接，没发留空。timeline 是时间线的第一条（谁：做了什么）。
+    project 是所属项目的编号（如 p001），给了就写进 frontmatter 的「项目」。
     已经存在同一编号的页面时不覆盖——那是另一条视频了，调用方该走 update。
     """
     if stage not in STAGES:
@@ -128,6 +130,8 @@ def create(
         "封面": cover,
         "文案": copy,
     }
+    if project:
+        fields["项目"] = project
     text = brain.page(
         fields,
         f"内容记录：{title}",

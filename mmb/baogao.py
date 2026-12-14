@@ -684,6 +684,7 @@ def write(
     serial: str | None,
     pages: list[str],
     files: Mapping[str, Path] | None = None,
+    project: str = "",
 ) -> tuple[Path, str, int]:
     """渲染主稿并写成交付物，返回（交付物的目录，标题，版本）。
 
@@ -721,6 +722,8 @@ def write(
         "大脑页面": linked,
         "来源": given,
     }
+    if project:
+        manifest["项目"] = project
     placed = deliverable.write(home, SKILL, f"{serial}-v{version}", manifest, html, files=files)
     return placed, title, version
 

@@ -38,7 +38,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import baogao, brain, deliverable, shipin, shouquan
+from . import baogao, brain, deliverable, shipin, shouquan, xiangmu
 from .links import show
 from .shipin import DataPoint
 from .usage import Parser
@@ -166,9 +166,20 @@ def validated_new(home: Path, title: str, platform: str) -> tuple[str, str]:
     return clean_title, clean_platform
 
 
-def create_record(home: Path, title: str, platform: str, reason: str = "会员交付了平台后台数据，建档") -> Record:
+def create_record(
+    home: Path,
+    title: str,
+    platform: str,
+    reason: str = "会员交付了平台后台数据，建档",
+    project: str = "",
+) -> Record:
     """给一条还没有记录的视频建档（阶段直接是「复盘」），返回那一页。"""
     clean_title, clean_platform = validated_new(home, title, platform)
+    try:
+        claimed = xiangmu.claim(home, project=project.strip(), title=clean_title, platform=clean_platform)
+    except xiangmu.XiangmuError as error:
+        raise FupanError(str(error)) from error
+    project_serial = claimed.serial if claimed is not None else ""
     serial = shipin.next_serial(home)
     path = shipin.create(
         home,
@@ -178,7 +189,13 @@ def create_record(home: Path, title: str, platform: str, reason: str = "会员�
         stage=REVIEW,
         video="",
         timeline=f"{brain.today()} {LOG_ACTOR}：{reason}（阶段「复盘」）。",
+        project=project_serial,
     )
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, brain_page=f"brain/shipin/{serial}.md")
+        except xiangmu.XiangmuError as error:
+            raise FupanError(f"内容记录建好了，但项目页没挂上：{error}") from error
     return _record_of(path)
 
 
@@ -535,6 +552,7 @@ def save(
     images: Sequence[Path],
     report: Path | None,
     origin: tuple[str, str] | None = None,
+    project: str = "",
 ) -> Saved:
     """追加数据点（阶段只前进），有报告主稿就经 mmb-baogao 渲染，最后写工作日志。
 
@@ -547,6 +565,12 @@ def save(
             f"{brain.today()} {LOG_ACTOR}：授权读取（{label}）取数，得到 {len(points)} 个数据点；"
             f"取数日期 {fetched_on}，数据点来源里已标注。"
         )
+    chosen = project.strip() or (brain.read_field(record.path, "项目") or "")
+    try:
+        claimed = xiangmu.claim(home, project=chosen, title=record.title, platform=record.platform)
+    except xiangmu.XiangmuError as error:
+        raise FupanError(str(error)) from error
+    project_serial = claimed.serial if claimed is not None else ""
     added, advanced = append(
         record,
         points,
@@ -554,6 +578,11 @@ def save(
         extra_entries=extra,
         dedupe_ignoring_date=origin is not None,
     )
+    if project_serial and (brain.read_field(record.path, "项目") or "") != project_serial:
+        try:
+            shipin.update(record.path, {"项目": project_serial}, [])
+        except shipin.ShipinError as error:
+            raise FupanError(str(error)) from error
     placed: Path | None = None
     version = 0
     if report is not None:
@@ -563,6 +592,7 @@ def save(
                 report.expanduser(),
                 None,
                 [f"brain/shipin/{record.serial}.md"],
+                project=project_serial,
             )
         except (baogao.ReportError, deliverable.DeliverableError, OSError) as error:
             raise FupanError(
@@ -570,6 +600,13 @@ def save(
                 f"  {error}\n"
                 "照提示修好主稿，再加 --报告 运行一次；数据点不会重复追加。"
             ) from error
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, brain_page=f"brain/shipin/{record.serial}.md")
+            if placed is not None:
+                xiangmu.attach(home, project_serial, manifest=placed / deliverable.MANIFEST)
+        except xiangmu.XiangmuError as error:
+            raise FupanError(f"复盘写进大脑了，但项目页没挂上：{error}") from error
     did = f"复盘 {record.serial}《{record.title}》：追加 {added} 个数据点"
     if placed is not None:
         did += f"，报告第 {version} 版"
@@ -750,6 +787,7 @@ USAGE = (
     "  --记录 编号           把数据写进哪条内容记录（先不带参数运行看看有哪些编号）\n"
     "  --新建 标题           这条视频还没有内容记录：跟会员确认后建一条（要一起给 --平台）\n"
     "  --平台 平台           --新建 时的平台，例如 抖音、小红书、视频号\n"
+    "  --项目 项目编号       显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领\n"
     "  --图片 文件           会员给的截图，可以重复写；只校验并把路径摆出来，看图是 agent 的活\n"
     "  --报告 主稿.md        复盘报告主稿：五节齐全、每节写清来源，经 mmb-baogao 渲染进工作台\n"
     "  --授权 通道           授权读取：browser（抖音 / 小红书 / 视频号浏览器读取）或 cli（抖音官方 CLI）\n"
@@ -774,6 +812,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--记录", dest="record", metavar="编号", help="内容记录的编号")
     parser.add_argument("--新建", dest="new_title", metavar="标题", help="还没有内容记录时建一条")
     parser.add_argument("--平台", dest="platform", metavar="平台", help="--新建 时的平台")
+    parser.add_argument("--项目", dest="project", metavar="项目编号", default="", help="显式挂到哪个项目（例如 p001）")
     parser.add_argument("--图片", dest="images", action="append", default=[], metavar="文件", help="会员给的截图，可以重复写")
     parser.add_argument("--报告", dest="report", metavar="主稿.md", help="复盘报告主稿")
     parser.add_argument(
@@ -827,7 +866,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
             parser.error("--数量 只跟 --授权 cli 一起用。")
         if args.port != 9222:
             parser.error("--调试端口 只跟 --授权 browser 一起用。")
-    if not (args.check or args.save or args.channel) and (args.record or args.new_title or args.platform or args.report):
+    if not (args.check or args.save or args.channel) and (args.record or args.new_title or args.platform or args.report or args.project):
         parser.error("只校验截图用 --图片；要把数据写进大脑，加 --check、--save 或 --授权。")
     if args.channel and not 1 <= args.count <= 30:
         parser.error("--数量 要在 1 到 30 之间（官方 CLI 一次最多 30 条）。")
@@ -876,8 +915,10 @@ def run_authorized(home: Path, args: argparse.Namespace) -> int:
         )
         return 0
     if record is None:
-        record = create_record(home, title, platform, reason=f"授权读取（{reading.label}）取数后建档")
-    saved = save(home, record, points, (), report, origin=origin)
+        record = create_record(
+            home, title, platform, reason=f"授权读取（{reading.label}）取数后建档", project=str(args.project or "")
+        )
+    saved = save(home, record, points, (), report, origin=origin, project=str(args.project or ""))
     print(saved_text(saved))
     return 0
 
@@ -915,7 +956,7 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             if args.check:
                 print(check_text(points, warnings, None, (title, platform), images, report_checked))
                 return 0
-            record = create_record(home, title, platform)
+            record = create_record(home, title, platform, project=str(args.project or ""))
         else:
             record = resolve_record(home, str(args.record))
             _checked_stage(record)
@@ -923,12 +964,12 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
                 print(check_text(points, warnings, record, None, images, report_checked))
                 return 0
 
-        saved = save(home, record, points, images, report)
+        saved = save(home, record, points, images, report, project=str(args.project or ""))
         print(saved_text(saved))
     except (FupanError, shouquan.ShouquanError) as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或交付物时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:

@@ -742,6 +742,7 @@ def write(
     source_audio: Path | None = None,
     removed_count: int | None = None,
     removed_seconds: float | None = None,
+    project_serial: str = "",
 ) -> tuple[Path, str, int]:
     """把审查页写成交付物（成片或剪后音频随页复制进目录，可选带上原片音频试听），返回（交付物的目录，编号，版本）。
 
@@ -794,5 +795,7 @@ def write(
         "本地接口": list(LOCAL_APIS),
         "QA": qa_note,
     }
+    if project_serial:
+        manifest["项目"] = project_serial
     placed = deliverable.write(home, SKILL, f"{serial}-v{version}", manifest, html, files=files)
     return placed, serial, version

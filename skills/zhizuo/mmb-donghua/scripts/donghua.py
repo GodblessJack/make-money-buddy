@@ -27,9 +27,9 @@ def find_repo(script: Path) -> Path | None:
     return None
 
 
-def inspect(repo: Path, home: Path) -> dict[str, Any]:
+def inspect(repo: Path, home: Path, project: str = "") -> dict[str, Any]:
     sys.path.insert(0, str(repo))
-    from mmb import brain
+    from mmb import brain, xiangmu
 
     broot = brain.folder(home)
     init = brain.initialized(home)
@@ -58,6 +58,15 @@ def inspect(repo: Path, home: Path) -> dict[str, Any]:
             }
         )
 
+    projects = [one.as_dict() for one in xiangmu.find(home)]
+    claimed: object = None
+    if project.strip():
+        try:
+            found = xiangmu.claim(home, project=project, create=False)
+            claimed = found.as_dict() if found is not None else None
+        except xiangmu.XiangmuError as error:
+            claimed = {"错误": str(error)}
+
     return {
         "brain_initialized": init,
         "account": account,
@@ -65,6 +74,8 @@ def inspect(repo: Path, home: Path) -> dict[str, Any]:
         "recent_scripts": recent_scripts,
         "recent_logs": recent_logs,
         "editions": editions,
+        "projects": projects,
+        "claimed_project": claimed,
     }
 
 
@@ -77,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="动画门面启动：查更新、读大脑与可用版本")
     ap.add_argument("--home", help="家目录（默认当前用户家目录，测试用）")
     ap.add_argument("--json", action="store_true", help="以 JSON 输出")
+    ap.add_argument("--project", "--项目", dest="project", default="", help="会员点名要接着做的项目（编号或标题）")
     ap.add_argument("--no-watch", action="store_true", help="跳过更新提醒（测试用）")
     args = ap.parse_args(argv)
 
@@ -96,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
             print()
 
     home = Path(args.home).expanduser() if args.home else Path.home()
-    info = inspect(repo, home)
+    info = inspect(repo, home, str(args.project or ""))
 
     if args.json:
         print(json.dumps(info, ensure_ascii=False, indent=2))
@@ -117,6 +129,15 @@ def main(argv: list[str] | None = None) -> int:
         print("\n近期工作日志：")
         for line in info["recent_logs"]:
             print(f"  - {line}")
+    if info["claimed_project"]:
+        claimed = info["claimed_project"]
+        if isinstance(claimed, dict) and "错误" in claimed:
+            print(f"\n指定的项目：{claimed['错误']}")
+        elif isinstance(claimed, dict):
+            print(f"\n指定要接着做的项目：{claimed.get('编号', '')}《{claimed.get('标题', '')}》（阶段：{claimed.get('阶段', '')}）——转交版本时把项目编号一起带过去")
+    elif info["projects"]:
+        listed = "；".join(f"{one['编号']}《{one['标题']}》（{one['阶段']}）" for one in info["projects"][-5:])
+        print(f"\n大脑里的项目（最近几条）：{listed}")
     return 0
 
 

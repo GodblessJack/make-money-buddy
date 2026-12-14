@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from . import brain, deliverable, shipin, zhuizigao
+from . import brain, deliverable, shipin, xiangmu, zhuizigao
 from .links import show
 from .text import flatten
 from .usage import entry_command
@@ -176,11 +176,12 @@ class Copy:
     versions: tuple[Version, ...]
     record: str = ""
     note: str = ""
+    project: str = ""
     unknown: tuple[str, ...] = ()
 
 
 # 文案文件里认识的项；别的项多半是写错了名字，说一声、不采用。
-KNOWN_KEYS = frozenset({"标题", "CTA", "内容记录", "平台版本", "备注"})
+KNOWN_KEYS = frozenset({"标题", "CTA", "内容记录", "平台版本", "备注", "项目"})
 KNOWN_VERSION_KEYS = frozenset({"平台", "标题", "首句", "正文", "标签", "置顶评论候选"})
 
 
@@ -284,6 +285,7 @@ def parse_copy(data: object, where: str) -> Copy:
         versions=versions,
         record=record,
         note=_text(data, "备注", SPOT_LIMIT, where),
+        project=_text(data, "项目", SPOT_LIMIT, where),
         unknown=tuple(sorted(str(key) for key in data if key not in KNOWN_KEYS)),
     )
 
@@ -965,9 +967,31 @@ def merge_copy(old: str | None, new: str) -> str:
     return shipin.merge_link(old, f"/{SKILL}/", new)
 
 
-def save(home: Path, skill: Path, copy: Copy, asked_record: str) -> str:
+def resolve_project(home: Path, copy: Copy, record: str, explicit: str = "") -> str:
+    """这份文案挂到哪个项目：显式指定优先，其次内容记录挂的项目，最后按内容记录标题/文案标题找或建。"""
+    chosen = " ".join(str(explicit or copy.project).split())
+    record_project = ""
+    record_title = ""
+    platform = ""
+    if record:
+        page = shipin.page_path(home, record)
+        if page.is_file():
+            record_project = brain.read_field(page, "项目") or ""
+            record_title = brain.read_field(page, "标题") or ""
+            platform = brain.read_field(page, "平台") or ""
+    if not chosen:
+        chosen = record_project
+    try:
+        project = xiangmu.claim(home, project=chosen, title=record_title or copy.title, platform=platform)
+    except xiangmu.XiangmuError as error:
+        raise CopyError(str(error)) from error
+    return project.serial if project is not None else ""
+
+
+def save(home: Path, skill: Path, copy: Copy, asked_record: str, project: str = "") -> str:
     """核对之后保存：文案页交付物、内容记录的「文案」、工作日志一条。先出页面，页面没出成就不动大脑。"""
     reviewed = review(home, skill, copy, asked_record)
+    project_serial = resolve_project(home, copy, reviewed.record, project)
     html = render(copy, reviewed)
     problems = deliverable.self_contained(html)
     if problems:
@@ -987,6 +1011,8 @@ def save(home: Path, skill: Path, copy: Copy, asked_record: str) -> str:
         "大脑页面": pages,
         "摘要": "小红书与抖音两版发布文案（标题、首句、正文、标签、置顶评论候选、唯一 CTA）",
     }
+    if project_serial:
+        manifest["项目"] = project_serial
     try:
         placed = deliverable.write(home, SKILL, f"{reviewed.number}-v{reviewed.version}", manifest, html)
     except (deliverable.DeliverableError, OSError) as error:
@@ -998,12 +1024,23 @@ def save(home: Path, skill: Path, copy: Copy, asked_record: str) -> str:
         try:
             rel = placed.relative_to(home / ".mmb").as_posix()
             old = brain.read_field(page, "文案")
-            shipin.update(page, {"文案": merge_copy(old, rel)}, f"{brain.today()} 发布文案：给《{copy.title}》写了小红书与抖音两版文案，文案页第 {reviewed.version} 版。")
+            fields: dict[str, str] = {"文案": merge_copy(old, rel)}
+            if project_serial and (brain.read_field(page, "项目") or "") != project_serial:
+                fields["项目"] = project_serial
+            shipin.update(page, fields, f"{brain.today()} 发布文案：给《{copy.title}》写了小红书与抖音两版文案，文案页第 {reviewed.version} 版。")
             record_note = f"  内容记录：{show(page)} 的「文案」已更新（阶段没动）"
         except (shipin.ShipinError, brain.BrainError, ValueError) as error:
             record_note = f"  注意：内容记录没更新（{error}）。文案页已经出好了；要关联，带上 --记录 编号重出一版。"
     else:
         record_note = "  内容记录：这次没有关联——大脑里没有标题对得上的内容记录；要关联就带上 --记录 编号重出一版。"
+
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, manifest=placed / deliverable.MANIFEST)
+            if reviewed.record:
+                xiangmu.attach(home, project_serial, brain_page=f"brain/shipin/{reviewed.record}.md")
+        except xiangmu.XiangmuError as error:
+            raise CopyError(f"文案页做好了，但项目页没挂上：{error}") from error
 
     unlogged = ""
     try:
@@ -1149,6 +1186,7 @@ USAGE = (
     "\n"
     "选项：\n"
     "  --记录 编号           这条成片的内容记录（brain/shipin/ 的编号；不写就按标题找）\n"
+    "  --项目 项目编号       显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领\n"
     "  -h, --help            看这份用法说明\n"
     "\n"
     "文案文件是一份 UTF-8 的 JSON，格式见 SKILL.md。\n"
@@ -1163,6 +1201,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--check", metavar="文案文件", help="只核对不保存")
     parser.add_argument("--save", metavar="文案文件", help="核对并保存")
     parser.add_argument("--记录", dest="record", metavar="编号", default=None, help="这条成片的内容记录编号")
+    parser.add_argument("--项目", dest="project", metavar="项目编号", default=None, help="显式挂到哪个项目（例如 p001）")
     args = parser.parse_args(argv)
     if sum(1 for done in (args.check, args.save) if done) > 1:
         parser.error("--check、--save 一次只能给一个。")
@@ -1182,13 +1221,13 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
         elif args.check or args.save:
             copy = read_copy(str(args.save or args.check))
             asked = str(args.record or "")
-            said = save(home, skill, copy, asked) if args.save else check(home, skill, copy, asked)
+            said = save(home, skill, copy, asked, str(args.project or "")) if args.save else check(home, skill, copy, asked)
         else:
             said = brief(home, skill)
     except CopyError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, shipin.ShipinError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, shipin.ShipinError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或交付物时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:

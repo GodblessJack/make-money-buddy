@@ -171,14 +171,14 @@ def workbench_usage() -> str:
 def gbrain_usage() -> str:
     return (
         f"用法：{entry_command('gbrain')}            让大脑有检索：没装就按钉住版本直接安装，并登记同步\n"
-        f"      {entry_command('gbrain --check')}    只看状态：装没装、索引登没登记\n"
+        f"      {entry_command('gbrain --check')}    只看状态：装没装、索引登没登记、多少页、上次同步\n"
         f"      {entry_command('gbrain --yes')}      版本对不上时按钉住版本重装（兼容参数）\n"
         "\n"
         "gbrain 是可选的外部索引层：不装也能用，大脑照常读写 Markdown（纯文件模式）。\n"
         "安装按 MMB 钉住的版本走，要联网；没网、装不上、超时都自动降级，不卡死。\n"
         "\n"
         "选项：\n"
-        "  --check               只看状态，不改任何东西\n"
+        "  --check               只看状态（含已索引页数与最近同步时间），不改任何东西\n"
         "  --yes                 版本对不上时按钉住版本重装（兼容旧调用）\n"
         f"{HELP_LINE}"
     )

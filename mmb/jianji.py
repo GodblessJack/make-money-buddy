@@ -40,7 +40,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from . import atomic, brain, deliverable, edl, fusion, ngscan, qa, shencha, shipin, zhuanxie
+from . import atomic, brain, deliverable, edl, fusion, ngscan, qa, shencha, shipin, xiangmu, zhuanxie
 from .links import show
 from .tools import RESTART, find_tool
 from .usage import entry_command
@@ -1136,7 +1136,60 @@ def _ensure_source_audio(folder: Path, probed: Probe) -> Path | None:
     return target if target.is_file() else None
 
 
-def preview(home: Path, skill: Path, given: str, script_ref: str | None, mode: str | None = None) -> str:
+def _script_page(home: Path, script_ref: str) -> Path | None:
+    """--逐字稿 给的大脑页面：绝对路径、brain/zhuizigao/...、zhuizigao/... 或只给文件名都认。"""
+    text = script_ref.strip()
+    if not text:
+        return None
+    candidates = [
+        Path(text).expanduser(),
+        home / ".mmb" / text,
+        brain.folder(home) / text,
+        brain.folder(home) / "zhuizigao" / Path(text).name,
+    ]
+    return next((spot for spot in candidates if spot.is_file()), None)
+
+
+def resolve_preview_project(
+    home: Path,
+    name: str,
+    script_ref: str | None,
+    explicit: str = "",
+    record: Path | None = None,
+    platform: str = "",
+) -> str:
+    """审查页这条作品挂到哪个项目：显式指定优先，其次逐字稿挂的项目/选题、内容记录挂的项目，最后按标题找/建。"""
+    chosen = explicit.strip()
+    topic = ""
+    script_project = ""
+    if script_ref:
+        page = _script_page(home, script_ref)
+        if page is not None:
+            script_project = brain.read_field(page, "项目") or ""
+            if not script_project:
+                topic = brain.read_field(page, "关联选题") or ""
+        else:
+            topic = script_ref
+    record_project = ""
+    if record is not None and record.is_file():
+        record_project = brain.read_field(record, "项目") or ""
+    if not chosen:
+        chosen = script_project or record_project
+    try:
+        project = xiangmu.claim(home, project=chosen, topic=topic, title=name, platform=platform)
+    except xiangmu.XiangmuError as error:
+        raise EditError(str(error)) from error
+    return project.serial if project is not None else ""
+
+
+def preview(
+    home: Path,
+    skill: Path,
+    given: str,
+    script_ref: str | None,
+    mode: str | None = None,
+    project: str = "",
+) -> str:
     """出审查页：支持音频预览版（只有 cut-audio.m4a 就能出）和视频成片版（出了 cut.mp4 放视频）。
 
     同时把精简原片音频带进交付物，点已剪行可直接试听原音频片段。顺手把内容记录（brain/shipin/）
@@ -1220,6 +1273,17 @@ def preview(home: Path, skill: Path, given: str, script_ref: str | None, mode: s
                 qa_lines.append("  音频快审疑点：" + "；".join(str(problem) for problem in problems))
     source_audio = _ensure_source_audio(folder, probed)
     title = f"《{name}》剪口播审查"
+    root = brain.folder(home)
+    account = root / brain.ACCOUNT_PAGE
+    platform = (brain.read_field(account, "平台") or "") if account.is_file() else ""
+    known_reviews = shencha.existing(home)
+    serial_hint = (
+        max(known_reviews[str(folder)], key=lambda item: item[0])[1]
+        if str(folder) in known_reviews
+        else shencha.next_serial(home)
+    )
+    record_hint = shipin.page_path(home, serial_hint)
+    project_serial = resolve_preview_project(home, name, script_ref, project, record_hint, platform)
     try:
         placed, serial, version = shencha.write(
             home,
@@ -1238,14 +1302,14 @@ def preview(home: Path, skill: Path, given: str, script_ref: str | None, mode: s
             source_audio=source_audio,
             removed_count=removed_count,
             removed_seconds=removed_seconds,
+            project_serial=project_serial,
         )
     except deliverable.DeliverableError as error:
         raise EditError(str(error)) from error
     media_name = shencha.AUDIO_NAME if media_mode == "audio" else shencha.VIDEO_NAME
     media_rel = f"deliverables/{shencha.SKILL}/{serial}-v{version}/{media_name}"
     record = shipin.page_path(home, serial)
-    root = brain.folder(home)
-    platform = brain.read_field(root / brain.ACCOUNT_PAGE, "平台") or "（还没填）"
+    platform = platform or "（还没填）"
     mode_label = "音频预览版" if media_mode == "audio" else "视频成片版"
     timeline = (
         f"{brain.today()} 剪口播：剪完《{name}》（原片 {probed.duration:.0f} 秒 → 剪后 {cut_duration:.0f} 秒，"
@@ -1261,9 +1325,31 @@ def preview(home: Path, skill: Path, given: str, script_ref: str | None, mode: s
             fields["成片"] = media_rel
         if current not in shipin.STAGES or shipin.STAGES.index(current) <= shipin.STAGES.index("剪辑"):
             fields["阶段"] = "剪辑"
+        if project_serial and (brain.read_field(record, "项目") or "") != project_serial:
+            fields["项目"] = project_serial
         shipin.update(record, fields, timeline)
     else:
-        shipin.create(home, serial=serial, title=name, platform=platform, stage="剪辑", video=media_rel, script=script_ref or "", timeline=timeline)
+        shipin.create(
+            home,
+            serial=serial,
+            title=name,
+            platform=platform,
+            stage="剪辑",
+            video=media_rel,
+            script=script_ref or "",
+            timeline=timeline,
+            project=project_serial,
+        )
+    if project_serial:
+        try:
+            xiangmu.attach(
+                home,
+                project_serial,
+                brain_page=f"brain/shipin/{serial}.md",
+                manifest=placed / deliverable.MANIFEST,
+            )
+        except xiangmu.XiangmuError as error:
+            raise EditError(f"审查页和内容记录写好了，但项目页没挂上：{error}") from error
     pending = pending_of(folder)
     lines = [
         f"审查页出好了：{title}，第 {version} 版（{mode_label}）",
@@ -1474,6 +1560,7 @@ USAGE = (
     "      python3 jianji.py verify 工程      ffprobe 核视频成片，记一条工作日志\n"
     "      python3 jianji.py qa 工程          视频成片完整 QA（技术指标 + 成片回查）\n"
     "      python3 jianji.py preview 工程     出审查页（仅有剪后音频时出音频版，出了 cut.mp4 时出视频版）\n"
+    "                                          可带 --逐字稿 路径 与 --项目 p001 认领所属项目\n"
     "      python3 jianji.py apply-marks 工程 读取审查页一键提交的 review-marks.json 并改剪辑表\n"
     "      python3 jianji.py amend 工程       改剪辑表（--剪 起-止 / --恢复 起-止 / --from-marks）\n"
     "\n"
@@ -1530,11 +1617,12 @@ def parse_args(argv: list[str]) -> tuple[str, Any]:
         parser.add_argument("工程")
         parser.add_argument("--逐字稿", default=None, help="这条视频关联的逐字稿（大脑里的页面，如 brain/zhuizigao/001-v1.md）")
         parser.add_argument("--模式", default=None, help="强制指定审查页模式：音频 或 视频（默认自动选最新）")
+        parser.add_argument("--项目", dest="project", default="", help="显式挂到哪个项目（例如 p001）；不写就按逐字稿/标题认领")
         args = parser.parse_args(rest)
         mode = getattr(args, "模式")
         if mode is not None and mode not in ("音频", "视频"):
             raise EditError(f"--模式 只认「音频」或「视频」，收到的是「{mode}」。")
-        return command, (str(getattr(args, "工程")), getattr(args, "逐字稿"), mode)
+        return command, (str(getattr(args, "工程")), getattr(args, "逐字稿"), mode, str(getattr(args, "project") or ""))
     if command == "amend":
         parser = Parser(prog=entry, usage_text=USAGE, entry=entry)
         parser.add_argument("工程")
@@ -1588,12 +1676,12 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
         elif command == "qa":
             said = quality(home, args[0], args[1], args[2])
         elif command == "preview":
-            said = preview(home, skill, args[0], args[1], args[2])
+            said = preview(home, skill, args[0], args[1], args[2], args[3])
         elif command == "apply-marks":
             said = apply_marks(home, args[0])
         else:
             said = amend(home, args[0], args[1], args[2], from_marks=args[3])
-    except (EditError, qa.QAError, shipin.ShipinError) as error:
+    except (EditError, qa.QAError, shipin.ShipinError, xiangmu.XiangmuError) as error:
         print(f"问题：{error}")
         return 1
     except (brain.BrainError, OSError) as error:

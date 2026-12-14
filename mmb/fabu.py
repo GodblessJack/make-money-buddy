@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import brain, fabuwenan, shipin, shouquan, tools
+from . import brain, fabuwenan, shipin, shouquan, tools, xiangmu
 from .links import show
 
 # 这个 skill 的名字；日志与给会员看的位置按它写。
@@ -437,7 +437,7 @@ def fill_guidance(report: FillReport) -> str:
 
 # ---- 发布之后：阶段推进与链接 ----
 
-def record_publish(home: Path, serial: str, platform: str, link: str = "") -> str:
+def record_publish(home: Path, serial: str, platform: str, link: str = "", project: str = "") -> str:
     """会员亲手点了发布之后：把内容记录推进到「已发布」，写进链接与时间线，工作日志留一条。
 
     阶段只前进不倒退：已经走到「复盘」的记录保持「复盘」，不拽回来。
@@ -458,6 +458,13 @@ def record_publish(home: Path, serial: str, platform: str, link: str = "") -> st
     title = brain.read_field(path, "标题") or f"第 {number} 条"
     current = brain.read_field(path, "阶段") or ""
 
+    chosen = project.strip() or (brain.read_field(path, "项目") or "")
+    try:
+        claimed = xiangmu.claim(home, project=chosen, title=title, platform=key)
+    except xiangmu.XiangmuError as error:
+        raise FabuError(str(error)) from error
+    project_serial = claimed.serial if claimed is not None else ""
+
     try:
         text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
@@ -472,6 +479,8 @@ def record_publish(home: Path, serial: str, platform: str, link: str = "") -> st
             advanced = True
     if clean_link:
         fields["发布链接"] = clean_link
+    if project_serial and (brain.read_field(path, "项目") or "") != project_serial:
+        fields["项目"] = project_serial
 
     entry = f"{today} {LOG_ACTOR}：已在{key}发布"
     entry += f"，链接 {clean_link}。" if clean_link else "；链接还没拿到，拿到后补。"
@@ -483,6 +492,11 @@ def record_publish(home: Path, serial: str, platform: str, link: str = "") -> st
         shipin.update(path, fields, entries)
     except shipin.ShipinError as error:
         raise FabuError(str(error)) from error
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, brain_page=f"brain/shipin/{number}.md")
+        except xiangmu.XiangmuError as error:
+            raise FabuError(f"发布记录写好了，但项目页没更新：{error}") from error
 
     unlogged = ""
     try:
@@ -543,6 +557,7 @@ USAGE = (
     "  --记录发布 编号   发布后回写内容记录\n"
     "  --平台 平台       发布到哪个平台\n"
     "  --链接 链接       作品发布后的链接\n"
+    "  --项目 项目编号   显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领\n"
     "  -h, --help        看这份用法说明\n"
     "\n"
     "官方 CLI（douyin-open-cli）现在只有授权与作品读取，没有发布命令；三平台都走浏览器辅助。\n"
@@ -563,6 +578,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--记录发布", dest="publish_record", metavar="编号", default="", help="发布后回写")
     parser.add_argument("--平台", dest="platform", metavar="平台", default="", help="发布到哪个平台")
     parser.add_argument("--链接", dest="link", metavar="链接", default="", help="作品发布后的链接")
+    parser.add_argument("--项目", dest="project", metavar="项目编号", default="", help="显式挂到哪个项目（例如 p001）")
     args = parser.parse_args(argv)
     if args.publish_record and args.open_platform:
         parser.error("--打开 与 --记录发布 一次只能给一个：先打开填表，会员点了发布之后再回写。")
@@ -598,7 +614,7 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
     try:
         args = parse_args(argv)
         if args.publish_record:
-            said = record_publish(home, args.publish_record, args.platform, args.link)
+            said = record_publish(home, args.publish_record, args.platform, args.link, str(args.project or ""))
         elif args.open_platform:
             said = _run_open(args)
         else:
@@ -606,7 +622,7 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
     except FabuError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, shipin.ShipinError, OSError) as error:
+    except (brain.BrainError, shipin.ShipinError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或文件时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:

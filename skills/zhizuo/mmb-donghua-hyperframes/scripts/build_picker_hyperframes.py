@@ -253,7 +253,9 @@ def build(args: argparse.Namespace) -> int:
         return 1
 
     sys.path.insert(0, str(repo))
+    from mmb import brain as mmb_brain
     from mmb import deliverable as mmb_deliverable
+    from mmb import xiangmu as mmb_xiangmu
 
     cards, carried_files = build_cards(index, cand_ids, skill_dir, media_root, inline_only=False)
     html = render_html(cards, ctx)
@@ -263,6 +265,18 @@ def build(args: argparse.Namespace) -> int:
     req_short = clean_text(ctx.get("request", "")).strip()
     title = args.title or (f"动画选单 · {req_short[:22]}" if req_short else "动画选单 · HyperFrames")
     brain_pages = [p.strip() for p in (args.brain_pages or "").split(",") if p.strip()]
+    linked_project = ""
+    for page in brain_pages:
+        spot = home / ".mmb" / page if page.startswith("brain/") else mmb_brain.folder(home) / page
+        if spot.is_file():
+            linked_project = linked_project or (mmb_brain.read_field(spot, "项目") or "")
+    explicit = str(getattr(args, "project", None) or ctx.get("项目") or ctx.get("project") or "").strip() or linked_project
+    try:
+        claimed = mmb_xiangmu.claim(home, project=explicit, title=title)
+    except mmb_xiangmu.XiangmuError as error:
+        print(f"问题：{error}", file=sys.stderr)
+        return 1
+    project_serial = claimed.serial if claimed is not None else ""
     manifest: dict[str, Any] = {
         "标题": title,
         "类型": DELIVERABLE_TYPE,
@@ -274,14 +288,22 @@ def build(args: argparse.Namespace) -> int:
         "大脑页面": brain_pages,
         "摘要": f"HyperFrames 动画选单，共 {len(cards)} 个候选方向",
     }
-    target = mmb_deliverable.write(
-        home=home,
-        skill=SKILL_NAME,
-        name=folder_name,
-        manifest=manifest,
-        html=html,
-        files=carried_files,
-    )
+    if project_serial:
+        manifest["项目"] = project_serial
+    try:
+        target = mmb_deliverable.write(
+            home=home,
+            skill=SKILL_NAME,
+            name=folder_name,
+            manifest=manifest,
+            html=html,
+            files=carried_files,
+        )
+        if project_serial:
+            mmb_xiangmu.attach(home, project_serial, manifest=target / mmb_deliverable.MANIFEST)
+    except (mmb_deliverable.DeliverableError, mmb_xiangmu.XiangmuError) as error:
+        print(f"问题：{error}", file=sys.stderr)
+        return 1
     print(f"已写入工作台选单页：{target / 'index.html'}（{len(cards)} 个候选，随页文件 {len(carried_files)} 个）")
     print("打开工作台查看：python3 install.py workbench")
 
@@ -589,6 +611,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--id", help="交付物编号")
     ap.add_argument("--version", type=int, help="交付物版本号")
     ap.add_argument("--brain-pages", help="逗号分隔的关联大脑页面相对路径")
+    ap.add_argument("--project", "--项目", dest="project", default=None, help="显式挂到哪个项目（例如 p001）；不写就按大脑页面/标题认领")
     ap.add_argument("--home", help="家目录（默认当前用户家目录，测试用）")
     ap.add_argument("--out", help="写出单个自包含 HTML 路径")
     ap.add_argument("--deliverable", action="store_true", help="同时写入工作台交付物（未指定 --out 时默认写入）")

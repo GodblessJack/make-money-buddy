@@ -111,7 +111,26 @@ def check_manifest(manifest: Mapping[str, object], name: str, skill: str) -> lis
         wanted = f"{manifest['编号']}-v{version}"
         if name != wanted:
             problems.append(f"交付物的目录名要与清单对得上：目录叫「{name}」，清单说的却是「{wanted}」（目录名 = 编号-v版本）。")
+    project = manifest.get("项目") if "项目" in manifest else None
+    if "项目" in manifest and (not isinstance(project, str) or not project.strip()):
+        problems.append("清单里的「项目」是可选字段；写的话要写项目编号，例如 p001。")
     return problems
+
+
+def read_manifest(path: Path) -> dict[str, object]:
+    """读一份交付物清单；旧的清单没有可选字段「项目」也照常读。
+
+    读不出来、不是一份完好的 JSON 对象时抛 DeliverableError，消息是中文。
+    """
+    try:
+        loaded: object = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as error:
+        raise DeliverableError(f"清单 {show(path)} 读不出来（{error.strerror or error}）。") from error
+    except ValueError as error:
+        raise DeliverableError(f"清单 {show(path)} 不是合法的 JSON（{error}）。") from error
+    if not isinstance(loaded, dict):
+        raise DeliverableError(f"清单 {show(path)} 的内容应该是一个对象。")
+    return {str(key): value for key, value in loaded.items()}
 
 
 def write(

@@ -9,13 +9,18 @@ skill 只读写 Markdown，绝不调用 gbrain 的内部 API——gbrain 升级�
 - **直接安装并登记**：没装时按钉住的版本直接安装，装好后登记并同步大脑目录；尊重 gbrain 自身的配置。
 - **失败降级**：没网、装不上、超时、同步失败都用中文说清，继续纯文件模式，不卡死、不甩 traceback。
 
-只用 Python 3.10+ 标准库；本模块只被安装命令调用，skill 不 import 它。
+装好之后，写大脑页面时由 `sync_after_write` 顺手在后台触发一次增量同步：只做索引，不等它、
+失败静默，不挡会员干活。向量化保持 gbrain 的默认关：本模块不改会员的 gbrain 配置，也不调用
+任何开启 embedding 的命令。
+
+只用 Python 3.10+ 标准库；skill 的脚本仍只读写 Markdown，不 import 本模块。
 """
 
 from __future__ import annotations
 
 import http.client
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -48,10 +53,12 @@ DOWNLOAD_TIMEOUT = 20.0
 INSTALL_TIMEOUT = 300.0
 COMMAND_TIMEOUT = 120.0
 VERSION_TIMEOUT = 5.0
+STATUS_TIMEOUT = 5.0
 
 Runner = Callable[[Sequence[str], float], subprocess.CompletedProcess[str]]
 Fetcher = Callable[[str, float], bytes]
 Which = Callable[[str], str | None]
+SyncLauncher = Callable[[Sequence[str]], object]
 
 
 class GbrainError(Exception):
@@ -82,6 +89,24 @@ class ConfigureResult:
     ok: bool
     message: str
     notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class IndexState:
+    """`--check` 从 gbrain 读到的索引现状：已索引页数与最近同步时间，读不到的就是 None。"""
+
+    pages: int | None = None
+    last_sync: str | None = None
+    never_synced: bool = False
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    """`gbrain sources list` 里某一个来源的一行：页数与最近同步时间。"""
+
+    pages: int | None
+    last_sync: str | None
+    never_synced: bool = False
 
 
 def load_config(repo: Path = REPO) -> Config:
@@ -270,6 +295,72 @@ def _call(run: Runner, command: Sequence[str], timeout: float) -> tuple[subproce
         return None, reason(error)
 
 
+def _parse_stats_pages(text: str) -> int | None:
+    """从 `gbrain stats` 的真实输出里读已索引页数（形如「Pages:     0」）；读不到返回 None。"""
+    found = re.search(r"(?m)^\s*Pages:\s*(\d+)\b", text)
+    return int(found.group(1)) if found else None
+
+
+def _parse_sources_list(text: str, source: str) -> SourceInfo | None:
+    """从 `gbrain sources list` 的真实输出里找来源的那一行，读出页数与最近同步时间。
+
+    认它的表格（「0 pages  last sync 2026-12-14T02:54:38.416Z」/「never synced」）也认 `--json` 的输出；
+    找不到这个来源或格式读不懂返回 None。
+    """
+    stripped = text.strip()
+    if stripped.startswith("{"):
+        try:
+            data = json.loads(stripped)
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("sources"), list):
+            for row in data["sources"]:
+                if not isinstance(row, dict) or row.get("id") != source:
+                    continue
+                raw_pages = row.get("page_count")
+                pages = raw_pages if isinstance(raw_pages, int) and not isinstance(raw_pages, bool) else None
+                raw_sync = row.get("last_sync_at")
+                if isinstance(raw_sync, str) and raw_sync.strip():
+                    return SourceInfo(pages=pages, last_sync=raw_sync.strip())
+                return SourceInfo(pages=pages, last_sync=None, never_synced=True)
+            return None
+    row_pattern = re.compile(rf"^\s*{re.escape(source)}\s+")
+    for line in text.splitlines():
+        if not row_pattern.match(line):
+            continue
+        pages_match = re.search(r"\b(\d+)\s+pages?\b", line)
+        pages = int(pages_match.group(1)) if pages_match else None
+        if "never synced" in line:
+            return SourceInfo(pages=pages, last_sync=None, never_synced=True)
+        sync_match = re.search(r"last sync\s+(\S+)", line)
+        last_sync = sync_match.group(1) if sync_match else None
+        return SourceInfo(pages=pages, last_sync=last_sync)
+    return None
+
+
+def read_index_state(binary: Path, config: Config, *, run: Runner = _run) -> IndexState:
+    """问一次 gbrain 现在的索引现状：页数优先读 `gbrain stats`，读不到用 `sources list` 那一行补；
+    最近同步时间从 `gbrain sources list` 里这个来源的那一行读。读不到就留 None，不抛异常。"""
+    stats_pages: int | None = None
+    stats_done, _ = _call(run, [str(binary), "stats"], STATUS_TIMEOUT)
+    if stats_done is not None and stats_done.returncode == 0:
+        stats_pages = _parse_stats_pages(stats_done.stdout or "")
+
+    source_pages: int | None = None
+    last_sync: str | None = None
+    never_synced = False
+    list_done, _ = _call(run, [str(binary), "sources", "list"], STATUS_TIMEOUT)
+    if list_done is not None and list_done.returncode == 0:
+        info = _parse_sources_list(list_done.stdout or "", config.source)
+        if info is not None:
+            source_pages = info.pages
+            last_sync = info.last_sync
+            never_synced = info.never_synced
+
+    pages = stats_pages if stats_pages is not None else source_pages
+    return IndexState(pages=pages, last_sync=last_sync, never_synced=never_synced)
+
+
 def _registered(state: Mapping[str, str], config: Config, root: Path) -> bool:
     """这份状态说明「这个来源、这个路径」已经登记过。"""
     return state.get("source") == config.source and state.get("path") == str(root)
@@ -354,8 +445,77 @@ def configure(
     )
 
 
-def status_lines(home: Path, config: Config, binary: Path | None) -> list[str]:
-    """`--check` 时摆给会员看的几行：装没装、索引登没登记。"""
+def _spawn(command: Sequence[str]) -> object:
+    """在后台发起一条命令，不等它跑完：写大脑后的同步不能拖住会员手上的活。"""
+    if os.name == "nt":
+        return subprocess.Popen(
+            list(command),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    return subprocess.Popen(
+        list(command),
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        close_fds=True,
+        start_new_session=True,
+    )
+
+
+def sync_after_write(
+    home: Path,
+    *,
+    config: Config | None = None,
+    binary: Path | None = None,
+    launch: SyncLauncher | None = None,
+    which: Which = shutil.which,
+) -> bool:
+    """写大脑页面之后可选地触发一次同步：gbrain 装了、这个大脑登记过，才在后台加一次增量同步。
+
+    返回有没有真的把同步发出去；任何失败（配置读不出来、没装、没登记、起不来）都静默返回 False，
+    绝不抛异常、绝不等待。`launch` 可注入（测试用）；不传就用后台进程，不阻塞调用方。
+    向量化不在这里碰：不写任何 gbrain 配置、不开 embedding。
+    """
+    try:
+        state = read_state(home)
+        if state is None:
+            return False
+        if config is None:
+            config = load_config()
+        root = brain.folder(home)
+        if not _registered(state, config, root):
+            return False
+        if binary is None:
+            binary = locate(home, which)
+            if binary is None:
+                return False
+        starter = launch if launch is not None else _spawn
+        return starter([str(binary), "sync", "--source", config.source]) is not False
+    except Exception:
+        return False
+
+
+def _availability(reason: str) -> str:
+    return f"取不到（{reason}）" if reason else "取不到"
+
+
+def _index_lines(index: IndexState, *, unavailable: str = "") -> list[str]:
+    """`--check` 的两行索引现状：已索引页数与最近同步时间；读不到就如实写取不到。"""
+    pages = str(index.pages) if index.pages is not None else _availability(unavailable)
+    if index.last_sync:
+        synced = index.last_sync
+    elif index.never_synced:
+        synced = "从未同步"
+    else:
+        synced = _availability(unavailable)
+    return [f"已索引页数：{pages}", f"最近同步时间：{synced}"]
+
+
+def status_lines(home: Path, config: Config, binary: Path | None, *, run: Runner = _run) -> list[str]:
+    """`--check` 时摆给会员看的几行：装没装、索引登没登记、已索引多少页、上次同步什么时候。"""
     lines: list[str] = []
     if binary is None:
         lines.append("gbrain：没装（大脑照常读写 Markdown，只是没有检索与关联图；继续用纯文件模式）")
@@ -370,6 +530,10 @@ def status_lines(home: Path, config: Config, binary: Path | None) -> list[str]:
         lines.append(f"大脑索引：已登记（来源 {config.source}，{show(root)}）")
     else:
         lines.append(f"大脑索引：还没登记（运行 {entry_command('gbrain')} 登记并同步）")
+    if binary is None:
+        lines += _index_lines(IndexState(), unavailable="gbrain 没装")
+    else:
+        lines += _index_lines(read_index_state(binary, config, run=run))
     return lines
 
 

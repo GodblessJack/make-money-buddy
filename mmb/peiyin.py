@@ -35,7 +35,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, cast
 
-from . import atomic, brain, deliverable, tools
+from . import atomic, brain, deliverable, tools, xiangmu
 from .links import show
 from .text import flatten
 
@@ -501,7 +501,14 @@ def _state_block(block: Block) -> dict[str, object]:
     }
 
 
-def write_blocks(home: Path, title: str, reference: str, reference_seconds: float, blocks: Sequence[Block]) -> Path:
+def write_blocks(
+    home: Path,
+    title: str,
+    reference: str,
+    reference_seconds: float,
+    blocks: Sequence[Block],
+    project: str = "",
+) -> Path:
     """把分段清单写成 blocks.json：还没确认，等会员点头。"""
     path = work_path(home, title) / BLOCKS
     total = round(sum(block.seconds for block in blocks), 1)
@@ -515,6 +522,8 @@ def write_blocks(home: Path, title: str, reference: str, reference_seconds: floa
         "状态": STATE_WAIT,
         "分段": [_state_block(block) for block in blocks],
     }
+    if project.strip():
+        payload["项目"] = project.strip()
     atomic.write(path, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
     return path
 
@@ -842,14 +851,19 @@ def generate(
     sleep: Sleep = time.sleep,
     run: RunCommand = run_command,
     verify: bool = True,
+    project: str = "",
 ) -> str:
     """按 blocks.json 逐段生成、拼接、出交付物。已完成的段跳过；--only 只重做指定的段。"""
     data = read_blocks(workdir)
+    chosen_project = project.strip() or str(data.get("项目") or "").strip()
     if data.get("状态") != STATE_CONFIRMED:
         raise PeiyinError(
             "这份分段稿还没给会员看过、也没确认。先把上面的分段稿给会员看，他点头之后再运行 "
             f"--confirm {show(workdir)}，然后才生成。"
         )
+    if chosen_project and data.get("项目") != chosen_project:
+        data["项目"] = chosen_project
+        save_blocks(workdir, data)
     resolved_key = key or read_key(home)
     if not resolved_key:
         raise PeiyinError(missing_key_message(home))
@@ -933,7 +947,7 @@ def generate(
     final = workdir / f"配音-{safe_title(title)}.wav"
     assemble(workdir, segments, final, run=run)
     said.append(f"整轨拼好了：{show(final)}")
-    placed = publish(home, title, final, data, run=run)
+    placed = publish(home, title, final, data, run=run, project=chosen_project)
     said.append(f"也放进工作台了：{show(placed)}（类型「{KIND}」）。")
     try:
         brain.log(home, "配音", f"为《{title}》生成配音（{len(items)} 段）")
@@ -1049,12 +1063,21 @@ def publish(
     audio: Path,
     data: Mapping[str, Any],
     run: RunCommand = run_command,
+    project: str = "",
 ) -> Path:
-    """把整轨 WAV 作为交付物放进工作台：编号沿用同一标题，版本加一。"""
+    """把整轨 WAV 作为交付物放进工作台：编号沿用同一标题，版本加一；清单带上所属项目的编号。"""
     serial, version = next_page(home, title)
     name = f"{serial}-v{version}"
     audio_name = f"配音-{safe_title(title)}.wav"
     seconds = probe_duration(audio, run)
+    account = brain.folder(home) / brain.ACCOUNT_PAGE
+    platform = (brain.read_field(account, "平台") or "") if account.is_file() else ""
+    chosen = project.strip() or str(data.get("项目") or "").strip()
+    try:
+        claimed = xiangmu.claim(home, project=chosen, title=title, platform=platform)
+    except xiangmu.XiangmuError as error:
+        raise PeiyinError(str(error)) from error
+    project_serial = claimed.serial if claimed is not None else ""
     manifest: dict[str, object] = {
         "标题": title,
         "类型": KIND,
@@ -1069,7 +1092,9 @@ def publish(
         "时长": round(seconds, 2),
         "响度目标": f"{LUFS_RANGE[0]:g} ~ {LUFS_RANGE[1]:g} LUFS，真峰值 ≤ {TARGET_TP:g} dBTP",
     }
-    return deliverable.write(
+    if project_serial:
+        manifest["项目"] = project_serial
+    placed = deliverable.write(
         home,
         SKILL,
         name,
@@ -1077,6 +1102,12 @@ def publish(
         render_page(title, audio_name, data),
         files={audio_name: audio},
     )
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, manifest=placed / deliverable.MANIFEST)
+        except xiangmu.XiangmuError as error:
+            raise PeiyinError(f"配音页做好了，但项目页没挂上：{error}") from error
+    return placed
 
 
 # ---- 入口 ----
@@ -1103,6 +1134,7 @@ USAGE = """用法：python3 scripts/peiyin.py --plan 稿子.txt --ref 原声或�
   --no-verify            跳过逐段转写核对（默认有 faster-whisper 就听一遍）
   --status               看 key、看本机有哪些配音工作目录
   --save-key [key]       把火山方舟 ARK API key 存进 ~/.mmb/peiyin.json；不写 key 就从标准输入读
+  --项目 项目编号        显式挂到哪个项目（例如 p001）；不写就按标题认领
 """
 
 
@@ -1121,6 +1153,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--no-verify", action="store_true")
     parser.add_argument("--status", action="store_true")
     parser.add_argument("--save-key", nargs="?", const="", metavar="key")
+    parser.add_argument("--项目", dest="project", metavar="项目编号", default="", help="显式挂到哪个项目（例如 p001）；不写就按标题认领")
     return parser.parse_args(list(argv))
 
 
@@ -1148,7 +1181,15 @@ def status(home: Path) -> str:
     return "\n".join(lines)
 
 
-def plan(home: Path, script_path: Path, ref_path: Path, title: str, ref_start: float | None, ref_dur: float | None) -> str:
+def plan(
+    home: Path,
+    script_path: Path,
+    ref_path: Path,
+    title: str,
+    ref_start: float | None,
+    ref_dur: float | None,
+    project: str = "",
+) -> str:
     """出一份带标注的分段稿：抽参考音、拆段、写 blocks.json，等会员确认。"""
     if not read_key(home):
         raise PeiyinError(missing_key_message(home))
@@ -1164,7 +1205,7 @@ def plan(home: Path, script_path: Path, ref_path: Path, title: str, ref_start: f
     reference = workdir / "reference.wav"
     extract_reference(ref_path, reference, start, dur)
     blocks = plan_blocks(text)
-    write_blocks(home, title, reference.name, dur, blocks)
+    write_blocks(home, title, reference.name, dur, blocks, project=project)
     return "\n".join(
         [
             render_plan(title, blocks),
@@ -1197,7 +1238,15 @@ def run(home: Path, argv: Sequence[str]) -> int:
             if not args.ref:
                 raise PeiyinError("出分段稿要同时给参考音：--ref 写会员本人 10 秒以上的原声或原视频。")
             title = (args.title or Path(args.plan).stem).strip() or "未命名"
-            said = plan(home, Path(args.plan).expanduser(), Path(args.ref).expanduser(), title, args.ref_start, args.ref_dur)
+            said = plan(
+                home,
+                Path(args.plan).expanduser(),
+                Path(args.ref).expanduser(),
+                title,
+                args.ref_start,
+                args.ref_dur,
+                str(args.project or ""),
+            )
         elif args.confirm:
             said = confirm(Path(args.confirm).expanduser())
         elif args.generate:
@@ -1206,13 +1255,14 @@ def run(home: Path, argv: Sequence[str]) -> int:
                 Path(args.generate).expanduser(),
                 only=args.only,
                 verify=not args.no_verify,
+                project=str(args.project or ""),
             )
         else:
             said = status(home)
     except PeiyinError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或交付物时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:

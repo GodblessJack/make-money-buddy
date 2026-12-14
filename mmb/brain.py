@@ -26,7 +26,8 @@ BRAIN = Path(".mmb") / "brain"
 # ziliao 是「资料」：会员交来、读进大脑备查的原文件（目前是飞书文档），写它的是 mmb/feishu.py。
 # shengyi 是「我的生意」、pinwei 是「我的品味」：会员本体的两页档案，连同画像/人设/账号档案一起构成会员本体（票 39）。
 # sucai 是「素材库」：会员的历史视频资产化之后的家（每条一个资产目录 + 转写与抽出的声音，外加处理队列 queue.json）。
-DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log")
+# xiangmu 是「项目」：一条要发的作品（从选题到复盘）一个项目一页，编号 p001 起；读写逻辑在 mmb/xiangmu.py。
+DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log", "xiangmu")
 
 # 逐字稿目录曾经的笔误（zhuzigao）。按它建过的大脑，建目录时顺手改回正确的名字。
 TYPO_DOMAIN = "zhuzigao"
@@ -166,10 +167,19 @@ def quoted(value: str) -> str:
     return re.sub(r"[\x7f-\x84\x86-\x9f\ufeff\ufffe\uffff]", lambda found: f"\\u{ord(found.group(0)):04x}", text)
 
 
-def frontmatter(fields: Mapping[str, str]) -> str:
-    """一页开头的结构化字段。值一律加引号，值里有什么字符都安全。"""
+def _list_literal(values: Sequence[str]) -> str:
+    """一个字符串数组写成 YAML 流式数组（也是合法的 JSON 数组）：["早餐", "小店"]。"""
+    return json.dumps([str(value) for value in values], ensure_ascii=False)
+
+
+def frontmatter(fields: Mapping[str, str | Sequence[str]]) -> str:
+    """一页开头的结构化字段。字符串值一律加引号，数组值写成 JSON 数组，值里有什么字符都安全。"""
     lines = ["---"]
-    lines += [f"{key}: {quoted(value)}" for key, value in fields.items()]
+    for key, value in fields.items():
+        if isinstance(value, str):
+            lines.append(f"{key}: {quoted(value)}")
+        else:
+            lines.append(f"{key}: {_list_literal(value)}")
     lines.append("---")
     return "\n".join(lines)
 
@@ -222,12 +232,112 @@ def set_field(text: str, key: str, value: str) -> str:
     return "\n".join(lines)
 
 
+def _split_list_scalar(value: str) -> list[str]:
+    """老页面里写成一行的数组（用「、」或「；」隔开）：拆成字符串列表。"""
+    return [part.strip() for part in re.split(r"[；;、]", value) if part.strip()]
+
+
+def read_list(path: Path, key: str) -> list[str]:
+    """读一页 frontmatter 里的一个字符串数组字段（标签、关联 等）；没有或读不出来返回空列表。
+
+    新约定写成 JSON 数组；手写成引号字符串、或老页面用「、」「；」隔开的一行也认。
+    """
+    try:
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return []
+    closing = frontmatter_span(lines)
+    if closing is None:
+        return []
+    for line in lines[1:closing]:
+        name, separator, raw = line.partition(":")
+        if not separator or name.strip() != key:
+            continue
+        value = raw.strip()
+        if not value:
+            return []
+        if value.startswith('"'):
+            try:
+                parsed = json.loads(value)
+            except ValueError:
+                return []
+            if isinstance(parsed, list):
+                return [str(item) for item in parsed if str(item).strip()]
+            if isinstance(parsed, str):
+                inner = parsed.strip()
+                if inner.startswith("["):
+                    try:
+                        nested = json.loads(inner)
+                    except ValueError:
+                        return _split_list_scalar(parsed)
+                    if isinstance(nested, list):
+                        return [str(item) for item in nested if str(item).strip()]
+                return _split_list_scalar(parsed)
+            return []
+        if value.startswith("["):
+            try:
+                parsed_list = json.loads(value)
+            except ValueError:
+                return _split_list_scalar(value)
+            if isinstance(parsed_list, list):
+                return [str(item) for item in parsed_list if str(item).strip()]
+            return []
+        return _split_list_scalar(value)
+    return []
+
+
+def set_list(text: str, key: str, values: Sequence[str]) -> str:
+    """改一页 frontmatter 里的一个数组字段（写成 JSON 数组）；原先有就改，没有就补在字段区末尾。别的字不动。"""
+    lines = text.split("\n")
+    closing = frontmatter_span(lines)
+    if closing is None:
+        return text
+    literal = f"{key}: {_list_literal(values)}"
+    for index in range(1, closing):
+        name, separator, _ = lines[index].partition(":")
+        if separator and name.strip() == key:
+            lines[index] = literal
+            return "\n".join(lines)
+    lines.insert(closing, literal)
+    return "\n".join(lines)
+def _home_of(path: Path) -> Path | None:
+    """从一个大脑页面的路径找出它属于哪位会员的家（`<家>/.mmb/brain/...`）；看不出来返回 None。"""
+    for parent in path.parents:
+        if parent.name == ".mmb":
+            return parent.parent
+    return None
+
+
+def _sync_after_write(path: Path) -> None:
+    """写进大脑之后，让可选索引层有机会跟上：装好并登记过 gbrain 才在后台同步；失败静默，不挡写页面。
+
+    gbrain 模块带着安装时的网络依赖（只在会员主动装它时才用得到）：没登记过索引就根本不加载它，
+    逐字稿、问问这些不联网的链路，导入图和普通读写都保持纯文件，不碰任何网络模块。
+    """
+    home = _home_of(path)
+    if home is None:
+        return
+    try:
+        if not (home / ".mmb" / "gbrain.json").is_file():
+            return
+        import importlib
+
+        gbrain = importlib.import_module("mmb.gbrain")
+        gbrain.sync_after_write(home)
+    except Exception:
+        return
+
+
 def write(path: Path, text: str) -> None:
-    """写一页：先写临时文件再换名，写一半断电也不会留下半个文件。"""
+    """写一页：先写临时文件再换名，写一半断电也不会留下半个文件。
+
+    写完之后顺手通知可选索引层（gbrain）：装了并登记过就后台同步一次，没装或同步失败都不影响这一页。
+    """
     try:
         atomic.write(path, text.encode("utf-8"))
     except OSError as error:
         raise BrainError(f"{path} 写不进去（{error.strerror or error}）") from error
+    _sync_after_write(path)
 
 
 def initialized(home: Path) -> bool:
@@ -306,7 +416,7 @@ def fix_typo(root: Path) -> bool:
     return True
 
 
-def page(fields: Mapping[str, str], title: str, intro: str, sections: Sequence[tuple[str, Sequence[str]]], timeline: Sequence[str]) -> str:
+def page(fields: Mapping[str, str | Sequence[str]], title: str, intro: str, sections: Sequence[tuple[str, Sequence[str]]], timeline: Sequence[str]) -> str:
     """一页的完整内容：frontmatter + 标题与一句说明 + 各小节的当前结论 + 底部只追加的时间线。"""
     parts = [frontmatter(fields), "", f"# {title}", "", intro, ""]
     for heading, bullets in sections:

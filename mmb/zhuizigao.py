@@ -23,7 +23,7 @@ from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
-from . import brain, deliverable
+from . import brain, deliverable, xiangmu
 from .links import show
 from .text import flatten
 
@@ -464,7 +464,7 @@ def not_initialized() -> str:
 
 # 稿子文件里认识的项；别的项多半是写错了名字，说一声、不采用。
 KNOWN_KEYS = frozenset(
-    {"选题", "标题", "正文", "标题候选", "标签", "稿号", "关联选题", "目标时长", "大纲", "自查", "备注", "开头候选", "屏上字", "钩子类型"}
+    {"选题", "标题", "正文", "标题候选", "标签", "稿号", "关联选题", "目标时长", "大纲", "自查", "备注", "开头候选", "屏上字", "钩子类型", "项目"}
 )
 
 # 自查里「结论」的三种说法：过了的不用列。
@@ -516,6 +516,7 @@ class Draft:
     hooks: tuple[Hook, ...] = ()  # 开头候选（机制不同，标兑现段与首推）
     onscreen: tuple[str, ...] = ()  # 屏上字（画面上的短句）
     hook_type: str = ""  # 这一稿开头用的路数，记进大脑防连用
+    project: str = ""  # 显式指定的项目编号（p001）；不写就按选题/标题认领
     unknown: tuple[str, ...] = ()
     trimmed: tuple[str, ...] = ()
 
@@ -709,6 +710,7 @@ def parse_draft(data: object, where: str) -> Draft:
         hooks=_hooks(data, where),
         onscreen=_lines(data, "屏上字", "屏上字", LINE_LIMIT, 10)[0],
         hook_type=_text(data, "钩子类型", TITLE_LIMIT),
+        project=_text(data, "项目", LINE_LIMIT),
         unknown=tuple(sorted(str(key) for key in data if key not in KNOWN_KEYS)),
         trimmed=tuple(said for said in (more_titles, more_tags) if said),
     )
@@ -1404,7 +1406,7 @@ def check(home: Path, skill: Path, draft: Draft) -> str:
 # ---- 大脑里的逐字稿页面：frontmatter + 这一版的稿子 + 只追加的时间线 ----
 
 
-def page_text(draft: Draft, reviewed: Reviewed) -> str:
+def page_text(draft: Draft, reviewed: Reviewed, project: str = "") -> str:
     """大脑里的逐字稿页面：frontmatter 放结构化字段（稿号、版本、关联选题、阶段……），正文是这一版的稿子，底部是时间线。"""
     plan, pace, parts = reviewed.plan, reviewed.pace, reviewed.parts
     today = brain.today()
@@ -1413,6 +1415,8 @@ def page_text(draft: Draft, reviewed: Reviewed) -> str:
     fields: dict[str, str] = {"页面": "逐字稿", "稿号": plan.serial, "版本": str(plan.version), "标题": draft.title, "选题": draft.topic}
     if draft.topic_ref:
         fields["关联选题"] = draft.topic_ref
+    if project:
+        fields["项目"] = project
     if draft.hook_type:
         fields["钩子类型"] = draft.hook_type  # 这一稿开头用的路数：下次写稿摆出来防连用两次
     fields.update(
@@ -1953,7 +1957,22 @@ def take_back(path: Path) -> bool:
         return False
 
 
-def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, Path, str]:
+def resolve_project(home: Path, draft: Draft, explicit: str = "") -> str:
+    """这一稿挂到哪个项目：显式指定优先，其次按关联选题，最后按标题找/建。认不出时不硬造，返回空字符串。"""
+    chosen = " ".join(str(explicit or draft.project).split())
+    topic: object = draft.topic_ref.strip() if draft.topic_ref else (draft.topic if draft.topic else "")
+    platform = ""
+    account = brain.folder(home) / brain.ACCOUNT_PAGE
+    if account.is_file():
+        platform = brain.read_field(account, "平台") or ""
+    try:
+        project = xiangmu.claim(home, project=chosen, topic=topic, title=draft.title, platform=platform)
+    except xiangmu.XiangmuError as error:
+        raise ScriptError(str(error)) from error
+    return project.serial if project is not None else ""
+
+
+def _save_core(home: Path, skill: Path, draft: Draft, project: str = "") -> tuple[Reviewed, Path, Path, str]:
     """落盘的核心步骤：核对、过正稿硬门禁、校验自包含、写大脑、写交付物（失败回滚大脑页面）、写工作日志（失败不阻断）。"""
     reviewed = review(home, skill, draft)
     if reviewed.placeholders:
@@ -1961,13 +1980,14 @@ def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, P
     brain.fix_typo(brain.folder(home))  # 老大脑里还留着笔误的目录名（zhuzigao）时顺手改过来：保存本来就要写大脑
     plan = reviewed.plan
     page_path = page_at(home, plan)
+    project_serial = resolve_project(home, draft, project)
     html = render(home, draft, reviewed)
     problems = deliverable.self_contained(html, local_apis=LOCAL_APIS)
     if problems:
         listed = "\n".join(f"  - {problem}" for problem in problems)
         raise ScriptError(f"渲染出来的页面不符合交付物契约，这一版没有保存（大脑里也没写）：\n{listed}\n这是 MMB 自己的毛病：运行诊断（/mmb-zhenduan）查清卡在哪。")
     try:
-        brain.write(page_path, page_text(draft, reviewed))
+        brain.write(page_path, page_text(draft, reviewed, project_serial))
     except brain.BrainError as error:
         raise ScriptError(f"大脑里写不进这一版稿子（{error}）。") from error
     manifest: dict[str, object] = {
@@ -1981,6 +2001,8 @@ def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, P
         "大脑页面": [f"brain/{brain.SCRIPT_DOMAIN}/{page_path.name}"],
         "本地接口": list(LOCAL_APIS),
     }
+    if project_serial:
+        manifest["项目"] = project_serial
     try:
         placed = deliverable.write(home, SKILL, f"{plan.serial}-v{plan.version}", manifest, html)
     except (deliverable.DeliverableError, OSError) as error:
@@ -1996,6 +2018,16 @@ def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, P
             "这一版没存成：大脑里的页面写好了，可给工作台看的那一页稿子（网页文件）没生成出来。\n"
             f"  {error}\n{state}\n看看家目录是不是有写入权限。"
         ) from error
+    if project_serial:
+        try:
+            xiangmu.attach(
+                home,
+                project_serial,
+                brain_page=f"brain/{brain.SCRIPT_DOMAIN}/{page_path.name}",
+                manifest=placed / deliverable.MANIFEST,
+            )
+        except xiangmu.XiangmuError as error:
+            raise ScriptError(f"这一版稿子存好了，但项目页没挂上：{error}") from error
     unlogged = ""
     try:
         brain.log(home, "逐字稿", f"写好了《{draft.title}》第 {plan.version} 版")
@@ -2005,9 +2037,9 @@ def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, P
     return reviewed, page_path, placed, unlogged
 
 
-def save(home: Path, skill: Path, draft: Draft) -> str:
+def save(home: Path, skill: Path, draft: Draft, project: str = "") -> str:
     """核对之后保存：大脑一页、工作台一页、工作日志一条。先确认页面合契约，再落盘；页面没写成，这一版就不算存过。"""
-    reviewed, page_path, placed, unlogged = _save_core(home, skill, draft)
+    reviewed, page_path, placed, unlogged = _save_core(home, skill, draft, project)
     plan = reviewed.plan
     head = [
         f"已保存：《{draft.title}》第 {plan.version} 版（正稿已生成，大脑阶段：{STAGE_DRAFT}）。",
@@ -2050,7 +2082,7 @@ def save_from_workbench(
         }
     except ScriptError as error:
         return {"ok": False, "消息": str(error)}
-    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         return {"ok": False, "消息": f"读写大脑或交付物时出了问题（{error}）。"}
     except Exception as error:  # noqa: BLE001 —— 工作台接口兜底：绝不抛未捕获异常
         return {"ok": False, "消息": f"保存逐字稿时出了没料到的错（{type(error).__name__}: {error}）。"}
@@ -2108,6 +2140,20 @@ def record_actual(home: Path, serial: str, source: str) -> str:
 
     today = brain.today()
     target = _next_actual_path(root, wanted)
+    project_serial = brain.read_field(latest_path, "项目") or ""
+    if not project_serial:
+        account = brain.folder(home) / brain.ACCOUNT_PAGE
+        platform = brain.read_field(account, "平台") or "" if account.is_file() else ""
+        try:
+            claimed = xiangmu.claim(
+                home,
+                topic=brain.read_field(latest_path, "关联选题") or "",
+                title=title,
+                platform=platform,
+            )
+        except xiangmu.XiangmuError:
+            claimed = None
+        project_serial = claimed.serial if claimed is not None else ""
     fields = {
         "页面": "录后对照",
         "稿号": wanted,
@@ -2117,6 +2163,8 @@ def record_actual(home: Path, serial: str, source: str) -> str:
         "更新": today,
         "总字数": str(total_chars),
     }
+    if project_serial:
+        fields["项目"] = project_serial
     page_lines = [
         brain.frontmatter(fields),
         "",
@@ -2144,6 +2192,11 @@ def record_actual(home: Path, serial: str, source: str) -> str:
         brain.write(target, "\n".join(page_lines))
     except brain.BrainError as error:
         raise ScriptError(f"大脑里写不进录后对照页面（{error}）。") from error
+    if project_serial:
+        try:
+            xiangmu.attach(home, project_serial, brain_page=f"brain/{brain.SCRIPT_DOMAIN}/{target.name}")
+        except xiangmu.XiangmuError:
+            pass
     unlogged = ""
     try:
         brain.log(home, "逐字稿", f"录后对照：记下了《{title}》（{wanted}）的实际口播文本")
@@ -2214,6 +2267,7 @@ USAGE = (
     "稿子文件是一份 UTF-8 的 JSON，格式见 SKILL.md。\n"
     "\n"
     "选项：\n"
+    "  --项目 项目编号       显式挂到哪个项目（例如 p001）；不写就按选题/标题认领\n"
     "  -h, --help            看这份用法说明\n"
 )
 
@@ -2225,6 +2279,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = Parser(prog="python3 zhuizigao.py", usage_text=USAGE, entry="python3 zhuizigao.py")
     parser.add_argument("--check", metavar="稿子文件", help="只核对不保存")
     parser.add_argument("--save", metavar="稿子文件", help="核对并保存")
+    parser.add_argument("--项目", dest="project", metavar="项目编号", default="", help="显式挂到哪个项目（例如 p001）；不写就按选题/标题认领")
     parser.add_argument("--approve", metavar="稿号", help="把这一稿最新的一版标成已定稿")
     parser.add_argument("--record-actual", nargs=2, metavar=("稿号", "文本文件"), help="录后对照：保存会员实际念出来的口播文本")
     args = parser.parse_args(argv)
@@ -2250,13 +2305,13 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             said = record_actual(home, str(serial), str(source))
         elif args.check or args.save:
             draft = read_draft(str(args.save or args.check))
-            said = save(home, skill, draft) if args.save else check(home, skill, draft)
+            said = save(home, skill, draft, str(getattr(args, "project", "") or "")) if args.save else check(home, skill, draft)
         else:
             said = brief(home)
     except ScriptError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或交付物时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:

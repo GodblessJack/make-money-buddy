@@ -40,7 +40,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from . import atomic, brain, deliverable, jianji, shipin
+from . import atomic, brain, deliverable, jianji, shipin, xiangmu
 from .links import show
 from .tools import RESTART, find_tool
 from .usage import entry_command
@@ -1114,6 +1114,7 @@ class Order:
     record: str = ""
     checked: str = ""
     force: bool = False
+    project: str = ""
 
 
 def file_stem(direction: str, index: int) -> str:
@@ -1208,6 +1209,33 @@ def find_record(home: Path, video: Path) -> str:
         if isinstance(data, dict) and isinstance(data.get("工程"), str) and Path(data["工程"]) == where:
             hits.append(page.stem)
     return hits[0] if len(hits) == 1 else ""
+
+
+def claim_cover_project(
+    home: Path,
+    explicit: str,
+    record: str,
+    fallback_title: str,
+    platform: str,
+    existing_project: str = "",
+) -> str:
+    """这张封面挂到哪个项目：显式指定优先，其次内容记录挂的项目、旧清单里的项目，最后按标题找/建。"""
+    record_project = ""
+    record_title = ""
+    record_platform = platform
+    if record:
+        page = shipin.page_path(home, record)
+        if page.is_file():
+            record_project = brain.read_field(page, "项目") or ""
+            record_title = brain.read_field(page, "标题") or ""
+            record_platform = brain.read_field(page, "平台") or platform
+    chosen = explicit.strip() or record_project or existing_project.strip()
+    title_identity = record_title or fallback_title
+    try:
+        project = xiangmu.claim(home, project=chosen, title=title_identity, platform=record_platform)
+    except xiangmu.XiangmuError as error:
+        raise CoverError(str(error)) from error
+    return project.serial if project is not None else ""
 
 
 def resolve_record(home: Path, asked: str, video: Path) -> str:
@@ -1462,6 +1490,7 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
     serial = max(known[str(project)], key=lambda item: item[0])[1] if str(project) in known else next_serial(home, spec.skill)
     version = max(versions, default=0) + 1
     record = resolve_record(home, order.record, source)
+    project_serial = claim_cover_project(home, order.project, record, source.stem, spec.name)
     title = f"《{source.stem}》{spec.name}封面"
     pages = [f"brain/shipin/{record}.md"] if record else []
     checked = order.checked or "没做：没说明（会员给了字就不必检索；AI 拟的字要写明参考了什么，或者为什么没检索）"
@@ -1482,10 +1511,13 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
         "爆款校验": checked,
         "封面": entries,
     }
+    if project_serial:
+        manifest["项目"] = project_serial
     try:
         placed = deliverable.write(home, spec.skill, f"{serial}-v{version}", manifest, html, files=files)
     except deliverable.DeliverableError as error:
         raise CoverError(str(error)) from error
+    attach_cover_project(home, project_serial, placed, record)
 
     # 自查图：安全区标红 + 缩略图。它只是给 agent 看的，出不来不该挡住已经交出去的封面。
     check_note = ""
@@ -1510,7 +1542,7 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
         f"  封面页：{show(placed)}（运行 {entry_command('workbench')} 打开工作台，左边菜单的「封面页」里就是；封面图是目录里的 PNG）",
         shown,
         check_note,
-        link_record(home, record, spec, placed, source.stem, order.titles[0], version),
+        link_record(home, record, spec, placed, source.stem, order.titles[0], version, project_serial),
         log_entry(home, spec, source.stem, order.titles[0], entries, version),
         *[f"  注意：{note}" for note in notes],
         "",
@@ -1524,7 +1556,16 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
     return "\n".join([line for line in lines if line != ""])
 
 
-def link_record(home: Path, record: str, spec: Platform, placed: Path, stem: str, title: str, version: int) -> str:
+def link_record(
+    home: Path,
+    record: str,
+    spec: Platform,
+    placed: Path,
+    stem: str,
+    title: str,
+    version: int,
+    project: str = "",
+) -> str:
     """把内容记录的「封面」指向这一版封面页，时间线追加一条。阶段不动：做封面不是主线循环里的一格。"""
     if not record:
         return "  内容记录：这次没有关联——没有内容记录对得上这条成片（brain/shipin/ 里找不到）；要关联就带上 --记录 编号重出一版。"
@@ -1532,10 +1573,25 @@ def link_record(home: Path, record: str, spec: Platform, placed: Path, stem: str
     try:
         rel = placed.relative_to(home / ".mmb").as_posix()
         old = brain.read_field(page, "封面")
-        shipin.update(page, {"封面": merge_cover(old, spec.skill, rel)}, f"{brain.today()} {spec.name}封面：给《{stem}》出了封面《{title.replace('|', '')}》，封面页第 {version} 版。")
+        fields: dict[str, str] = {"封面": merge_cover(old, spec.skill, rel)}
+        if project and (brain.read_field(page, "项目") or "") != project:
+            fields["项目"] = project
+        shipin.update(page, fields, f"{brain.today()} {spec.name}封面：给《{stem}》出了封面《{title.replace('|', '')}》，封面页第 {version} 版。")
     except (shipin.ShipinError, brain.BrainError, ValueError) as error:
         return f"  注意：内容记录没更新（{error}）。封面页已经出好了；要关联，带上 --记录 编号重出一版。"
     return f"  内容记录：{show(page)} 的「封面」已更新（阶段没动）"
+
+
+def attach_cover_project(home: Path, project: str, placed: Path, record: str = "") -> None:
+    """把封面页清单（和它关联的内容记录）挂到项目上。"""
+    if not project:
+        return
+    try:
+        xiangmu.attach(home, project, manifest=placed / deliverable.MANIFEST)
+        if record:
+            xiangmu.attach(home, project, brain_page=f"brain/shipin/{record}.md")
+    except xiangmu.XiangmuError as error:
+        raise CoverError(f"封面页出好了，但项目页没挂上：{error}") from error
 
 
 def log_entry(home: Path, spec: Platform, stem: str, title: str, entries: Sequence[Mapping[str, Any]], version: int) -> str:
@@ -1607,6 +1663,21 @@ def rewrite(home: Path, platform: str, given: str, order: Order) -> str:
     guard_copy([str(value) for key, value in changes.items() if key in ("标题", "副标题", "清单")], policy, order.force, str(changes.get("品牌", "")))
     notes = [title_note(str(changes["标题"]))] if "标题" in changes else []
     pages = [str(page) for page in manifest.get("大脑页面", []) if isinstance(page, str)]
+    record = ""
+    for brain_page in pages:
+        found = re.search(r"brain/shipin/(\d+)\.md$", brain_page)
+        if found:
+            record = found.group(1)
+            break
+    source = Path(str(manifest.get("成片", "")))
+    project_serial = claim_cover_project(
+        home,
+        order.project,
+        record,
+        source.stem,
+        spec.name,
+        existing_project=str(manifest.get("项目", "")),
+    )
 
     def _shown(key: str, value: Any) -> str:
         return "、".join(str(item) for item in value) if key == "清单" else str(value)
@@ -1649,7 +1720,6 @@ def rewrite(home: Path, platform: str, given: str, order: Order) -> str:
             files[str(entry["取帧"])] = frame_file
         serial = str(manifest.get("编号", base.name.split("-v", 1)[0]))
         version = max(versions_of(home, spec.skill, serial), default=0) + 1
-        source = Path(str(manifest.get("成片", "")))
         title = str(manifest.get("标题", f"《{source.stem}》{spec.name}封面"))
         checked = str(manifest.get("爆款校验", ""))
         html = page_html(spec, title, serial, version, source.name, entries, checked)
@@ -1664,24 +1734,23 @@ def rewrite(home: Path, platform: str, given: str, order: Order) -> str:
             "封面": entries,
             "改过": {"上一版": int(manifest.get("版本", 0)), "改了": changed_lines},
         }
+        if project_serial:
+            fresh["项目"] = project_serial
+        else:
+            fresh.pop("项目", None)
         placed = deliverable.write(home, spec.skill, f"{serial}-v{version}", fresh, html, files=files)
     except deliverable.DeliverableError as error:
         raise CoverError(str(error)) from error
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
-    record = ""
-    for brain_page in pages:
-        found = re.search(r"brain/shipin/(\d+)\.md$", brain_page)
-        if found:
-            record = found.group(1)
-            break
+    attach_cover_project(home, project_serial, placed, record)
     shown = "\n".join(
         f"  - {entry['方向']}版 {entry['尺寸']}：标题「{entry['标题']}」，版式 {entry['版式']}（还是第 {entry['候选帧']} 号候选帧，{num(float(entry['取帧时间']))} 秒）"
         for entry in entries
     )
     record_note = (
-        link_record(home, record, spec, placed, source.stem, main_title, version)
+        link_record(home, record, spec, placed, source.stem, main_title, version, project_serial)
         if record
         else "  内容记录：这一版封面页原本就没关联内容记录，照旧。"
     )
@@ -1725,6 +1794,8 @@ class GeneratedOrder:
     items: tuple[str, ...]
     number: str
     number_note: str
+    project: str = ""
+    record: str = ""
 
 
 def load_styles(skill: Path) -> list[dict[str, str]]:
@@ -1851,6 +1922,13 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
         files[GENERATED_IMAGE] = source
         image_name = GENERATED_IMAGE
     html = generated_page(order.title.replace("|", " "), style["名字"], prompt, image_name)
+    record = order.record.strip()
+    if record and not shipin.page_path(home, record).is_file():
+        raise CoverError(
+            f"没有编号 {record} 的内容记录（{show(shipin.page_path(home, record))}）。内容记录是剪口播出审查页时建的，编号就是它的文件名。"
+        )
+    project_serial = claim_cover_project(home, order.project, record, order.title.replace("|", ""), spec.name)
+    pages = [f"brain/shipin/{record}.md"] if record else []
     manifest: dict[str, Any] = {
         "标题": f"《{order.title.replace('|', '')}》小红书封面（生图版）",
         "类型": TYPE,
@@ -1859,7 +1937,7 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
         "skill": spec.skill,
         "版本": version,
         "编号": serial,
-        "大脑页面": [],
+        "大脑页面": pages,
         "摘要": f"生图版（{style['名字']}）" + ("，已出图" if image_name else "，待出图"),
         "平台": spec.name,
         "生图": {
@@ -1872,10 +1950,15 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
             "标题": order.title,
         },
     }
+    if project_serial:
+        manifest["项目"] = project_serial
     try:
         placed = deliverable.write(home, spec.skill, f"{serial}-v{version}", manifest, html, files=files)
     except deliverable.DeliverableError as error:
         raise CoverError(str(error)) from error
+    attach_cover_project(home, project_serial, placed, record)
+    if record:
+        link_record(home, record, spec, placed, order.title.replace("|", ""), order.title, version, project_serial)
     return (
         f"生图版封面做好了：{manifest['标题']}\n"
         f"  封面页：{show(placed)}\n"
@@ -2024,6 +2107,7 @@ def _copy_options(parser: Any) -> None:
     parser.add_argument("--三层", default=None, help="开 或 关")
     parser.add_argument("--品牌", default=None, help="标题上方的小牌子，照账号档案的品牌名写")
     parser.add_argument("--记录", default=None, help="这条成片的内容记录（brain/shipin/ 的编号）")
+    parser.add_argument("--项目", dest="project", default=None, help="显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领")
     parser.add_argument("--校验", default=None, help="同主题爆款校验的结果，或者没做的原因")
     parser.add_argument("--照写", action="store_true", help="专名、禁用词照会员给的写，不拦")
 
@@ -2069,6 +2153,7 @@ def _order(args: Any, with_frames: bool) -> Order:
         record=str(getattr(args, "记录") or "").strip(),
         checked=str(getattr(args, "校验") or ""),
         force=bool(getattr(args, "照写", False)),
+        project=str(getattr(args, "project") or "").strip(),
     )
 
 
@@ -2098,6 +2183,8 @@ def parse_args(argv: Sequence[str], entry: str = PROGRAM) -> tuple[str, Any]:
         parser.add_argument("--清单", default=None, help="勾选清单，逗号隔开，每条 2–6 字")
         parser.add_argument("--数字", default=None, help="大数字（测评、榜单风格用）")
         parser.add_argument("--数字说明", default=None, help="大数字后面跟着的那行小字")
+        parser.add_argument("--项目", dest="project", default=None, help="显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领")
+        parser.add_argument("--记录", dest="record", default=None, help="关联的内容记录（brain/shipin/ 的编号）")
         args = parser.parse_args(rest)
         return command, GeneratedOrder(
             title=str(getattr(args, "标题") or ""),
@@ -2109,6 +2196,8 @@ def parse_args(argv: Sequence[str], entry: str = PROGRAM) -> tuple[str, Any]:
             items=_items(str(getattr(args, "清单"))) if getattr(args, "清单") else (),
             number=str(getattr(args, "数字") or ""),
             number_note=str(getattr(args, "数字说明") or ""),
+            project=str(getattr(args, "project") or "").strip(),
+            record=str(getattr(args, "record") or "").strip(),
         )
     if command == "render":
         parser = _parser(entry)
@@ -2167,7 +2256,7 @@ def run(skill: Path, home: Path, platform: str, argv: Sequence[str]) -> int:
     except CoverError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, shipin.ShipinError) as error:
+    except (brain.BrainError, shipin.ShipinError, xiangmu.XiangmuError) as error:
         print(f"问题：读写大脑时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except OSError as error:

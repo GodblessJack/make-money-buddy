@@ -367,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--title", help="交付物标题")
     ap.add_argument("--id", help="交付物编号")
     ap.add_argument("--version", type=int, help="交付物版本号")
+    ap.add_argument("--project", "--项目", dest="project", default=None, help="显式挂到哪个项目（例如 p001）；不写就按标题认领")
     ap.add_argument("--home", help="家目录（测试用）")
     ap.add_argument("--out", help="写出单个自包含 HTML 文件路径")
     ap.add_argument("--deliverable", action="store_true", help="同时写入工作台交付物（未指定 --out 时默认写入）")
@@ -403,12 +404,20 @@ def main(argv: list[str] | None = None) -> int:
 
     sys.path.insert(0, str(repo))
     from mmb import deliverable as mmb_deliverable
+    from mmb import xiangmu as mmb_xiangmu
 
     home = Path(args.home).expanduser() if args.home else Path.home()
     item_id, version = next_id_and_version(home, args.id, args.version)
     folder_name = f"{item_id}-v{version}"
     req_short = clean_text(ctx.get("request", "")).strip()
     title = args.title or (f"OpenFilm 风格选单 · {req_short[:18]}" if req_short else "OpenFilm 风格选单 · 配音字幕长片")
+    explicit = str(getattr(args, "project", None) or ctx.get("项目") or ctx.get("project") or "").strip()
+    try:
+        claimed = mmb_xiangmu.claim(home, project=explicit, title=title)
+    except mmb_xiangmu.XiangmuError as error:
+        print(f"问题：{error}", file=sys.stderr)
+        return 1
+    project_serial = claimed.serial if claimed is not None else ""
     manifest: dict[str, Any] = {
         "标题": title,
         "类型": DELIVERABLE_TYPE,
@@ -420,7 +429,15 @@ def main(argv: list[str] | None = None) -> int:
         "大脑页面": [],
         "摘要": f"OpenFilm 版 5 套风格选单（推荐：{kit.STYLES[rec]['name']}）",
     }
-    target = mmb_deliverable.write(home=home, skill=SKILL_NAME, name=folder_name, manifest=manifest, html=html_text)
+    if project_serial:
+        manifest["项目"] = project_serial
+    try:
+        target = mmb_deliverable.write(home=home, skill=SKILL_NAME, name=folder_name, manifest=manifest, html=html_text)
+        if project_serial:
+            mmb_xiangmu.attach(home, project_serial, manifest=target / mmb_deliverable.MANIFEST)
+    except (mmb_deliverable.DeliverableError, mmb_xiangmu.XiangmuError) as error:
+        print(f"问题：{error}", file=sys.stderr)
+        return 1
     print(f"已写入工作台选单页：{target / 'index.html'}（{len(kit.STYLES)} 套风格）")
     print("打开工作台查看：python3 install.py workbench")
 

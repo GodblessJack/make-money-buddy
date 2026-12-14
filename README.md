@@ -2,7 +2,7 @@
 
 Make Money Buddy（MMB）是给会员（自媒体博主）用的 skill 集合，以单个包的形式分发：从选题、拆解、逐字稿、制作、剪辑到复盘，每个环节是一个 skill，由你正在用的宿主（Claude Code、Codex、WorkBuddy、DeepSeek Harness）来运行。
 
-**现状**：包的结构、安装命令与校验已经就位；skill 本身还在逐个制作，目前已发布 23 个——[采访](skills/rukou/mmb-caifang/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)、[动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md)、[动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
+**现状**：包的结构、安装命令与校验已经就位；skill 本身还在逐个制作，目前已发布 25 个——[采访](skills/rukou/mmb-caifang/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、[贴片](skills/jianji/mmb-tiepian/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[素材库](skills/zhizuo/mmb-sucai/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)、[动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md)、[动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
 
 ## 安装
 
@@ -51,6 +51,7 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 | 不知道下一步该干什么 | 在 AI 软件里说「我接下来该干什么」，问问会看你之前做过什么、指出下一步 |
 | 下一条拍什么 | 在 AI 软件里说「帮我出几条选题」：结合你的账号定位、拆过的对标和做过的内容，给出几条候选（标题、角度、理由、参考对标）；存进工作台的「选题页」，能按状态筛、按标题搜、点一行打开关联的拆解报告 |
 | 写一条口播的稿子 | 在 AI 软件里说「帮我写逐字稿」，给它一个选题：写好的稿子存在你的电脑上，工作台里能看、能在页面上直接改、能一键复制 |
+| 整理我的素材、建素材库 | 在 AI 软件里说「整理我的素材」：告诉它你的素材文件夹在哪，扫描后视频、图片、音频、文本逐条建档，记下类型、大小、拍摄时间、设备、尺寸、时长、转写或摘要；再看图、看视频抽帧和转写，给每条写描述与标签。以后说「素材库里有什么」「搜早餐的素材」就能找到素材和原文件路径 |
 | 把一条对标视频下载回电脑 | 在 AI 软件里说「把这条视频下载下来」，粘贴分享链接：认出平台与作品后直接拿到本机并整理成统一元数据交给拆解 |
 | 拆一条对标视频：转写、关键帧、结构与钩子 | 在 AI 软件里说「拆解这条视频」：先经下载拿到本地视频，再转写、抽关键帧、做结构与开头 3 秒钩子分析；结论进大脑的对标档案，报告在工作台的「报告」里 |
 | 复盘一条自己发过的视频 | 在 AI 软件里说「复盘这条视频」，把平台后台的截图或导出的 CSV 交给它，或者直接从已登录的浏览器读取抖音/小红书/视频号后台数据（抖音也可选用官方 CLI）：它做首日/三日对比、人群、高频评论与下一条的调整建议；数据点记进那条视频的记录，报告在工作台的「报告」里 |
@@ -111,6 +112,7 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - [报告](skills/fupan/mmb-baogao/SKILL.md) — 把一份 Markdown 主稿渲染成一页能在工作台里看的报告（指标卡片、图表都有），是给复盘、拆解这些 skill 用的渲染器；你说「把这份文档做成报告页」也能用它。
 - [复盘](skills/fupan/mmb-fupan/SKILL.md) — 有两条通道，数据点都只追加进那条视频的记录、阶段推进到「复盘」：一条把你从平台后台导出的截图或表格交给它，得到一页复盘报告——首日/三日对比、人群、高频评论与情绪、下一条的调整建议，每个结论都标了来源；另一条是授权读取：直接通过浏览器提取抖音、小红书、视频号真实卡片数据（抖音也可选用官方 CLI）。报告在工作台的「报告」里看。在 AI 软件里说「复盘这条视频」就能用。
 - [剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md) — 把你录好的口播素材剪掉气口、重复和口误，出同比例的净剪成片：画面和比例不动，不加字幕；剪点默认做光流融合（没装 opencv 就硬切）。需要 ffmpeg 和转写模型。在 AI 软件里说「帮我把录好的口播剪干净」就能用。
+- [贴片](skills/jianji/mmb-tiepian/SKILL.md) — 成片剪好之后，按台词在素材库找素材给成片加贴片（b-roll、信息图、画中画、角落）：读带词级时间戳的转写找出值得贴的点，按标签、描述、转写搜素材库，先出一张贴片清单（第几秒到第几秒、用哪条、怎么贴）给你确认，确认后再用 ffmpeg 叠加渲染，保持原视频比例与分辨率、输出新成片不覆盖原片，并放进工作台的「贴片页」；找不到合适素材会如实说缺什么。剪口播仍然纯剪、不自动贴片。在 AI 软件里说「给这条成片加贴片」就能用。
 - [抖音封面](skills/jianji/mmb-fengmian-douyin/SKILL.md) — 给成片做抖音的封面：作品列表里那张 3:4 竖版（1080×1440）加一张 4:3 横版；取成片里眼睛睁开、表情自然的那一帧，盖一层半透明蒙版再排大字。字是程序排的，不会错。在 AI 软件里说「做个抖音封面」就能用。
 - [小红书封面](skills/jianji/mmb-fengmian-xiaohongshu/SKILL.md) — 给成片做小红书的封面，有两个版本：抽帧版（9:16 竖版大字报，超大标题、粗黑描边、绿色勾选清单，加一张 4:3 横版，取成片里的一帧，字由程序排）和生图版（按 8 种风格拼生图提示词，交给宿主的生图工具出图）；会员给了字就用会员的，想改字不用重做。在 AI 软件里说「做个小红书封面」就能用。
 - [视频号封面](skills/jianji/mmb-fengmian-shipinhao/SKILL.md) — 给成片做视频号的封面：9:16 竖版，默认「人物帧 → 黑色半透明蒙版 → 文字」三层，加一张 4:3 横版；三层结构按账号档案可以关。在 AI 软件里说「做个视频号封面」就能用。
@@ -119,13 +121,14 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - [提词器](skills/zhizuo/mmb-ticiqi/SKILL.md) — 把你写好的逐字稿变成工作台里的提词器页：点「开始跟读」、说「开始」，稿子跟着你的语速滚；短时没识别到也不停死。在 AI 软件里说「打开提词器」就能用。
 - [提示词](skills/zhizuo/mmb-tishici/SKILL.md) — 不出镜、用 AI 生成口播视频时，给一句话或视频类型就能拿到能直接用的 prompt：先找随包的精选模板全文（口播/访谈/跟拍），没有再查分类索引，都没有就用五段结构现场组装；配合音频驱动模型时删掉台词段，台词交给音频。在 AI 软件里说「写一条口播视频提示词」就能用。
 - [配音](skills/zhizuo/mmb-peiyin/SKILL.md) — 用你自己的声音把一版稿子读成配音：先给一段 10 秒以上原声克隆音色，长稿自动拆成 30–60 秒的段、逐段标情绪、重音、停顿、换气，你确认后才生成，最后拼接并统一响度，成品放进工作台。要一个火山方舟 ARK API key（存本机）。在 AI 软件里说「用我的声音生成配音」就能用。
+- [素材库](skills/zhizuo/mmb-sucai/SKILL.md) — 把电脑里的视频、图片、音频、文本素材整理进大脑的素材库：告诉它素材文件夹在哪，扫描后逐条建档（类型、大小、拍摄时间、设备、位置、尺寸、时长、转写或摘要），再看图、看视频抽帧联系单和转写，给每条写一句描述和标签；以后说「素材库里有什么」「搜早餐的素材」就能按标签、描述或转写文字找到素材与原文件路径；重复扫描不会重复建档，素材多时先处理最近的几条、其余排队接着处理。在 AI 软件里说「整理我的素材」就能用。
 - [动画](skills/zhizuo/mmb-donghua/SKILL.md) — 想做个动画片子时的统一入口：宣传片、片头、动态文字、数据动画，或给已有视频加字幕，说一句就行。它先弄清你要什么，再挑一个合适的做法去做；你点名「用能把我拍进去的那个」或直接说引擎名，它就照你的来。在 AI 软件里说「帮我做个动画」就能用。
 - [动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md) — 用 HyperFrames 把你的内容做成动画视频：自带 37 条模板（14 条现成工程模板直接套用：官方整片模板与源码直用；23 条提示词模板照着提示词重建——提示词也是模板），先弹一页选单让你照着样子挑，挑完填上要讲的内容，它写成提示词、渲染出 MP4（竖屏短片、宣传片、片头、图表动画、字幕动画）。你拍的视频、录屏都可以当素材嵌进去。电脑上装不了 HyperFrames 时，照样把方向和提示词交给你。在 AI 软件里说「用 HyperFrames 那个版本给我做」就能用。
 - [动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md) — 把录好的口播素材（或讲解稿）做成 3:4（1080×1440）知识类真人↔图形穿插成片：自带 10 套苍述画风主题工作台选单页、毛玻璃数据卡、前景大字、品牌字墙、顶部进度条与重点词亮黄字幕，渲完自动出分镜拼图与响度质检报告。跨平台可跑，在 AI 软件里说「用苍述版给我做一条 3:4 片子」就能用。
 - [动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md) — 把逐字稿和配音做成一整条带配音、字幕的口播动效长片：先校验分镜稿（版式、时长、配音覆盖、字幕不越界），再生成自包含场景页、用 OpenFilm 看帧渲染，最后自动量响度、查黑场与跳变帧，出片连质检报告一起交付。需要本机装了 Node、FFmpeg 与 OpenFilm；在 AI 软件里说「用 OpenFilm 做一条分镜配音长片」就能用。
 - [海报](skills/yunying/mmb-haibao/SKILL.md) — 为活动与嘉宾做宣传海报：3:4 竖版 1080×1440，人物是主角、统一系列版式；嘉宾海报有姓名、角色抬头、2–3 项硬成绩和一句话观点，活动海报有标题、时间、地点与嘉宾阵容。照片可以从视频里挑一帧（眼睛睁开、脸和头部完整），也可以直接给一张；字由程序排、文字可编辑，改文案不用重新取帧；手机缩略图也读得清。在 AI 软件里说「做张活动海报」「做嘉宾海报」就能用。
 
-MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/brain/`，写好的逐字稿也存在那里；给工作台准备的页面（逐字稿、报告、审查页、封面页、文案页、提词器页、选题页、选单页、海报页）存在 `~/.mmb/deliverables/`——运行 `python3 install.py workbench` 打开工作台就能在左边菜单里看到它们。逐字稿、报告、文案页、选题页、选单页、海报页也可以直接用浏览器打开（选题页里点开拆解报告要在工作台里）；**提词器页要在工作台里打开**（语音要从本机 127.0.0.1 加载本地资产，麦克风也需要这个安全上下文）。卸载 MMB 不会动这些文件。
+MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/brain/`，写好的逐字稿也存在那里；给工作台准备的页面（逐字稿、报告、审查页、封面页、文案页、提词器页、选题页、选单页、海报页、贴片页）存在 `~/.mmb/deliverables/`——运行 `python3 install.py workbench` 打开工作台就能在左边菜单里看到它们。逐字稿、报告、文案页、选题页、选单页、海报页也可以直接用浏览器打开（选题页里点开拆解报告要在工作台里）；**提词器页要在工作台里打开**（语音要从本机 127.0.0.1 加载本地资产，麦克风也需要这个安全上下文）。卸载 MMB 不会动这些文件。
 
 其余 skill 做完一个发布一个。v1 规划按职能分在下面八个桶里：
 
@@ -135,7 +138,7 @@ MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/b
 | 选题 | 下一条拍什么 | 选题 |
 | 拆解 | 把对标内容拿回来、拆开看 | 拆解、下载 |
 | 逐字稿 | 可以照着念的成稿 | 逐字稿 |
-| 制作 | 从逐字稿到录制与 AI 生成 | 提词器、提示词 |
+| 制作 | 从逐字稿到录制、配音与 AI 生成 | 提词器、提示词、素材库 |
 | 剪辑 | 剪口播、封面、发布文案 | 剪口播、封面（按内容平台）、发布文案 |
 | 复盘 | 看数据，定下一条的调整 | 复盘、报告 |
 | 运营 | 内容产线之外，为课程与活动服务 | 海报（已发布）、问卷、落地页 |

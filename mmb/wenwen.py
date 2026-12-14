@@ -24,7 +24,9 @@ from .manifest import published
 # 没有「阶段」，不是内容记录——见 CONTEXT.md）之外的各目录。以后大脑加了新的内容记录目录，自动算进来。
 # 逐字稿目录的笔误旧名（zhuzigao，还没改名的时候）也读：改名是采访建目录、逐字稿保存或定稿时做的事，问问自己不动大脑。
 RECORD_DOMAINS = tuple(
-    domain for domain in (*brain.DOMAINS, brain.TYPO_DOMAIN) if domain not in ("zhanghao", "log", "ziliao")
+    domain
+    for domain in (*brain.DOMAINS, brain.TYPO_DOMAIN)
+    if domain not in ("zhanghao", "log", "ziliao", "xiangmu")
 )
 
 # 近期日志摆这么几条，新的在前。

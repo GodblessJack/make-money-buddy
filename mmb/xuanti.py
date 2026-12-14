@@ -27,7 +27,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from . import brain, deliverable
+from . import brain, deliverable, xiangmu
 from .links import show
 from .usage import Parser, entry_command
 
@@ -467,6 +467,22 @@ def _publish(home: Path, topics: Sequence[Topic], version: int) -> Path:
     return deliverable.write(home, SKILL, f"{SERIAL}-v{version}", _page_manifest(topics, version), render(topics, version))
 
 
+def _attach_adopted(home: Path, pages: Sequence[tuple[Path, str]]) -> None:
+    """状态是「采纳」或「已拍」的选题：保证有项目，并把选题页挂到项目上。"""
+    for path, state in pages:
+        if state not in xiangmu.ADOPTED_TOPIC_STATES:
+            continue
+        title = brain.read_field(path, "标题") or path.stem
+        platform = brain.read_field(path, "平台") or ""
+        try:
+            project = xiangmu.ensure_for_topic(home, path.stem, title=title, platform=platform)
+            rel = f"brain/{DOMAIN}/{path.name}"
+            if brain.read_field(path, "项目") != project.serial:
+                xiangmu.attach(home, project.serial, brain_page=rel)
+        except xiangmu.XiangmuError as error:
+            raise XuantiError(f"选题状态写好了，但项目没挂上：{error}") from error
+
+
 def save(home: Path, drafts: Sequence[Draft]) -> Saved:
     """把选题写进大脑，再渲染一版选题页。先校验、再动笔；页面没出成也不丢大脑里的结论。"""
     if not brain.initialized(home):
@@ -507,6 +523,7 @@ def save(home: Path, drafts: Sequence[Draft]) -> Saved:
             _new_page(home, path.stem, draft)
         else:
             _update_page(home, path, draft)
+    _attach_adopted(home, [(path, draft.status) for path, draft, _ in planned])
 
     topics = load_topics(home)
     version = next_version(home)
@@ -550,6 +567,7 @@ def set_status(home: Path, assignments: Sequence[tuple[str, str]]) -> Saved:
         text = _replace_section(text, "## 状态", [f"当前状态：{state}"])
         text = brain.append_timeline(text, f"{brain.today()} {LOG_ACTOR}：把 {serial} 的状态改为{state}。")
         brain.write(path, text)
+    _attach_adopted(home, [(path, state) for path, _, state in updates])
 
     topics = load_topics(home)
     version = next_version(home)
@@ -1158,7 +1176,7 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
     except XuantiError as error:
         print(f"问题：{error}")
         return 1
-    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+    except (brain.BrainError, deliverable.DeliverableError, xiangmu.XiangmuError, OSError) as error:
         print(f"问题：读写大脑或交付物时出了问题（{error}）。看看家目录是不是有读写权限，处理之后重新运行一次。")
         return 1
     except SystemExit:
