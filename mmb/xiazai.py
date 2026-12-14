@@ -162,14 +162,15 @@ SHIPINHAO = Platform(
     path_patterns=(re.compile(r"^/sph/([0-9A-Za-z_-]{6,})$"),),
     parse_status=ROUTE_AVAILABLE,
     download_status=ROUTE_EXTERNAL,
-    tool="Playwright",
+    tool="Playwright + 原版元宝换票链路",
     note=(
-        "完整链接可离线解析；下载用 Playwright 启动专用浏览器窗口（需本机有 Chrome / Edge，"
-        "首次可加 --login 扫码），互动量拿不到时 metrics 留空。"
+        "完整链接可离线解析；下载直接走原版元宝换票链路（wxchannels_download.py：元宝可播放页换票 + "
+        "iPhone 浏览器上下文抓流，首次加 --login / --interactive-login 扫码一次，后续复用会话），"
+        "互动量拿不到时 metrics 留空。"
     ),
     degrade=(
-        "视频号的下载要本机有 Chrome / Edge，并装 Playwright（python3 -m pip install playwright，"
-        "再 python3 -m playwright install chromium），通过专用浏览器窗口完成；首次需要登录可加 --login。"
+        "视频号的下载走原版元宝换票链路（需本机有 Chrome / Edge，并装 Playwright：python3 -m pip install playwright，"
+        "再 python3 -m playwright install chromium），通过专用浏览器窗口完成；首次需要登录可加 --login 或 --interactive-login。"
         "也可以直接在微信里把视频保存到本地，再从本地文件继续拆解。"
     ),
 )
@@ -346,7 +347,7 @@ def tool_report(which: Callable[[str], str | None] = find_tool) -> list[str]:
         else:
             lines.append(f"  - {name}：缺。{purpose}；来源 {url}。{RESTART}。")
     lines.append(
-        "  - Playwright（Python 包）：视频号下载，以及抖音 SSR 直下失败时的访客浏览器兜底。"
+        "  - Playwright（Python 包）：视频号原版元宝换票链路，以及抖音 SSR 直下失败时的访客 Chrome 抓流兜底。"
         f"它是 pip 装的 Python 包，download 时会如实检测，没有就给安装指引（来源 {PLAYWRIGHT_URL}）。"
     )
     return lines
@@ -810,8 +811,10 @@ USAGE = (
     "  download <链接>              要下载的公开分享链接（抖音/小红书/视频号/B站等）\n"
     "  --out <目录>                 下载到哪个目录（写出视频与统一元数据 download.json）\n"
     "  --ratio <画质>               抖音 SSR 目标画质：1080p（默认）、720p 或 default（原画）\n"
-    "  --browser-profile <目录>     Playwright 专用浏览器窗口目录\n"
-    "  --login                      弹出浏览器窗口扫码登录（登录态保存在专用目录里）\n"
+    "  --browser-profile <目录>     Playwright 专用浏览器窗口目录（视频号会话复用）\n"
+    "  --login, --interactive-login 弹出浏览器窗口扫码登录（登录态保存在专用目录里，后续复用）\n"
+    "  --chrome <路径>              显式指定本机 Chrome / Edge / Chromium 路径\n"
+    "  --ffmpeg <路径>              显式指定本机 ffmpeg 路径\n"
     "  --cookies-from-browser <名>  传给 yt-dlp 兜底使用的本机浏览器名（如 chrome / edge / firefox）\n"
     "\n"
     "说明：抖音默认优先走免登录 SSR 分享页无水印直下，失败自动退回访客浏览器直抓与 yt-dlp；\n"
@@ -842,9 +845,24 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     )
     download_command.add_argument(
         "--login",
+        "--interactive-login",
         dest="login",
         action="store_true",
-        help="弹出浏览器窗口扫码登录（登录态保存在专用目录里）",
+        help="弹出浏览器窗口扫码登录（登录态保存在专用目录里，后续复用）",
+    )
+    download_command.add_argument(
+        "--chrome",
+        dest="chrome",
+        metavar="路径",
+        default=None,
+        help="显式指定本机 Chrome / Edge / Chromium 路径",
+    )
+    download_command.add_argument(
+        "--ffmpeg",
+        dest="ffmpeg",
+        metavar="路径",
+        default=None,
+        help="显式指定本机 ffmpeg 路径",
     )
     download_command.add_argument(
         "--cookies-from-browser",
@@ -871,8 +889,8 @@ def brief() -> str:
     """不带参数：把能力矩阵、本机工具与下一步摆出来，不写任何东西。"""
     parts = [
         "MMB 下载：一条抖音/小红书/视频号的公开分享链接，拿回本地视频与统一元数据。",
-        "抖音默认免登录 SSR 分享页无水印直下（失败自动退回访客浏览器直抓与 yt-dlp）；"
-        "小红书免登录纯标准库直下；视频号用 Playwright 专用浏览器窗口。",
+        "视频号走原版元宝换票链路（首次扫码、后续复用会话）；抖音默认原版免登录 SSR 分享页无水印直下（失败自动退回访客 Chrome 抓流与 yt-dlp）；"
+        "小红书免登录纯标准库直下。",
         "",
         "平台能力矩阵：",
         *capability_rows(),
@@ -911,6 +929,8 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
                     login=bool(args.login),
                     ratio=str(args.ratio or "1080p"),
                     cookies_from_browser=str(args.cookies_from_browser) if args.cookies_from_browser else None,
+                    chrome=str(args.chrome) if args.chrome else None,
+                    ffmpeg=str(args.ffmpeg) if args.ffmpeg else None,
                 )
             except xiazai_platforms.NeedLocalFileError as error:
                 print(f"MMB 下载（状态：需要本地文件）：{error}")

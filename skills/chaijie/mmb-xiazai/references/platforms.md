@@ -1,17 +1,15 @@
 # 平台能力矩阵与外部工具
 
-本 skill 只有一个入口，内部按平台适配。三平台下载逻辑收编在 `mmb/xiazai_platforms.py`，跨
-Linux/macOS/Windows 纯 Python：抖音默认优先走免登录 SSR 分享页无水印直下（失败自动退回 Playwright
-访客浏览器直抓与 `yt-dlp`）、小红书免登录纯标准库直下、视频号走 Playwright 专用浏览器窗口、B站/其他平台走
-`yt-dlp`。解析公开链接、校验媒体、整理统一元数据全部离线可测。
+本 skill 只有一个入口，内部按平台适配。三平台下载逻辑收编在 `mmb/xiazai_platforms.py` 与 `scripts/wxchannels_download.py`，跨
+Linux/macOS/Windows 纯 Python：视频号优先走原版元宝换票链路（元宝可播放页换票 + iPhone 浏览器上下文抓流，首次扫码一次、后续复用会话）、抖音默认优先走原版免登录 SSR 分享页无水印直下（失败自动退回 Playwright 访客 Chrome 抓流与 `yt-dlp`）、小红书免登录纯标准库直下、B站/其他平台走 `yt-dlp`。解析公开链接、校验媒体、整理统一元数据全部离线可测。
 
 ## 矩阵
 
 | 平台 | 完整公开链接（离线解析） | 下载 | 用什么 | 说明 |
 | --- | --- | --- | --- | --- |
-| 抖音 `douyin` | 可用 | 可用（纯 Python 免登录 SSR 无水印直下，失败自动退回 Playwright / yt-dlp） | 标准库 `urllib`（可选 Playwright / yt-dlp 兜底） | 支持 `v.douyin.com` 短链、完整链接、`modal_id` 与纯数字 ID；默认 `1080p` 无水印（可选 `default`/`720p`），无水印失败自动回退水印版；SSR 失败依次退回访客浏览器直抓（`douyinvod.com` 直链或最高码率分离流经 `ffmpeg` 合并）与 `yt-dlp`（支持 `--cookies-from-browser`） |
-| 小红书 `xiaohongshu` | 可用 | 可用（纯 Python，免登录） | 标准库 `urllib` | `www.xiaohongshu.com/explore/<ID>`；短链 `xhslink.com` 自动跳转一次；`download.json` 不写入多余查询参数 |
-| 视频号 `shipinhao` | 可用 | 需外部工具（Playwright + 浏览器） | Playwright 驱动专用浏览器窗口 | `weixin.qq.com/sph/<ID>`；首次可加 `--login` 扫码登录，互动量拿不到时 `metrics` 兜底为空字典 |
+| 抖音 `douyin` | 可用 | 可用（纯 Python 原版免登录 SSR 无水印直下，失败自动退回访客 Chrome 抓流 / yt-dlp） | 标准库 `urllib`（可选 Playwright / yt-dlp 兜底） | 支持 `v.douyin.com` 短链、完整链接、`modal_id` 与纯数字 ID；默认 `1080p` 无水印（可选 `default`/`720p`），无水印失败自动回退水印版；SSR 失败依次退回访客 Chrome 抓流（`douyinvod.com` 直链或最高码率分离流经 `ffmpeg` 合并）与 `yt-dlp`（支持 `--cookies-from-browser`） |
+| 小红书 `xiaohongshu` | 可用 | 可用（纯 Python，免登录直下） | 标准库 `urllib` | `www.xiaohongshu.com/explore/<ID>`；短链 `xhslink.com` 自动跳转一次；`download.json` 不写入多余查询参数 |
+| 视频号 `shipinhao` | 可用 | 需外部工具（原版元宝换票链路 `wxchannels_download.py` + Playwright + 浏览器） | `scripts/wxchannels_download.py`（元宝换票 + iPhone 上下文抓流） | `weixin.qq.com/sph/<ID>`；首次加 `--login` / `--interactive-login` 扫码一次，后续复用 `--browser-profile` 会话；支持 `--chrome` / `--ffmpeg`；互动量拿不到时 `metrics` 兜底为空字典 |
 | 其他 `other` | 可用 | 需外部工具（yt-dlp / 视频直链原生可下） | 本机 `yt-dlp`（支持 `--cookies-from-browser`） | 其他 http(s) 链接（如 B站）；一眼就是 `.mp4/.mov/.webm` 直链时无 `yt-dlp` 也能直接下；首页/搜索/推荐流不接 |
 
 三条路线：

@@ -13,7 +13,9 @@
      大白话请会员提供本地视频文件。
 - **小红书**：免登录页面解析——纯标准库 ``urllib`` 直接跑，短链 ``xhslink.com`` 跟着跳一次，
   从 ``__INITIAL_STATE__`` 里取标题、作者、互动量、封面、图集与无水印视频地址；零额外依赖。
-- **视频号**：用 Playwright 驱动专用浏览器窗口；互动量拿不到时 ``metrics`` 兜底为空字典，不报错。
+- **视频号**：直接优先调用原版 `skills/chaijie/mmb-xiazai/scripts/wxchannels_download.py`
+  （元宝可播放页换票 + iPhone 浏览器上下文抓流 + 扫码会话复用），并把返回规整为 MMB 统一 `download.json`；
+  互动量拿不到时 ``metrics`` 兜底为空字典，不报错。
 - **B站 / 其他公开链接**：用 yt-dlp；一眼就是视频直链的，没有 yt-dlp 也能用标准库直接下。
 
 元数据纪律：``download.json`` 落盘之前剥掉无关临时查询串与敏感字段（过 ``mmb/redact.py``），
@@ -1219,68 +1221,38 @@ def download_douyin(
     )
 
 
-# ---- 视频号：Playwright 专用浏览器窗口 ----
+# ---- 视频号：优先调用原版 wxchannels_download.py（元宝换票 + iPhone 上下文抓流）----
 
 
 YUANBAO_URL = "https://yuanbao.tencent.com/"
 CHANNELS_REFERER = "https://channels.weixin.qq.com/"
 
-# 在元宝页面里替会员问一句「这条分享链接能播吗」。只在浏览器页面里执行，不属于任何交付物页面。
-YUANBAO_PARSE_JS = """
-async (shareUrl) => {
-  const response = await fetch('/api/weixin/get_parse_result', {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({type: 'video_channel_url', url: shareUrl, scene: 1}),
-  });
-  return {status: response.status, text: await response.text()};
-}
-"""
+
+def _wxchannels_script() -> Path:
+    """视频号原版下载脚本的位置（skills/chaijie/mmb-xiazai/scripts/wxchannels_download.py）。"""
+    return Path(__file__).resolve().parent.parent / "skills" / "chaijie" / "mmb-xiazai" / "scripts" / "wxchannels_download.py"
 
 
-def _yuanbao_parse(page: Any, share_url: str) -> dict[str, Any]:
-    """问元宝一次。能播就返回它给的那份数据（里面有可播放页的地址），不能就返回空的——不猜原因、不重试。"""
-    try:
-        answer = _mapping(page.evaluate(YUANBAO_PARSE_JS, share_url))
-        if answer.get("status") != 200:
-            return {}
-        payload = _mapping(json.loads(str(answer.get("text") or "")))
-    except Exception:  # noqa: BLE001 —— 页面没准备好、回的不是 JSON，都只当「这次还没成」
-        return {}
-    data = _mapping(payload.get("data"))
-    return dict(data) if str(data.get("playable_url") or "").strip() else {}
-
-
-def _wait_for_login(page: Any, share_url: str, timeout: int) -> dict[str, Any]:
-    """会员带 --login：专用窗口已经打开，让会员自己登录；这边隔一会儿问一次，问到能播为止，最多等 timeout 秒。"""
-    try:
-        login = page.get_by_role("button", name="登录", exact=True)
-        if login.count():
-            login.first.click(timeout=8000)
-    except Exception:  # noqa: BLE001 —— 没有登录按钮（已经登录过）就不管
-        pass
-    deadline = time.monotonic() + timeout
-    while True:
-        data = _yuanbao_parse(page, share_url)
-        if data or time.monotonic() >= deadline:
-            return data
-        page.wait_for_timeout(1500)
-
-
-def _media_url_from_page(page: Any, captured: list[str]) -> str:
-    """可播放页上的视频地址：先看页面上的 <video>，没有再看它自己加载过的媒体响应。"""
-    videos = page.locator("video")
-    for index in range(int(videos.count())):
+def _parse_wxchannels_output(stdout: str, sidecar: Path) -> dict[str, Any]:
+    """从 wxchannels_download.py 的标准输出（可能前有扫码提示行）或伴随 .download.json 读出元数据。"""
+    start = stdout.find("{")
+    if start >= 0:
+        raw = _balanced_braces(stdout, start)
+        if raw:
+            try:
+                loaded = json.loads(raw)
+                if isinstance(loaded, Mapping):
+                    return dict(loaded)
+            except ValueError:
+                pass
+    if sidecar.is_file():
         try:
-            found = str(videos.nth(index).evaluate("(video) => video.currentSrc || video.src || ''") or "")
-        except Exception:  # noqa: BLE001
-            found = ""
-        if found:
-            return found
-    for address in reversed(captured):
-        if "stodownload" in address or "video" in address:
-            return address
-    return ""
+            loaded = json.loads(sidecar.read_text(encoding="utf-8"))
+            if isinstance(loaded, Mapping):
+                return dict(loaded)
+        except (OSError, ValueError):
+            pass
+    return {}
 
 
 def download_shipinhao(
@@ -1289,11 +1261,15 @@ def download_shipinhao(
     browser_profile: Path | None = None,
     *,
     login: bool = False,
+    interactive_login: bool = False,
     login_timeout: int = LOGIN_WAIT_SECONDS,
+    chrome: str | None = None,
+    ffmpeg: str | None = None,
 ) -> dict[str, Any]:
-    """视频号：用 Playwright 专用浏览器窗口解析分享链接、监听媒体直链并下载。
+    """视频号：直接优先调用原版 wxchannels_download.py（元宝可播放页换票 + iPhone 浏览器上下文抓流）。
 
-    需要登录态时可加 --login 在专用窗口里扫码登录一次，后续复用该目录；互动量拿不到时 metrics 留空字典。
+    首次扫码可加 --login / --interactive-login，登录态保存在专用目录里后续复用；
+    互动量拿不到时 metrics 兜底为空字典，并规整为 MMB 统一 download.json。
     """
     target = share_target(url)
     matched = SHIPINHAO_SHARE.match(target)
@@ -1301,103 +1277,94 @@ def download_shipinhao(
     if not content_id:
         raise XiazaiError("只认 https://weixin.qq.com/sph/<一串字符> 这样的视频号分享链接。请在微信里重新点「复制链接」。")
     share_url = f"https://weixin.qq.com/sph/{content_id}"
-    playwright_module = _import_playwright()
-    if playwright_module is None:
-        raise playwright_missing("视频号")
-    chrome = find_browser()
+    script = _wxchannels_script()
+    if not script.is_file():
+        raise XiazaiError(f"找不到视频号下载脚本：{script}。请确认 MMB 包完整。")
+
     profile = browser_profile if browser_profile is not None else out / ".mmb-shipinhao-profile"
     out.mkdir(parents=True, exist_ok=True)
-
-    try:
-        with playwright_module.sync_playwright() as playwright:
-            window = playwright.chromium.launch_persistent_context(
-                str(profile),
-                executable_path=chrome,
-                headless=not login,
-                user_agent=DESKTOP_UA,
-                viewport={"width": 1280, "height": 900},
-                locale="zh-CN",
-            )
-            try:
-                page = window.pages[0] if window.pages else window.new_page()
-                page.goto(YUANBAO_URL, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(1200)
-                data = _yuanbao_parse(page, share_url)
-                if not data and login:
-                    _say("视频号：马上弹出一个专用浏览器窗口。请你在里面登录腾讯元宝（扫码），登录状态只存在这个专用目录里。")
-                    data = _wait_for_login(page, share_url, login_timeout)
-            finally:
-                window.close()
-            if not data:
-                raise NeedLocalFileError(
-                    "视频号这条暂时解析不出来：多半是专用窗口里还没登录（视频号的分享链接要经腾讯元宝解析）。"
-                    "两条路：运行时加 --login，会弹出专用窗口扫码登录一次，以后不用再登；"
-                    "或者直接在微信里把视频保存到本地，再把文件交过来。"
-                )
-
-            playable = str(data.get("playable_url") or "")
-            captured: list[str] = []
-
-            def on_response(response: Any) -> None:
-                headers = getattr(response, "headers", None) or {}
-                address = str(getattr(response, "url", ""))
-                kind = str(headers.get("content-type", "")).lower()
-                if "stodownload" in address or "finder.video.qq.com" in address or "video/mp4" in kind:
-                    captured.append(address)
-
-            browser = playwright.chromium.launch(executable_path=chrome, headless=True)
-            try:
-                phone = browser.new_context(
-                    user_agent=MOBILE_UA,
-                    viewport={"width": 430, "height": 932},
-                    device_scale_factor=3,
-                    is_mobile=True,
-                    has_touch=True,
-                    locale="zh-CN",
-                )
-                try:
-                    screen = phone.new_page()
-                    screen.on("response", on_response)
-                    screen.goto(playable, wait_until="domcontentloaded", timeout=60000)
-                    screen.wait_for_timeout(9500)
-                    media_url = _media_url_from_page(screen, captured)
-                    if not media_url:
-                        try:
-                            screen.mouse.click(215, 466)
-                            screen.wait_for_timeout(3000)
-                            media_url = _media_url_from_page(screen, captured)
-                        except Exception:  # noqa: BLE001 —— 点不到播放按钮也不硬来
-                            media_url = ""
-                finally:
-                    phone.close()
-            finally:
-                browser.close()
-    except XiazaiError:
-        raise
-    except Exception as error:  # noqa: BLE001 —— 浏览器起不来、页面打不开：说成一句人话
-        raise _browser_failed(error) from error
-
-    if not media_url:
-        raise NeedLocalFileError(
-            "视频号这条解析出来了，但页面没给出可下载的视频地址。"
-            "可以在微信里把视频保存到本地，再运行 python3 xiazai.py --probe <本地视频> 校验后继续。"
-        )
-    description = str(data.get("desc") or "").strip()
     destination = out / f"shipinhao-{content_id}.mp4"
-    size = _download_bytes(
-        _default_opener(), media_url, destination, referer=CHANNELS_REFERER, user_agent=MOBILE_UA
-    )
-    probed = _verify_media(destination)
-    probed.setdefault("size", size)
-    export_id = data.get("wx_export_id")
+    use_login = bool(login or interactive_login)
+    if use_login:
+        _say("视频号：即将打开独立浏览器窗口进行元宝扫码登录，登录状态保存在专用目录里后续复用。")
+
+    command = [
+        sys.executable,
+        str(script),
+        "--url",
+        share_url,
+        "--output",
+        str(destination),
+        "--profile-dir",
+        str(profile),
+        "--login-timeout",
+        str(login_timeout),
+    ]
+    if use_login:
+        command.append("--interactive-login")
+    resolved_chrome = chrome or find_browser()
+    if resolved_chrome:
+        command += ["--chrome", resolved_chrome]
+    resolved_ffmpeg = ffmpeg or find_tool("ffmpeg")
+    if resolved_ffmpeg:
+        command += ["--ffmpeg", resolved_ffmpeg]
+
+    code, stdout, stderr = _run_tool(command, timeout=max(login_timeout + 180, 600))
+    if code != 0:
+        detail = _clean_text(f"{stderr} {stdout}")[-400:]
+        lowered = detail.lower()
+        if "playwright is required" in lowered:
+            raise playwright_missing("视频号")
+        if code == 3 or "interactive-login" in lowered or "yuanbao" in lowered or "login" in lowered:
+            raise NeedLocalFileError(
+                "视频号这条暂时解析不出来：多半是专用窗口里还没登录（视频号的分享链接经腾讯元宝换票解析）。"
+                "两条路：运行时加 --login 或 --interactive-login，会弹出专用窗口扫码登录一次，后续复用会话；"
+                "或者直接在微信里把视频保存到本地，再把文件交过来。"
+            )
+        if code == 4 or "playable page" in lowered or "too small" in lowered or "content type" in lowered:
+            raise NeedLocalFileError(
+                "视频号这条经元宝换票解析出来了，但没拿到可下载的视频流。"
+                "可以在微信里把视频保存到本地，再运行 python3 xiazai.py --probe <本地视频> 校验后继续。"
+            )
+        raise NeedLocalFileError(
+            f"视频号下载没做成（{detail or '未知错误'}）。可加 --login 扫码重试，或直接在微信里把视频保存到本地再来。"
+        )
+
+    sidecar = destination.with_suffix(".download.json")
+    wx_meta = _parse_wxchannels_output(stdout, sidecar)
+    output_raw = str(wx_meta.get("output") or "").strip()
+    media_path = Path(output_raw) if output_raw and Path(output_raw).is_file() else destination
+    if not media_path.is_file():
+        raise NeedLocalFileError(
+            "视频号下载脚本执行完了，但没找到落盘的视频文件。可以在微信里把视频保存到本地再来。"
+        )
+
+    probed = _verify_media(media_path)
+    if not probed.get("verified"):
+        if wx_meta.get("duration_seconds") is not None:
+            probed.setdefault("duration", wx_meta["duration_seconds"])
+        if wx_meta.get("width") is not None:
+            probed.setdefault("width", wx_meta["width"])
+        if wx_meta.get("height") is not None:
+            probed.setdefault("height", wx_meta["height"])
+        if wx_meta.get("video_codec"):
+            probed.setdefault("codec", str(wx_meta["video_codec"]))
+    if wx_meta.get("downloaded_bytes") is not None:
+        probed.setdefault("size", wx_meta["downloaded_bytes"])
+    elif wx_meta.get("bytes") is not None:
+        probed.setdefault("size", wx_meta["bytes"])
+
+    description = str(wx_meta.get("description") or "").strip()
+    author = str(wx_meta.get("author") or "").strip()
+    export_id = wx_meta.get("wx_export_id")
     meta = build_metadata(
         platform="shipinhao",
         content_id=content_id,
         url=share_url,
         title=description or f"视频号 {content_id}",
-        author=str(data.get("author") or ""),
+        author=author,
         metrics=None,  # 视频号的互动量这里拿不到：留空，不报错
-        media_path=destination,
+        media_path=media_path,
         method="yuanbao_playable_page",
         extra={"description": description, **probed},
     )
@@ -1556,9 +1523,12 @@ def run_download(
     browser_profile: Path | None,
     *,
     login: bool = False,
+    interactive_login: bool = False,
     login_timeout: int = LOGIN_WAIT_SECONDS,
     ratio: str = "1080p",
     cookies_from_browser: str | None = None,
+    chrome: str | None = None,
+    ffmpeg: str | None = None,
 ) -> dict[str, Any]:
     """按平台把一条分享文字或链接交给对应的下载实现，返回统一元数据（也会落盘成 download.json）。"""
     target = share_target(url)
@@ -1570,13 +1540,22 @@ def run_download(
             target,
             out,
             browser_profile,
-            login=login,
-            wait_seconds=login_timeout if login else None,
+            login=bool(login or interactive_login),
+            wait_seconds=login_timeout if (login or interactive_login) else None,
             ratio=ratio,
             cookies_from_browser=cookies_from_browser,
         )
     if _host_is(host, "weixin.qq.com", "channels.weixin.qq.com"):
-        return download_shipinhao(target, out, browser_profile, login=login, login_timeout=login_timeout)
+        return download_shipinhao(
+            target,
+            out,
+            browser_profile,
+            login=login,
+            interactive_login=interactive_login,
+            login_timeout=login_timeout,
+            chrome=chrome,
+            ffmpeg=ffmpeg,
+        )
     return download_generic(target, out, cookies_from_browser=cookies_from_browser)
 
 

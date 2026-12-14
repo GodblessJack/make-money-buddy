@@ -3,7 +3,7 @@
 
 会员在 AI 软件里用「拆解」（/mmb-chaijie）时，agent 运行的是本文件。本文件只做三件事：
 找回仓库、顺手查一次更新、把仓库里 mmb/chaijie.py 的拆解引擎跑起来。下载不在这个脚本里
-（那是 /mmb-xiazai 的事）；转写与关键帧都在本机做，不联网、不上传。
+（那是 /mmb-xiazai 的事）；转写、抽帧与杂志风 HTML + 成对 PDF 交付在这里完成。
 """
 
 from __future__ import annotations

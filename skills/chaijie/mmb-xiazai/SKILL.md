@@ -1,6 +1,6 @@
 ---
 name: mmb-xiazai
-description: 下载——粘贴一条抖音、小红书或视频号的公开分享链接，把视频拿回本机并整理成统一元数据，交给拆解使用。抖音默认优先走免登录 SSR 分享页无水印直下（失败自动退回访客浏览器直抓与 yt-dlp）；小红书免登录纯 Python 直跑；视频号走专用浏览器窗口；跨 Linux/macOS/Windows。download.json 保持干净整洁，全路失败时用中文大白话引导改用本地文件。会员说「把这条视频下载下来」「这个链接的视频保存到电脑」「把这条视频拿回本机」「下载视频」「保存视频」或「/mmb-xiazai」时用。不用于转写、拆解与结构分析（那是 mmb-chaijie），也不用于剪会员自己的口播素材（那是 mmb-jianji-koubo）。
+description: 下载——粘贴一条抖音、小红书或视频号的公开分享链接，把视频拿回本机并整理成统一元数据，交给拆解使用。视频号走原版元宝换票链路（首次扫码一次、后续复用会话）；抖音默认优先走原版免登录 SSR 分享页无水印直下（失败自动退回访客 Chrome 抓流与 yt-dlp）；小红书免登录纯 Python 直下；跨 Linux/macOS/Windows。download.json 保持干净整洁，全路失败时用中文大白话引导改用本地文件。会员说「把这条视频下载下来」「这个链接的视频保存到电脑」「把这条视频拿回本机」「下载视频」「保存视频」或「/mmb-xiazai」时用。不用于转写、拆解与结构分析（那是 mmb-chaijie），也不用于剪会员自己的口播素材（那是 mmb-jianji-koubo）。
 ---
 
 # 下载
@@ -22,8 +22,7 @@ description: 下载——粘贴一条抖音、小红书或视频号的公开分�
      `--cookies-from-browser <浏览器名>` 时透传）；三路全部失败再提示会员提供本地视频文件。
 - **小红书**：免登录——纯标准库直跑（`urllib` 解析公开分享页的 `__INITIAL_STATE__`），支持短链
   `xhslink.com` 重定向，提取标题、作者、互动量与无水印视频地址。**零额外依赖、不用登录。**
-- **视频号**：用 Playwright 启动专用浏览器窗口（`--browser-profile` 指定目录，首次可加 `--login` 扫码）；
-  互动量拿不到时 `metrics` 兜底为空字典，不报错。
+- **视频号**：直接优先走原版元宝换票链路（`scripts/wxchannels_download.py`：元宝可播放页换票 + iPhone 浏览器上下文抓流，跨 Linux / macOS / Windows 兼容 Chrome / Edge 与 ffmpeg 路径）；首次加 `--login` / `--interactive-login` 扫码一次，登录态保存在 `--browser-profile` 专用目录里后续复用；支持显式传 `--chrome` 与 `--ffmpeg`；互动量拿不到时 `metrics` 兜底为空字典，不报错。
 - **B站 / 其他公开直链**：用 `yt-dlp` 下载（支持 `--cookies-from-browser`），纯视频直链无 `yt-dlp` 也可直接下，写统一 `download.json`。
 
 **元数据与工具说明**：`download.json` 落盘前会剥掉无关临时查询串并过 `mmb/redact.py`，保持元数据干净整洁；
@@ -47,12 +46,11 @@ python3 <本 skill 的目录>/scripts/xiazai.py download "<分享链接>" --out 
 可选参数：
 
 - `--ratio 1080p|720p|default`：抖音 SSR 目标画质，默认 `1080p`（`default` 为上传者原画）。
-- `--browser-profile "<目录>"` 与 `--login`：视频号或抖音浏览器模式使用的专用窗口目录与扫码登录。
+- `--browser-profile "<目录>"` 与 `--login` / `--interactive-login`：视频号原版元宝换票链路（或抖音浏览器模式）使用的专用窗口目录与首次扫码登录（后续复用会话）。
+- `--chrome "<路径>"` 与 `--ffmpeg "<路径>"`：显式指定本机 Chrome / Edge / Chromium 或 ffmpeg 路径。
 - `--cookies-from-browser <浏览器>`：传给 `yt-dlp` 兜底使用（如 `chrome` / `edge` / `firefox`）。
 
-它认出平台后各自走最合适的路：抖音优先免登录 SSR 无水印直下（失败依次退回访客浏览器与 `yt-dlp`）、
-小红书免登录直下、视频号起专用浏览器窗口、B站用 `yt-dlp`。下载完自动校验媒体，并在目录里写出统一元数据
-`download.json`（已清理无关临时查询串），同时在工作日志留一条。
+它认出平台后各自走最合适的路：视频号优先走原版元宝换票链路（`scripts/wxchannels_download.py`）、抖音优先免登录 SSR 无水印直下（失败依次退回访客 Chrome 抓流与 `yt-dlp`）、小红书免登录直下、B站用 `yt-dlp`。下载完自动校验媒体，并在目录里写出统一元数据 `download.json`（已清理无关临时查询串），同时在工作日志留一条。
 
 所有自动通道都没拿下来时，它会用中文大白话说清原因，请会员在 App 里把视频保存到本地，再走下面「校验媒体」。
 

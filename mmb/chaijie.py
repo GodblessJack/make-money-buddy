@@ -318,14 +318,17 @@ class Analysis:
 
 @dataclass(frozen=True)
 class Saved:
-    """一趟保存的结果：报告在哪、第几版，大脑里的两页在哪。"""
+    """一趟保存的结果：报告在哪、第几版，大脑里的两页在哪，以及成对 PDF（若本机生成）。"""
 
     report: Path
     title: str
     version: int
     serial: str
-    video_page: Path
-    account_page: Path
+    video_page: Path | None
+    account_page: Path | None
+    pdf: Path | None = None
+    work_pdf: Path | None = None
+    pdf_notice: str = ""
 
 
 # ---- 工程：校验媒体、抽关键帧、拼联系单、存工程文件 ----
@@ -1289,13 +1292,608 @@ def paragraphs(transcript: Transcript, max_chars: int = 220) -> list[tuple[float
     return found
 
 
+# ---- 杂志风拆解模板（report-template-v1 + render_editorial_report.py）----
+
+
+def _editorial_skill_root() -> Path:
+    return Path(__file__).resolve().parent.parent / "skills" / "chaijie" / "mmb-chaijie"
+
+
+def _editorial_script() -> Path:
+    return _editorial_skill_root() / "scripts" / "render_editorial_report.py"
+
+
+def _editorial_template() -> Path:
+    return _editorial_skill_root() / "assets" / "report-template-v1.html"
+
+
+def _deliverable_filename(name: str) -> str:
+    """把 PDF 文件名规整成 deliverable._inside 放行的安全名字（去掉空白与路径字符）。"""
+    cleaned = re.sub(r"[/\\:\s]+", "-", name.strip()).lstrip(".")
+    return cleaned or "teardown-内容拆解.pdf"
+
+
+def is_editorial_model(data: Mapping[str, object]) -> bool:
+    """判断一份 JSON 是野蛮姐原版杂志风 report-model-v1，还是 MMB 中文分析模板。"""
+    if any(key in data for key in ("一句话结论", "结构", "钩子")):
+        return False
+    return (
+        isinstance(data.get("title"), str)
+        and isinstance(data.get("verdict"), str)
+        and ("beats" in data or "hook" in data)
+    )
+
+
+def _formula_steps(skeleton: str, segments: Sequence[Segment]) -> list[str]:
+    parts = [part.strip() for part in re.split(r"\s*(?:→|->|=>|>|/|｜|\|)\s*", skeleton) if part.strip()]
+    if len(parts) >= 2:
+        return parts[:6]
+    from_segments = [segment.function for segment in segments if segment.function.strip()]
+    return from_segments[:6] or [skeleton.strip() or "核心内容结构"]
+
+
+def _editorial_evidence(work: Work, analysis: Analysis) -> list[dict[str, str]]:
+    """挑出最多 3 张画面证据（优先 agent 选的关键帧，补上开场 0–3 秒帧），路径相对工程目录。"""
+    chosen: list[dict[str, str]] = []
+    seen: set[str] = set()
+    root = work.directory.resolve()
+
+    def add_frame(path: Path, title: str, caption: str) -> None:
+        if len(chosen) >= 3 or not path.is_file():
+            return
+        try:
+            rel = path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            rel = str(path.resolve())
+        if rel in seen:
+            return
+        seen.add(rel)
+        chosen.append({"image": rel, "alt": title, "title": title, "caption": caption})
+
+    for index, kf in enumerate(analysis.keyframes, start=1):
+        add_frame(kf.path, f"关键画面 {index}", kf.caption or f"关键帧 {index}")
+
+    opening_frames = [frame for frame in work.frames if frame.kind == FRAME_OPENING]
+    for index, frame in enumerate(opening_frames, start=1):
+        add_frame(
+            work.directory / frame.path,
+            f"开场 {frame.time:.1f}s",
+            f"0–3 秒开场帧（{frame.time:.1f}s）：承接「{analysis.hook.kind}」钩子。",
+        )
+
+    uniform_frames = [frame for frame in work.frames if frame.kind == FRAME_UNIFORM]
+    if len(chosen) < 3 and uniform_frames:
+        for pick_label, frame in (("中段画面", uniform_frames[len(uniform_frames) // 2]), ("结尾画面", uniform_frames[-1])):
+            add_frame(
+                work.directory / frame.path,
+                f"{pick_label}（{clock(frame.time)}）",
+                f"{clock(frame.time)} 画面证据。",
+            )
+    return chosen
+
+
+def analysis_to_editorial_model(
+    work: Work,
+    transcript: Transcript,
+    metrics: Metrics,
+    analysis: Analysis,
+    *,
+    extra_visual_system: Mapping[str, object] | None = None,
+) -> dict[str, Any]:
+    """把 MMB 中文分析结论转换成合法的野蛮姐杂志风 report-model-v1.json。"""
+    meta_chips: list[dict[str, str]] = [
+        {"label": "作者", "value": analysis.author},
+        {"label": "平台", "value": work.label},
+        {"label": "时长", "value": f"{work.duration:.1f} 秒"},
+        {"label": "画幅", "value": f"{work.width} × {work.height}"},
+        {"label": "编码", "value": work.codec},
+    ]
+
+    metric_cards: list[dict[str, str]] = []
+    raw_metrics = work.metadata.get("metrics")
+    if isinstance(raw_metrics, Mapping):
+        for key, value in list(raw_metrics.items())[:4]:
+            metric_cards.append({"label": str(key), "value": str(value), "note": "公开页面数据"})
+    if len(metric_cards) < 4:
+        defaults = [
+            {"label": "全片语速", "value": f"{metrics.wpm:.0f} 字/分", "note": f"共 {metrics.chars} 字（不含标点）"},
+            {"label": "场景切换", "value": f"{metrics.scene_count} 处", "note": "画面硬切与场景变化"},
+            {"label": "长停顿", "value": f"{len(metrics.pauses)} 处", "note": f"≥ {PAUSE_SECONDS:.1f} 秒气口停顿"},
+            {"label": "开场 3 秒", "value": f"{metrics.opening_chars} 字", "note": f"开头语速 {metrics.opening_wpm:.0f} 字/分"},
+        ]
+        for card in defaults:
+            if len(metric_cards) >= 4:
+                break
+            metric_cards.append(card)
+
+    dimensions = [
+        {"name": item.name, "weight": item.weight, "note": item.reason}
+        for item in analysis.hook.dimensions
+    ] or [
+        {"name": "口播钩", "weight": 40, "note": analysis.hook.kind},
+        {"name": "视觉钩", "weight": 25, "note": "开场人物与构图"},
+        {"name": "文字钩", "weight": 20, "note": "字幕与标题强调"},
+        {"name": "剧情钩", "weight": 15, "note": "结构悬念推进"},
+    ]
+
+    beats = [
+        {
+            "time": f"{clock(seg.start)}–{clock(seg.end)}",
+            "title": seg.function,
+            "text": (
+                f"{seg.action}（原句：「{seg.quote}」）"
+                if seg.action and seg.quote
+                else seg.action or seg.quote or seg.function
+            ),
+        }
+        for seg in analysis.structure.segments
+    ]
+
+    evidence_trace = [
+        {
+            "claim": f"{seg.function}：{seg.action or seg.function}",
+            "time": f"{clock(seg.start)}–{clock(seg.end)}",
+            "transcript": seg.quote or "（以整段转写为准）",
+            "visual": f"对应 {clock(seg.start)} 附近关键帧与联系单",
+            "confidence": "高" if seg.quote else "中",
+        }
+        for seg in analysis.structure.segments[:6]
+    ]
+
+    opening_count = sum(1 for frame in work.frames if frame.kind == FRAME_OPENING)
+    visual_system: dict[str, Any] = {
+        "intro": f"全片 {work.width}×{work.height}，检测到 {metrics.scene_count} 处场景切换，开头截取 {opening_count} 张 0–3 秒开场帧。",
+        "stats": [
+            {"value": f"{work.duration:.1f}s", "label": "总时长", "note": f"编码 {work.codec}"},
+            {"value": f"{metrics.scene_count} 处", "label": "场景切换", "note": "画面镜头切换点"},
+            {"value": f"{metrics.wpm:.0f}", "label": "字/分钟", "note": f"全片口播 {metrics.chars} 字"},
+            {"value": f"{len(metrics.pauses)} 处", "label": "长停顿", "note": f"≥ {PAUSE_SECONDS:.1f} 秒"},
+        ],
+        "layers": [
+            {"index": "L01", "name": "主体画面层", "role": f"画幅 {work.width}×{work.height}，承接人物出镜与场景叙事"},
+            {"index": "L02", "name": "口播与字幕层", "role": f"开头 0–3 秒 {metrics.opening_chars} 字，驱动「{analysis.hook.kind}」钩子"},
+            {"index": "L03", "name": "节奏与行动层", "role": f"{analysis.structure.rhythm} CTA 位于{analysis.structure.cta.position}"},
+        ],
+        "devices": [
+            {
+                "time": "0:00–0:03",
+                "name": f"开场钩子（{analysis.hook.kind}）",
+                "purpose": analysis.hook.analysis,
+                "structure": analysis.hook.opening or metrics.opening_text or "开场 0–3 秒画面定调",
+            },
+            {
+                "time": analysis.structure.cta.position,
+                "name": "行动引导 / CTA",
+                "purpose": analysis.structure.cta.analysis,
+                "structure": analysis.structure.cta.quote or "结合结尾画面与口播完成收束",
+            },
+        ],
+        "rhythm": [
+            {
+                "time": f"{clock(seg.start)}–{clock(seg.end)}",
+                "base": seg.function,
+                "change": seg.action or "段落推进",
+                "information": seg.quote or f"时长 {seg.seconds:.1f} 秒",
+            }
+            for seg in analysis.structure.segments
+        ],
+        "best_practices": [
+            {
+                "status": "good",
+                "name": f"可复刻 #{idx}",
+                "verdict": item,
+                "action": "下一条拍摄/写稿直接套用该动作",
+            }
+            for idx, item in enumerate(analysis.replicable[:3], start=1)
+        ]
+        + [
+            {
+                "status": "watch",
+                "name": f"避坑 #{idx}",
+                "verdict": item,
+                "action": "替换为自己的案例、数据与表达",
+            }
+            for idx, item in enumerate(analysis.avoid[:2], start=1)
+        ],
+    }
+    if extra_visual_system:
+        visual_system.update(dict(extra_visual_system))
+
+    mechanics: list[dict[str, str]] = [
+        {"title": f"钩子机制 · {analysis.hook.kind}", "text": analysis.hook.analysis},
+        {"title": "节奏推进", "text": analysis.structure.rhythm},
+        {"title": "信息密度", "text": analysis.structure.density},
+        {
+            "title": f"行动引导 · {analysis.structure.cta.position}",
+            "text": (
+                f"{analysis.structure.cta.analysis}（原句：「{analysis.structure.cta.quote}」）"
+                if analysis.structure.cta.quote
+                else analysis.structure.cta.analysis
+            ),
+        },
+    ]
+
+    transcript_items = [
+        {"time": clock(start), "text": text} for start, text in paragraphs(transcript)
+    ] or [{"time": "0:00", "text": "（本条视频无识别口播）"}]
+
+    avoid_items = list(analysis.avoid) or ["照搬对方个人经历、具体数据与原话"]
+
+    model: dict[str, Any] = {
+        "title": analysis.title,
+        "platform": work.platform,
+        "platform_label": work.label,
+        "content_id": work.content_id,
+        "source_url": work.source_url,
+        "eyebrow": f"Content Teardown · {work.label}",
+        "deck": f"{analysis.verdict} 结构骨架：{analysis.structure.skeleton}；开头采用「{analysis.hook.kind}」。",
+        "meta": meta_chips,
+        "metrics": metric_cards,
+        "highlight_metric": 0,
+        "overview_intro": f"全片 {work.duration:.1f} 秒，平均语速 {metrics.wpm:.0f} 字/分钟，场景切换 {metrics.scene_count} 处。",
+        "verdict": analysis.verdict,
+        "summary_cards": [
+            {"label": "开头 3 秒钩子", "title": analysis.hook.kind, "text": analysis.hook.analysis},
+            {"label": "结构骨架", "title": analysis.structure.skeleton, "text": f"{analysis.structure.rhythm} {analysis.structure.density}"},
+            {"label": "CTA 位置", "title": analysis.structure.cta.position, "text": analysis.structure.cta.analysis},
+        ],
+        "evidence_intro": "关键画面取自工程 0–3 秒开场帧与代表画面，内嵌为自包含图像。",
+        "evidence": _editorial_evidence(work, analysis),
+        "visual_system": visual_system,
+        "hook": {
+            "intro": "四维钩子权重属于分析判断，不伪装为平台内部数据。",
+            "name": analysis.hook.kind,
+            "insight": analysis.hook.analysis,
+            "badge": f"Opening 0–3s · {metrics.opening_chars} 字",
+            "dimensions": dimensions,
+        },
+        "structure_title": f"{work.duration:.0f} 秒结构 · {analysis.structure.skeleton}",
+        "structure_intro": f"{analysis.structure.rhythm} {analysis.structure.density}",
+        "beats": beats,
+        "evidence_trace": evidence_trace,
+        "formula_title": "可复用内容公式",
+        "formula_intro": analysis.structure.skeleton,
+        "formula": _formula_steps(analysis.structure.skeleton, analysis.structure.segments),
+        "quote": analysis.hook.opening or metrics.opening_text or analysis.verdict,
+        "mechanics_title": "传播机制与节奏",
+        "mechanics_intro": analysis.structure.rhythm,
+        "mechanics": mechanics,
+        "replicate_intro": "复刻结构、钩子与画面系统，换成自己的定位与案例。",
+        "copyable": list(analysis.replicable),
+        "avoid": avoid_items,
+        "cost": [
+            {"label": "拍摄与画面", "value": f"画幅 {work.width}×{work.height}，场景切换 {metrics.scene_count} 处"},
+            {"label": "文案与节奏", "value": f"{analysis.structure.rhythm}"},
+            {"label": "信息密度", "value": f"{analysis.structure.density}"},
+        ],
+        "transcript_intro": "按转写时间戳合并成段，保留原观点与语序。",
+        "transcript": transcript_items,
+        "scope_intro": "单条内容拆解，公开互动数据不等于播放量或商业表现。",
+        "scope": analysis.boundary,
+        "method": "由 Make Money Buddy（MMB）拆解引擎生成，采用杂志风视觉拆解模板。",
+    }
+    if work.contact and (work.directory / work.contact).is_file():
+        model["storyboard"] = {
+            "image": work.contact,
+            "alt": "全片关键帧联系表",
+            "intro": f"全片均匀抽帧联系单，共检测到 {metrics.scene_count} 处场景切换。",
+            "notes": [
+                {"label": "画幅", "text": f"{work.width}×{work.height}（{work.codec}）"},
+                {"label": "节奏", "text": analysis.structure.rhythm},
+                {"label": "信息密度", "text": analysis.structure.density},
+            ],
+        }
+    return model
+
+
+def _author_from_model(model: Mapping[str, object], work: Work) -> str:
+    meta = model.get("meta")
+    if isinstance(meta, list):
+        for item in meta:
+            if isinstance(item, Mapping) and str(item.get("label") or "").strip() in ("作者", "博主", "账号"):
+                val = str(item.get("value") or "").strip()
+                if val:
+                    return val
+    return work.author or "未识别作者"
+
+
+def editorial_model_to_analysis(model: Mapping[str, object], work: Work) -> Analysis:
+    """从一份 report-model-v1.json 抽出摘要 Analysis，用于同步写入大脑对标视频与对标账号页。"""
+    title = _optional_text(model.get("title")) or work.title
+    author = _author_from_model(model, work)
+    verdict = _optional_text(model.get("verdict")) or title
+
+    raw_hook = model.get("hook")
+    hook_raw: Mapping[str, object] = raw_hook if isinstance(raw_hook, Mapping) else {}
+    raw_dims = hook_raw.get("dimensions")
+    dims_raw: list[object] = raw_dims if isinstance(raw_dims, list) else []
+    dimensions: list[HookDimension] = []
+    for item in dims_raw:
+        if not isinstance(item, Mapping):
+            continue
+        name = _optional_text(item.get("name")) or "维度"
+        raw_weight = item.get("weight", 0)
+        try:
+            weight = (
+                max(0, min(100, int(round(float(raw_weight)))))
+                if isinstance(raw_weight, (int, float, str)) and not isinstance(raw_weight, bool)
+                else 0
+            )
+        except (TypeError, ValueError):
+            weight = 0
+        dimensions.append(HookDimension(name=name, weight=weight, reason=_optional_text(item.get("note"))))
+
+    hook = Hook(
+        kind=_optional_text(hook_raw.get("name")) or "综合钩子",
+        opening=_optional_text(model.get("quote")),
+        analysis=_optional_text(hook_raw.get("insight")) or verdict,
+        dimensions=tuple(dimensions),
+    )
+
+    formula_raw = model.get("formula")
+    formula_list = [str(item).strip() for item in formula_raw if str(item).strip()] if isinstance(formula_raw, list) else []
+    skeleton = " → ".join(formula_list) if formula_list else (_optional_text(model.get("structure_title")) or "内容结构")
+
+    raw_beats = model.get("beats")
+    beats_raw: list[object] = raw_beats if isinstance(raw_beats, list) else []
+    segments: list[Segment] = []
+    step_span = work.duration / max(len(beats_raw), 1) if work.duration > 0 else 1.0
+    for idx, beat in enumerate(beats_raw):
+        if not isinstance(beat, Mapping):
+            continue
+        start = round(idx * step_span, 2)
+        end = round(min(work.duration, (idx + 1) * step_span), 2) if work.duration > 0 else round((idx + 1) * step_span, 2)
+        segments.append(
+            Segment(
+                start=start,
+                end=max(end, start + 0.1),
+                function=_optional_text(beat.get("title")) or f"第 {idx + 1} 段",
+                action=_optional_text(beat.get("text")),
+                quote="",
+            )
+        )
+    if not segments:
+        segments.append(Segment(start=0.0, end=max(work.duration, 1.0), function="全片", action=verdict, quote=""))
+
+    structure = Structure(
+        skeleton=skeleton,
+        segments=tuple(segments),
+        rhythm=_optional_text(model.get("structure_intro")) or _optional_text(model.get("mechanics_intro")) or "见杂志风拆解报告",
+        density=_optional_text(model.get("overview_intro")) or "见杂志风拆解报告",
+        cta=Cta(position="见报告时间轴", quote="", analysis="详见杂志风拆解报告"),
+    )
+
+    copyable = _text_list(model.get("copyable"), "copyable") or (verdict,)
+    avoid = _text_list(model.get("avoid"), "avoid")
+    boundary = _optional_text(model.get("scope")) or "单条内容拆解，公开互动量不等同于播放量或商业表现。"
+    account = _account({}, hook, structure, copyable, avoid)
+    return Analysis(
+        title=title,
+        author=author,
+        verdict=verdict,
+        hook=hook,
+        structure=structure,
+        replicable=copyable,
+        avoid=avoid,
+        boundary=boundary,
+        keyframes=(),
+        account=account,
+    )
+
+
+def _run_editorial_renderer(
+    model_path: Path,
+    html_output: Path,
+    *,
+    skip_pdf: bool = False,
+    chrome: str | None = None,
+) -> dict[str, Any]:
+    """调用原版 skills/chaijie/mmb-chaijie/scripts/render_editorial_report.py 渲染杂志风 HTML + 成对 PDF。"""
+    script = _editorial_script()
+    template = _editorial_template()
+    if not script.is_file():
+        raise ChaijieError(f"找不到杂志风渲染脚本：{show(script)}。请确认 MMB 包完整。")
+    if not template.is_file():
+        raise ChaijieError(f"找不到杂志风模板：{show(template)}。请确认 MMB 包完整。")
+
+    cmd = [
+        sys.executable,
+        str(script),
+        str(model_path),
+        "--output",
+        str(html_output),
+        "--template",
+        str(template),
+    ]
+    if skip_pdf:
+        cmd.append("--skip-pdf")
+    if chrome:
+        cmd += ["--chrome", chrome]
+
+    try:
+        done = subprocess.run(
+            cmd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ChaijieError(f"杂志风报告渲染没跑起来：{error}") from error
+
+    if done.returncode != 0:
+        detail = " ".join((done.stderr or done.stdout or "").split())[-300:]
+        raise ChaijieError(f"杂志风报告渲染失败（{detail or '未知错误'}）。检查模型 JSON 字段与图片路径。")
+
+    try:
+        payload = json.loads(done.stdout)
+    except ValueError as error:
+        raise ChaijieError(f"杂志风渲染器的输出看不懂：{error}") from error
+    if not isinstance(payload, Mapping):
+        raise ChaijieError("杂志风渲染器的输出不是合法对象。")
+    return dict(payload)
+
+
+def _write_editorial_deliverable(
+    home: Path,
+    source_key: Path,
+    title: str,
+    html: str,
+    pages: list[str],
+    *,
+    extra_files: Mapping[str, Path] | None = None,
+    pdf_path: Path | None = None,
+) -> tuple[Path, str, int, Path | None]:
+    """把杂志风 HTML 与可选成对 PDF 经 deliverable.write 写入工作台（类型：报告，skill：mmb-baogao）。"""
+    serial, version = baogao.next_version(home, source_key)
+    carried: dict[str, Path] = dict(extra_files or {})
+    pdf_deliverable_name = ""
+    if pdf_path is not None and pdf_path.is_file():
+        pdf_deliverable_name = _deliverable_filename(pdf_path.name)
+        carried[pdf_deliverable_name] = pdf_path
+
+    manifest: dict[str, object] = {
+        "标题": title,
+        "类型": baogao.TYPE,
+        "日期": brain.today(),
+        "入口文件": "index.html",
+        "skill": baogao.SKILL,
+        "版本": version,
+        "编号": serial,
+        "大脑页面": list(pages),
+        "来源": str(source_key),
+        "模板": "report-template-v1",
+    }
+    if pdf_deliverable_name:
+        manifest["PDF文件"] = pdf_deliverable_name
+
+    placed = deliverable.write(
+        home,
+        baogao.SKILL,
+        f"{serial}-v{version}",
+        manifest,
+        html,
+        files=carried or None,
+    )
+    delivered_pdf = (placed / pdf_deliverable_name) if pdf_deliverable_name else None
+    return placed, title, version, delivered_pdf
+
+
+def render_editorial_for_work(
+    home: Path,
+    work: Work,
+    model_file: Path,
+    *,
+    skip_pdf: bool = False,
+    chrome: str | None = None,
+    require_brain: bool = False,
+) -> Saved:
+    """用一份野蛮姐原版 report-model-v1.json 渲染杂志风 HTML + 成对 PDF，交付进工作台并同步大脑对标库。"""
+    if require_brain and not brain.initialized(home):
+        raise ChaijieError(not_initialized())
+    model_path = model_file.expanduser().resolve()
+    raw_model = _read_json_object(model_path, "杂志风报告模型")
+
+    html_out = work.directory / "teardown-v1.html"
+    rendered = _run_editorial_renderer(model_path, html_out, skip_pdf=skip_pdf, chrome=chrome)
+    html_text = html_out.read_text(encoding="utf-8")
+    pdf_raw = rendered.get("pdf")
+    work_pdf = Path(str(pdf_raw)) if isinstance(pdf_raw, str) and pdf_raw.strip() else None
+    if work_pdf is not None and work_pdf.is_file():
+        work_copy = work.directory / work_pdf.name
+        if work_pdf.resolve() != work_copy.resolve():
+            atomic.copy(work_pdf, work_copy)
+            work_pdf = work_copy
+    else:
+        work_pdf = None
+
+    title = _optional_text(raw_model.get("title")) or work.title
+    source_key = work.directory / "拆解报告.md"
+    report_link = _next_report_link(home, source_key)
+
+    video_page: Path | None = None
+    account_page: Path | None = None
+    linked_pages: list[str] = []
+    if brain.initialized(home):
+        analysis = editorial_model_to_analysis(raw_model, work)
+        if work.transcript is not None and work.transcript.is_file():
+            transcript = load_transcript(work.transcript)
+            metrics = analyse(transcript, work.duration, work.frames)
+        else:
+            metrics = Metrics(
+                duration=work.duration,
+                chars=0,
+                wpm=0.0,
+                opening_text="",
+                opening_chars=0,
+                opening_wpm=0.0,
+                pauses=(),
+                cta_hits=(),
+                scene_count=sum(1 for frame in work.frames if frame.kind == FRAME_SCENE),
+            )
+        video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
+        linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+
+    placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
+        home,
+        source_key,
+        title,
+        html_text,
+        linked_pages,
+        pdf_path=work_pdf,
+    )
+    actual_link = _relative_mmb(home, placed / "index.html")
+    if video_page is not None and actual_link != report_link:
+        _set_video_report(video_page, actual_link)
+    if brain.initialized(home):
+        try:
+            brain.log(home, LOG_ACTOR, f"拆了{work.label}作品《{title}》（{work.duration:.1f} 秒，杂志风报告）")
+        except brain.BrainError:
+            pass
+    return Saved(
+        report=placed / "index.html",
+        title=delivered_title,
+        version=version,
+        serial=placed.name.split("-v", 1)[0],
+        video_page=video_page,
+        account_page=account_page,
+        pdf=delivered_pdf,
+        work_pdf=work_pdf,
+        pdf_notice=str(rendered.get("pdf_notice") or ""),
+    )
+
+
 # ---- 写大脑：对标视频 + 对标账号 ----
 
 
-def save(home: Path, work: Work, analysis_file: Path) -> Saved:
-    """把拆解结论写进大脑的两类页面，并把主稿交给 mmb-baogao 渲染成报告。"""
+def save(
+    home: Path,
+    work: Work,
+    analysis_file: Path,
+    *,
+    skip_pdf: bool = False,
+    chrome: str | None = None,
+) -> Saved:
+    """把拆解结论写进大脑的两类页面，并用野蛮姐杂志风模板渲染成对 HTML + PDF 交付进工作台。
+
+    支持两种输入 JSON：
+    - MMB 中文 `分析.json`：校验并自动转换为 `report-model-v1.json`，走杂志风模板渲染；
+    - 野蛮姐原版 `report-model-v1.json`：直接按原版模型走杂志风模板渲染并同步大脑对标库。
+    """
     if not brain.initialized(home):
         raise ChaijieError(not_initialized())
+    raw_input = _read_json_object(analysis_file, "拆解结论")
+    if is_editorial_model(raw_input):
+        return render_editorial_for_work(
+            home,
+            work,
+            analysis_file,
+            skip_pdf=skip_pdf,
+            chrome=chrome,
+            require_brain=True,
+        )
+
     if work.transcript is None or not work.transcript.is_file():
         raise ChaijieError(
             f"工程里还没有转写：先运行 --transcribe {show(work.directory)}，"
@@ -1308,27 +1906,55 @@ def save(home: Path, work: Work, analysis_file: Path) -> Saved:
     markdown, files = report_markdown(work, transcript, metrics, analysis)
     source = work.directory / "拆解报告.md"
     try:
-        baogao.render(markdown, source.name)
-    except baogao.ReportError as error:
-        raise ChaijieError(f"拆解报告的主稿渲染不出来：{error}") from error
-    try:
         atomic.write(source, markdown.encode("utf-8"))
     except OSError as error:
         raise ChaijieError(f"拆解报告的主稿写不进去（{show(source)}）：{error.strerror or error}。") from error
 
+    extra_vs = raw_input.get("visual_system") or raw_input.get("画面系统")
+    editorial_model = analysis_to_editorial_model(
+        work,
+        transcript,
+        metrics,
+        analysis,
+        extra_visual_system=extra_vs if isinstance(extra_vs, Mapping) else None,
+    )
+    model_path = work.directory / "report-model-v1.json"
+    try:
+        atomic.write(
+            model_path,
+            (json.dumps(editorial_model, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+        )
+    except OSError as error:
+        raise ChaijieError(f"杂志风报告模型写不进去（{show(model_path)}）：{error.strerror or error}。") from error
+
+    html_out = work.directory / "teardown-v1.html"
+    rendered = _run_editorial_renderer(model_path, html_out, skip_pdf=skip_pdf, chrome=chrome)
+    html_text = html_out.read_text(encoding="utf-8")
+    pdf_raw = rendered.get("pdf")
+    work_pdf = Path(str(pdf_raw)) if isinstance(pdf_raw, str) and pdf_raw.strip() else None
+    if work_pdf is not None and work_pdf.is_file():
+        work_copy = work.directory / work_pdf.name
+        if work_pdf.resolve() != work_copy.resolve():
+            atomic.copy(work_pdf, work_copy)
+            work_pdf = work_copy
+    else:
+        work_pdf = None
+
     report_link = _next_report_link(home, source)
     video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
     try:
-        placed, title, version = baogao.write(
+        placed, title, version, delivered_pdf = _write_editorial_deliverable(
             home,
             source,
-            None,
+            f"《{analysis.title}》内容拆解",
+            html_text,
             [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"],
-            files=files,
+            extra_files=files,
+            pdf_path=work_pdf,
         )
-    except (baogao.ReportError, deliverable.DeliverableError, OSError) as error:
+    except (deliverable.DeliverableError, OSError) as error:
         raise ChaijieError(
-            f"大脑里的拆解结论已经写好了，但报告没渲染成：{error}\n"
+            f"大脑里的拆解结论已经写好了，但报告没写入工作台：{error}\n"
             f"排除以后重新运行 --save {show(work.directory)} --analysis {show(analysis_file)}，报告会出下一版。"
         ) from error
 
@@ -1346,6 +1972,9 @@ def save(home: Path, work: Work, analysis_file: Path) -> Saved:
         serial=f"{placed.name.split('-v', 1)[0]}",
         video_page=video_page,
         account_page=account_page,
+        pdf=delivered_pdf,
+        work_pdf=work_pdf,
+        pdf_notice=str(rendered.get("pdf_notice") or ""),
     )
 
 
@@ -1568,21 +2197,26 @@ USAGE = (
     "      校验媒体、整理统一元数据、抽关键帧与联系单，建出一份拆解工程\n"
     "      python3 chaijie.py --transcribe 工程目录 [--model small]\n"
     "      用 faster-whisper 转写工程里的视频（缺失模型时默认直接下载）\n"
-    "      python3 chaijie.py --save 工程目录 --analysis 分析.json\n"
-    "      把拆解结论写进大脑的对标档案，并让 mmb-baogao 渲染成工作台里的报告\n"
+    "      python3 chaijie.py --save 工程目录 --analysis 分析.json [--skip-pdf] [--chrome 路径]\n"
+    "      把拆解结论写进大脑的对标档案，并用杂志风模板渲染成对 HTML + PDF 交付进工作台\n"
+    "      python3 chaijie.py --render-editorial 工程目录 --model report-model-v1.json [--skip-pdf] [--chrome 路径]\n"
+    "      直接用野蛮姐原版杂志风数据模型渲染成对 HTML + PDF，并交付进工作台与大脑\n"
     "      python3 chaijie.py\n"
     "      摆出拆解怎么做、本机工具齐不齐、已有的工程\n"
     "\n"
     "选项：\n"
-    "  --prepare 视频文件     会员本机的视频（先经 /mmb-xiazai 拿到，或会员自己保存的）\n"
-    "  --link 分享链接        公开分享链接；认平台与作品 ID\n"
-    "  --metadata 元数据文件  一份统一元数据（platform / content_id / author / metrics / media）\n"
-    "  --transcript 转写文件  已经有的转写 JSON；给了就不跑模型\n"
-    "  --transcribe 工程目录  给 --prepare 建出来的工程做转写\n"
-    "  --model 名字           转写模型：small（默认）或 medium\n"
-    "  --save 工程目录        存拆解结论、写大脑、渲染报告\n"
-    "  --analysis 分析文件    agent 填好的拆解结论 JSON（工程里的「分析模板.json」）\n"
-    "  -h, --help             看这份用法说明\n"
+    "  --prepare 视频文件          会员本机的视频（先经 /mmb-xiazai 拿到，或会员自己保存的）\n"
+    "  --link 分享链接             公开分享链接；认平台与作品 ID\n"
+    "  --metadata 元数据文件       一份统一元数据（platform / content_id / author / metrics / media）\n"
+    "  --transcript 转写文件       已经有的转写 JSON；给了就不跑模型\n"
+    "  --transcribe 工程目录       给 --prepare 建出来的工程做转写\n"
+    "  --save 工程目录             存拆解结论、写大脑、渲染杂志风 HTML + 成对 PDF\n"
+    "  --analysis 分析文件         agent 填好的拆解结论 JSON（分析模板.json 或 report-model-v1.json）\n"
+    "  --render-editorial 工程目录 直接用杂志风模型渲染成对 HTML + PDF 并交付工作台\n"
+    "  --model 名字或文件          跟 --transcribe 用时是转写模型（small/medium）；跟 --render-editorial 用时是 report-model-v1.json\n"
+    "  --skip-pdf                  仅生成自包含杂志风 HTML，跳过 PDF 生成\n"
+    "  --chrome 路径               显式指定本机 Chrome / Edge / Chromium 路径（供 PDF 生成）\n"
+    "  -h, --help                  看这份用法说明\n"
     "\n"
     "下载由 mmb-xiazai 负责，这里处理本地视频；原始视频只读，过程文件留在工程目录。\n"
 )
@@ -1596,31 +2230,47 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--metadata", metavar="元数据文件", help="统一元数据 JSON")
     parser.add_argument("--transcript", metavar="转写文件", help="已有的转写 JSON")
     parser.add_argument("--transcribe", metavar="工程目录", help="给工程做转写")
-    parser.add_argument("--model", default=zhuanxie.DEFAULT_MODEL, metavar="名字", help="转写模型")
+    parser.add_argument("--model", default=None, metavar="名字或文件", help="转写模型名或杂志风 report-model-v1.json")
     parser.add_argument(_LEGACY_DOWNLOAD_FLAG, dest="legacy_allow_download", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save", metavar="工程目录", help="存拆解结论、写大脑、渲染报告")
     parser.add_argument("--analysis", metavar="分析文件", help="拆解结论 JSON")
+    parser.add_argument("--render-editorial", dest="render_editorial", metavar="工程目录", help="用杂志风模型渲染 HTML + PDF")
+    parser.add_argument("--skip-pdf", dest="skip_pdf", action="store_true", help="跳过 PDF 生成，仅出 HTML")
+    parser.add_argument("--chrome", metavar="路径", default=None, help="Chrome / Edge / Chromium 可执行文件路径")
     args = parser.parse_args(argv)
-    modes = [name for name in ("prepare", "transcribe", "save") if getattr(args, name)]
+    modes = [name for name in ("prepare", "transcribe", "save", "render_editorial") if getattr(args, name)]
     if len(modes) > 1:
-        parser.error("--prepare、--transcribe、--save 一次只能用一个。")
+        parser.error("--prepare、--transcribe、--save、--render-editorial 一次只能用一个。")
     if modes and modes[0] == "prepare":
-        if args.analysis:
-            parser.error("--analysis 只跟 --save 一起用。")
+        if args.analysis or args.model or args.skip_pdf or args.chrome:
+            parser.error("--prepare 只认视频文件与 --link / --metadata / --transcript。")
         if args.legacy_allow_download:
             parser.error(f"{_LEGACY_DOWNLOAD_FLAG} 只跟 --transcribe 一起用。")
     elif modes and modes[0] == "transcribe":
-        if args.link or args.metadata or args.transcript or args.analysis:
+        if args.link or args.metadata or args.transcript or args.analysis or args.skip_pdf or args.chrome:
             parser.error("--transcribe 只认工程目录与 --model。")
+        if not args.model:
+            args.model = zhuanxie.DEFAULT_MODEL
     elif modes and modes[0] == "save":
         if not args.analysis:
             parser.error("--save 要跟 --analysis 一起用：给一份填好的拆解结论 JSON。")
-        if args.link or args.metadata or args.transcript or args.legacy_allow_download:
-            parser.error("--save 只认工程目录与 --analysis。")
+        if args.link or args.metadata or args.transcript or args.legacy_allow_download or args.model:
+            parser.error("--save 只认工程目录与 --analysis（可选 --skip-pdf / --chrome）。")
+    elif modes and modes[0] == "render_editorial":
+        if not args.model:
+            parser.error("--render-editorial 要跟 --model 一起用：给一份 report-model-v1.json。")
+        if args.link or args.metadata or args.transcript or args.analysis or args.legacy_allow_download:
+            parser.error("--render-editorial 只认工程目录与 --model（可选 --skip-pdf / --chrome）。")
     elif args.analysis:
         parser.error("--analysis 只跟 --save 一起用。")
+    elif args.model:
+        parser.error("--model 要跟 --transcribe 或 --render-editorial 一起用。")
+    elif args.skip_pdf or args.chrome:
+        parser.error("--skip-pdf / --chrome 要跟 --save 或 --render-editorial 一起用。")
     elif args.link or args.metadata or args.transcript:
         parser.error("--link、--metadata、--transcript 要跟 --prepare 一起用。")
+    if not args.model:
+        args.model = zhuanxie.DEFAULT_MODEL
     args.allow_download = True
     return args
 
@@ -1722,16 +2372,25 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             return 0
         if args.save:
             work = load_work(Path(args.save))
-            saved = save(home, work, Path(str(args.analysis)))
-            print(f"拆解完成：《{saved.title}》第 {saved.version} 版报告。")
-            print(f"  报告：{show(saved.report)}（工作台左边菜单的「报告」里）")
-            print(f"  大脑：{show(saved.video_page)}")
-            print(f"        {show(saved.account_page)}")
-            print(f"  转写与关键帧原图留在：{show(work.directory)}（报告里只复制挑出来的帧）")
-            print()
-            print("跟会员说一句（用大白话）：拆解报告做好了，在工作台左边菜单的「报告」里；")
-            print("对标账号和这条视频的结论也存进大脑了，下一次选题、写稿会用到。想改结论就改分析 JSON 再存一次，是下一版。")
-            print("真实平台上能不能下载取决于 mmb-xiazai 的能力矩阵；这次走的是本地文件，下载环节没有在这里重复。")
+            saved = save(
+                home,
+                work,
+                Path(str(args.analysis)),
+                skip_pdf=bool(args.skip_pdf),
+                chrome=str(args.chrome) if args.chrome else None,
+            )
+            _print_saved(saved, work)
+            return 0
+        if args.render_editorial:
+            work = load_work(Path(args.render_editorial))
+            saved = render_editorial_for_work(
+                home,
+                work,
+                Path(str(args.model)),
+                skip_pdf=bool(args.skip_pdf),
+                chrome=str(args.chrome) if args.chrome else None,
+            )
+            _print_saved(saved, work)
             return 0
         print(brief(home))
         return 0
@@ -1746,6 +2405,27 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
     except Exception as error:  # noqa: BLE001 —— 兜住没料到的情况：说清是哪一种错，不把一大段 traceback 甩给会员
         print(f"MMB 拆解：出了没料到的错（{type(error).__name__}: {error}）。运行诊断（/mmb-zhenduan）查清卡在哪。")
         return 1
+
+
+def _print_saved(saved: Saved, work: Work) -> None:
+    print(f"拆解完成：《{saved.title}》第 {saved.version} 版报告（杂志风模板）。")
+    print(f"  工作台 HTML：{show(saved.report)}（工作台左边菜单的「报告」里）")
+    if saved.pdf is not None:
+        print(f"  工作台 PDF：{show(saved.pdf)}")
+    if saved.work_pdf is not None:
+        print(f"  工程 PDF 副本（可直接发人）：{show(saved.work_pdf)}")
+    elif saved.pdf_notice:
+        print(f"  PDF 提示：{saved.pdf_notice}")
+    if saved.video_page is not None and saved.account_page is not None:
+        print(f"  大脑：{show(saved.video_page)}")
+        print(f"        {show(saved.account_page)}")
+    print(f"  转写与关键帧原图留在：{show(work.directory)}")
+    print()
+    print("跟会员说一句（用大白话）：杂志风拆解报告做好了，在工作台左边菜单的「报告」里；")
+    if saved.work_pdf is not None:
+        print(f"同款成对 PDF 也已经放在工程目录（{saved.work_pdf.name}），可以直接转发。")
+    if saved.video_page is not None:
+        print("对标账号和这条视频的结论也存进大脑了，下一次选题、写稿会用到。想改结论就改 JSON 再存一次，是下一版。")
 
 
 def _prepared(work: Work) -> str:
@@ -1859,15 +2539,19 @@ __all__ = [
     "Transcript",
     "Work",
     "analyse",
+    "analysis_to_editorial_model",
     "build_contact_sheet",
     "clock",
     "detect_scenes",
+    "editorial_model_to_analysis",
     "extract_frames",
+    "is_editorial_model",
     "load_analysis",
     "load_transcript",
     "load_work",
     "paragraphs",
     "prepare",
+    "render_editorial_for_work",
     "report_markdown",
     "run",
     "save",
