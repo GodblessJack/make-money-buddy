@@ -832,6 +832,31 @@ def candidate_times(duration: float, scenes: Sequence[float]) -> list[tuple[floa
     return kept
 
 
+# 这台机器的 ffmpeg 带不带 drawtext 滤镜。有的打包版（比如 GitHub macOS 运行器上 Homebrew 装的）
+# 编进去时没带 libfreetype，drawtext 整个没有——拼联系单不能因此整张失败，退回不写字的纯图片。
+_DRAWTEXT_SUPPORTED: bool | None = None
+
+
+def ffmpeg_has_drawtext() -> bool:
+    """ffmpeg 支不支持 drawtext 滤镜：查一次 `ffmpeg -filters`，结果缓存在进程里。"""
+    global _DRAWTEXT_SUPPORTED
+    if _DRAWTEXT_SUPPORTED is not None:
+        return _DRAWTEXT_SUPPORTED
+    try:
+        done = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-filters"],
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        _DRAWTEXT_SUPPORTED = False
+        return _DRAWTEXT_SUPPORTED
+    _DRAWTEXT_SUPPORTED = done.returncode == 0 and "drawtext" in (done.stdout or "")
+    return _DRAWTEXT_SUPPORTED
+
+
 def label_font() -> str | None:
     for place in [*LABEL_FONTS.get(sys.platform, []), *LABEL_FONTS_LINUX]:
         if Path(place).is_file():
@@ -844,7 +869,7 @@ def contact_sheet(project: Path, count: int) -> Path:
     columns = 4 if count > 6 else 3
     rows = max(1, math.ceil(count / columns))
     chain = ["scale=360:-2"]
-    font = label_font()
+    font = label_font() if ffmpeg_has_drawtext() else None
     if font:
         chain.append(
             "drawtext=fontfile='" + font.replace(":", "\\:") + "'"
@@ -908,11 +933,12 @@ def frames(given: str, project_dir: str | None, redo: bool) -> str:
     )
     sheet = contact_sheet(folder, len(candidates))
     listed = "、".join(f"{pick['编号']} 号 {num(pick['时间'])} 秒（{pick['来源']}）" for pick in candidates)
+    no_labels = "" if ffmpeg_has_drawtext() else "（这台机器的 ffmpeg 不带文字滤镜，联系单没有编号标签，按位置对号即可）"
     return "\n".join(
         [
             f"候选帧抽好了：{show(folder)}（视频只读，没动它）",
             f"  视频：{probed.display_width}×{probed.display_height} {probed.orientation}，{probed.duration:.1f} 秒",
-            f"  候选 {len(candidates)} 张；联系单：{show(sheet)}（从左到右、从上到下就是第 1 到第 {len(candidates)} 张；单张原图在 frames/ 里，看不清就单看）",
+            f"  候选 {len(candidates)} 张；联系单：{show(sheet)}（从左到右、从上到下就是第 1 到第 {len(candidates)} 张；单张原图在 frames/ 里，看不清就单看）{no_labels}",
             f"  位置：{listed}",
             "",
             "接下来是你的活（脚本替不了）：亲眼看联系单，挑帧——",
