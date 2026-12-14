@@ -1,6 +1,6 @@
 ---
 name: mmb-donghua-hyperframes
-description: 动画·HyperFrames 版——用 HyperFrames 把会员的内容做成动画视频：竖屏短片、宣传片、片头、动态文字、图表动画、字幕动画。三个动画版本之一，完全独立：自带模板库（官方 9 条 + MIT 28 条）、自己的选单页、提示词骨架、施工与质检。由门面 mmb-donghua 转交，或会员点名「用 HyperFrames 那个」时直接运行。
+description: 动画·HyperFrames 版——用 HyperFrames 把会员的内容做成动画视频：竖屏短片、宣传片、片头、动态文字、图表动画、字幕动画。三个动画版本之一，完全独立：自带 37 条模板库（14 条现成工程模板：官方 9 条 + 源码直用 5 条；23 条提示词模板：带演示页 15 条 + 仅提示词 8 条）、自己的选单页、提示词骨架、施工与质检。由门面 mmb-donghua 转交，或会员点名「用 HyperFrames 那个」时直接运行。
 ---
 
 # 动画·HyperFrames 版（mmb-donghua-hyperframes）
@@ -18,6 +18,8 @@ python3 <本skill目录>/scripts/preflight_hyperframes.py
 ```
 
 它一次做三件事：顺手检查 MMB 更新提醒；检查本机 Node.js（≥18）、FFmpeg/ffprobe、HyperFrames CLI、中文字体和随包 37 条模板库，全中文给出当前模式（完整渲染 / 降级交付）与修复建议；读出大脑里的账号档案、画像、最近逐字稿与近期工作日志。
+
+- 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的问题解决，收尾时再问一句要不要现在升级；会员同意，在他的 MMB 目录里运行 `python3 install.py update`，把结果转告他。
 
 再结合下面四样补齐上下文，补不了再问（一次只问一个）：
 
@@ -63,7 +65,7 @@ python3 <本skill目录>/scripts/build_picker_hyperframes.py \
 先看模板记录（`id` 在 index.jsonl 里的那条，`usable` 字段标了可用性）：
 
 - **`usable: true`**（MIT，HyperFrames 时间线源码）：复制进项目 → 「源码直用三步修复」→ 按变量替换文案/配色/数字，结构与时间线不动。
-- **MIT 但 `usable: false` / 无源码**：HTML 只是演示页 → 照 `prompt.md` 的 SPEC **重建**。
+- **提示词模板**（MIT 但 `usable: false` / 无源码）：HTML 只是演示页 → 照 `prompt.md` 的提示词**重建**。提示词也是模板——它把怎么动、什么样说死了，照样能照着做出成片。
 - **HyperFrames 官方**：`npx hyperframes add <名字>` → 按挂载要点挂好 → 改文案与品牌变量。
 - **只有描述**（会员自己从外部库取的场景）：照描述重建，三段分别当分镜、可改项、美术方向。
 - **「不用模板，按内容自写」**：读 `references/writing-prompts.md` 的骨架自写。
@@ -89,7 +91,7 @@ CSS 里写了 `"Noto Sans CJK SC"` 这类具体字体名却没 `@font-face` 声�
 ### 根属性必须写死（实测：不写会渲错）
 
 - **宿主根 `data-duration` = 模板时长**。官方模板挂载后不改宿主 `#root` 的 `data-duration`，渲染会被截到脚手架默认的 10 秒。
-- **MIT 独立页复制进项目时**，把 SPEC 的画幅与时长写死到根合成元素；否则默认 1920×1080、时长靠推断。场景平铺没有根容器的（如 social-ad），在 `<body>` 里补一个带 `data-composition-id`/`data-duration` 的根容器。
+- **MIT 独立页复制进项目时**，把提示词里的画幅与时长写死到根合成元素；否则默认 1920×1080、时长靠推断。场景平铺没有根容器的（如 social-ad），在 `<body>` 里补一个带 `data-composition-id`/`data-duration` 的根容器。
 
 ### 官方模板挂载要点（实测）
 
@@ -104,7 +106,7 @@ CSS 里写了 `"Noto Sans CJK SC"` 这类具体字体名却没 `@font-face` 声�
 
 9 条官方广告模板实测全部通过（`add` 偶发注册表超时，重试一次；notes-reveal 的布局遮挡报错时点敏感，复跑通过）。
 
-### 照 SPEC 重建要点（三条重建验证得出）
+### 照提示词模板重建要点（三条重建验证得出）
 
 1. 布局属性不能补间（同三步修复第 2 条）。
 2. 暗底灰字对比度不够会被 `contrast` 判错：`#64748B` → `#94A3B8` 或更亮。
@@ -138,7 +140,7 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 ## 外部库
 
-本 skill 的索引（`library/index.jsonl`）由 `scripts/build_index.py` 从两个来源生成：MIT 仓库 awesome-hyperframes-prompt（28 条）与 HyperFrames 官方注册表的整片模板（9 条），共 37 条。Scenes 这类在线库不在这个索引里：会员想用，让他用自己的账号接官方 MCP（`claude mcp add --transport http scenes https://scenes.design/mcp`），取到的描述照「只有描述」那条路重建。
+本 skill 的索引（`library/index.jsonl`）由 `scripts/build_index.py` 从两个来源生成：MIT 仓库 awesome-hyperframes-prompt（28 条）与 HyperFrames 官方注册表的整片模板（9 条），共 **37 条模板 = 14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示页 15 条 + 仅提示词 8 条）**。Scenes 这类在线库不在这个索引里：会员想用，让他用自己的账号接官方 MCP（`claude mcp add --transport http scenes https://scenes.design/mcp`），取到的描述照「只有描述」那条路重建。
 
 ## 装不上 HyperFrames（降级）
 
@@ -148,11 +150,11 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 | 状态 | 数量 | 说明 |
 | --- | --- | --- |
-| 官方模板 | 9/9 | `add` + 规范挂载后 check 通过、渲染出片 |
-| MIT 源码直用（三步修复后） | 5 | app-promo / product-launch-event / saas-feature-demo / social-ad / tech-product-launch |
-| MIT 演示页，照 SPEC 重建 | 15 | 其中 3 条已重建验证并出片（动效字 / 竖屏广告 / KPI 仪表盘） |
-| MIT 仅 SPEC | 8 | 无源码，只有 prompt.md |
-| 随包缩略图 | 37/37 | 15 张实测成片帧/官方海报，22 张按 SPEC 色板生成的矢量预览卡（`library/thumbs/`，共约 200 KB） |
+| 官方整片模板（现成工程模板） | 9/9 | `add` + 规范挂载后 check 通过、渲染出片 |
+| MIT 源码直用（现成工程模板，三步修复后） | 5 | app-promo / product-launch-event / saas-feature-demo / social-ad / tech-product-launch |
+| MIT 提示词模板（带演示页，照提示词重建） | 15 | 其中 3 条已重建验证并出片（动效字 / 竖屏广告 / KPI 仪表盘） |
+| MIT 提示词模板（仅提示词） | 8 | 无源码，只有 prompt.md |
+| 随包缩略图 | 37/37 | 15 张实测成片帧/官方海报，22 张按提示词色板生成的矢量预览卡（`library/thumbs/`，共约 200 KB） |
 | 带配乐出片 | 通过 | `<audio>` 挂合成根，8 秒竖屏实测，MP4 带 AAC 48kHz 立体声轨 |
 
 复跑用 `scripts/test_templates.py`。
@@ -161,7 +163,7 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 - **工作日志**：渲染出片或完成降级交付后，运行 `python3 <本skill目录>/scripts/preflight_hyperframes.py --log "<一句话记下模板、画幅、时长与结果>"` 写入 `~/.mmb/brain/log/YYYY-MM.md`；会员说「以后都这样」才把偏好升级进画像/账号档案。
 - **交付物进工作台**：选单页已经由 `build_picker_hyperframes.py` 写进 `~/.mmb/deliverables/mmb-donghua-hyperframes/`（类型「选单页」）；成片与项目路径在回复中交代清楚。
+- **成片出来后顺口问一句**：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书 `/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
 - 改版直接改项目文件再 check + snapshot，不重跑整条流程。
 - 讲什么内容由会员定，本 skill 负责方向与做工。
-- 不绕过任何登录、额度、验证码门禁，不碰会员凭据。
 - `check` 没过不说「做好了」。

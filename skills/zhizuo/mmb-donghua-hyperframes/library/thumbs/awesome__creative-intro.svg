@@ -15,7 +15,7 @@
   <rect x="28" y="30" width="8" height="8" rx="2" fill="#C9A96E"/>
   <text x="44" y="38" fill="#C9A96E" font-size="11" font-weight="700" letter-spacing="1.2" font-family="sans-serif">CINEMATIC</text>
   <text x="28" y="78" fill="#F8FAFC" font-size="19" font-weight="700" font-family="sans-serif">Creative Intro — 电影感创意开场</text>
-  <text x="28" y="108" fill="#F8FAFC" fill-opacity="0.65" font-size="12" font-family="sans-serif">SPEC 模板</text>
+  <text x="28" y="108" fill="#F8FAFC" fill-opacity="0.65" font-size="12" font-family="sans-serif">提示词模板</text>
   <rect x="28" y="122" width="64" height="3" rx="1.5" fill="#C9A96E"/>
   <rect x="24" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="32" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">1 0-5s 全黑画面，</text><rect x="130" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="138" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">2 5-10s 光粒扩散</text><rect x="236" y="146" width="96" height="32" rx="6" fill="#F8FAFC" fill-opacity="0.08" stroke="#C9A96E" stroke-opacity="0.35"/><text x="244" y="166" fill="#F8FAFC" fill-opacity="0.85" font-size="9.5" font-family="sans-serif">3 10-16s 文字淡</text>
 </svg>

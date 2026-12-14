@@ -13,7 +13,7 @@
   只改 frontmatter 的「状态」、正文的「当前状态」与时间线，再重新生成选题页。
 
 状态四格：待定 → 采纳 → 已拍，或 待定 / 采纳 → 否决。页面不持有状态；状态只写在大脑页面里。
-只用 Python 标准库，提示全部是中文；不联网、不上传。
+只用 Python 标准库，提示全部是中文。
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ from typing import Any
 
 from . import brain, deliverable
 from .links import show
-from .usage import Parser
+from .usage import Parser, entry_command
 
 # 这个 skill 的名字；交付物按它分目录。
 SKILL = "mmb-xuanti"
@@ -406,7 +406,7 @@ def _replace_section(text: str, heading: str, bullets: Sequence[str]) -> str:
 
 def _update_page(home: Path, path: Path, draft: Draft) -> None:
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
         raise XuantiError(f"选题页面 {show(path)} 读不出来（{error.strerror or error}）。") from error
     if brain.frontmatter_span(text.split("\n")) is None:
@@ -536,7 +536,7 @@ def set_status(home: Path, assignments: Sequence[tuple[str, str]]) -> Saved:
         if not path.is_file():
             raise XuantiError(f"大脑里没有编号 {serial} 的选题：先不带参数运行本脚本看看有哪些编号。")
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as error:
             raise XuantiError(f"选题页面 {show(path)} 读不出来（{error.strerror or error}）。") from error
         if brain.frontmatter_span(text.split("\n")) is None:
@@ -544,7 +544,7 @@ def set_status(home: Path, assignments: Sequence[tuple[str, str]]) -> Saved:
         updates.append((path, serial, state))
 
     for path, serial, state in updates:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
         text = brain.set_field(text, "状态", state)
         text = brain.set_field(text, "更新", brain.today())
         text = _replace_section(text, "## 状态", [f"当前状态：{state}"])
@@ -964,7 +964,7 @@ def render(topics: Sequence[Topic], version: int) -> str:
         '<span class="hint" id="hint">例如：把 003 设为已拍 / 把 002 设为否决。</span></div>',
         "</div>",
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{SERIAL}-v{version}/</code>，不上传。"
+        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{SERIAL}-v{version}/</code>。"
         f"大脑里的选题在 <code>~/.mmb/brain/{DOMAIN}/</code>；状态改完重开这一页就是最新的。"
         "各版都在工作台左边菜单的「选题页」里（同一个编号下，新的在前）。",
         "</footer>",
@@ -1139,7 +1139,7 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
         if args.save:
             saved = save(home, load_drafts(Path(str(args.save)), home))
             print(f"已保存 {len(saved.topics)} 条选题；选题页第 {saved.version} 版。")
-            print(f"  选题页：{show(saved.page)}（运行 python3 install.py workbench 打开工作台，左边菜单的「选题页」里就是）")
+            print(f"  选题页：{show(saved.page)}（运行 {entry_command('workbench')} 打开工作台，左边菜单的「选题页」里就是）")
             print(f"  大脑：{show(folder(home))}/（一条选题一页，frontmatter 里带状态）")
             print()
             print(

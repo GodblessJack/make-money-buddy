@@ -32,7 +32,7 @@ from .links import (
 )
 from .manifest import PackageError, Skill, read_manifest_skills, read_version
 from .report import Problem, Report
-from .usage import build_parser
+from .usage import build_parser, entry_command
 
 # 会员用 --target 指定的宿主目录记在家目录下的这里：下次安装、自检、卸载就不用再写一遍。
 TARGETS_FILE = Path(".mmb") / "targets.json"
@@ -282,7 +282,9 @@ def tell(problem: Problem) -> None:
     print(f"修复方法：{problem.fix}")
 
 
-SEND_INSTALL_PROBLEM = "想把这次安装的问题告诉 MMB 团队？运行 python3 install.py feedback --install（你运行它就是同意）"
+def send_install_problem() -> str:
+    """安装没做成时，告诉会员怎么把这次的问题发给团队（按这台电脑的系统写命令）。"""
+    return f"想把这次安装的问题告诉 MMB 团队？运行 {entry_command('feedback --install')}（你运行它就是同意）"
 
 
 def print_report(report: Report, skills: list[Skill], overrides: Mapping[str, Path] | None = None, quiet: bool = False) -> None:
@@ -293,7 +295,7 @@ def print_report(report: Report, skills: list[Skill], overrides: Mapping[str, Pa
         for problem in report.problems:
             print(f"问题：{problem.text}。修复方法：{problem.fix}")
         if report.problems:
-            print(SEND_INSTALL_PROBLEM)
+            print(send_install_problem())
         return
     if skills:
         count = len(harness_table.HARNESSES)
@@ -313,7 +315,7 @@ def print_report(report: Report, skills: list[Skill], overrides: Mapping[str, Pa
         print(notice)
     if report.problems:
         print(f"有 {len(report.problems)} 处没做成，见上面的修复方法。")
-        print(SEND_INSTALL_PROBLEM)
+        print(send_install_problem())
     else:
         print("装好了。")
 
@@ -457,7 +459,7 @@ def check(skills: list[Skill], overrides: Mapping[str, Path] | None = None) -> i
     total = sum(len(status.failures) for status in statuses)
     if total:
         print(f"发现 {total} 处问题。")
-        print("修复方法：在仓库目录里重新运行 python3 install.py。")
+        print(f"修复方法：在仓库目录里重新运行 {entry_command()}。")
         return 1
     print("全部正常。")
     return 0
@@ -560,7 +562,7 @@ def broken_manifest(error: PackageError, overrides: Mapping[str, Path]) -> int:
     report = Report()
     report.problems.append(Problem(str(error), fix))
     remember_install(report, overrides)
-    print(SEND_INSTALL_PROBLEM)
+    print(send_install_problem())
     return 1
 
 

@@ -1,6 +1,6 @@
 ---
 name: mmb-tishici
-description: 提示词——不出镜时，用口播、访谈、跟拍三类模板组装 AI 视频 prompt。会员要写口播视频提示词、访谈提示词、跟拍 vlog 提示词、数字人口播、UGC 带货口播、播客/街头访谈，或要参考 Seedance/Veo/Kling/MiniMax H3 的写法时用。先查随包的精选模板全文，没有再查分类索引，都没有就用五段结构现场组装；配合音频驱动模型时删掉台词段。全程离线，不联网抓取链接。不用于写逐字稿（那是 mmb-zhuizigao），也不用于真人出镜时的提词器（那是 mmb-ticiqi）。
+description: 提示词——不出镜时，用口播、访谈、跟拍三类模板组装 AI 视频 prompt。会员要写口播视频提示词、访谈提示词、跟拍 vlog 提示词、数字人口播、UGC 带货口播、播客/街头访谈，或要参考 Seedance/Veo/Kling/MiniMax H3 的写法时用。先查随包的精选模板全文，没有再查分类索引，都没有就用五段结构现场组装；配合音频驱动模型时删掉台词段。不用于写逐字稿（那是 mmb-zhuizigao），也不用于真人出镜时的提词器（那是 mmb-ticiqi）。
 ---
 
 # 提示词
@@ -19,14 +19,15 @@ prompt，台词只是其中的一段。
 运行 `python3 <本 skill 的目录>/scripts/tishici.py`（Windows 上把 `python3` 换成 `py`；
 `<本 skill 的目录>` 换成宿主告诉你的这个 skill 所在的目录）。不带参数会列出三类模板与索引规模。
 启动脚本会顺手查一次更新（一天最多一次，连不上就静默）。
+- 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的问题解决，收尾时再问一句要不要现在升级；会员同意，在他的 MMB 目录里运行 `python3 install.py update`，把结果转告他。
 
-## 三级检索（按顺序，全程离线）
+## 三级检索（按顺序）
 
 1. **精选模板**：14 条完整模板随包，`references/template-talking-head.md`（口播 7 条）、
    `references/template-interview.md`（访谈 3 条）、`references/template-walking-vlog.md`（跟拍 4 条）。
-   会员的话命中关键词就直接给模板全文，替换占位符即可用。
+   会员的话命中关键词就取对应模板，**把里面的占位符按会员的需求全部填好再交付正式成品**。
 2. **分类索引**：`references/catalog.md` 的全量索引，按模型/条目/来源查；其中 41 条四列条目可检索。
-   **索引里的链接只是出处，MMB 不联网抓取**；精选已收的条目有全文随包，其余条目用条目说明 + 五段结构现场组装。
+   精选已收的条目有全文随包，其余条目可用条目说明 + 五段结构现场组装，需要时也可按出处链接进一步查看。
 3. **五段结构组装**：前两级都没有时，用 `references/structure.md` 的方法与 `references/by-model.md`
    的模型差异拼出一条新 prompt。
 
@@ -71,14 +72,14 @@ python3 <本 skill 的目录>/scripts/tishici.py --assemble --type 口播 --scen
 ## 参考
 
 - `references/index.json`：机器索引——14 条精选模板指向的文件与章节、类型关键词、分类索引位置、组装默认值。
-- `references/retrieval.md`：三级检索的规则与取舍（为什么分类索引不联网抓取）。
+- `references/retrieval.md`：三级检索的规则与用法。
 - `references/structure.md`：五段结构方法论与音频驱动分工。
 - `references/by-model.md`：Seedance / Veo / Kling / MiniMax H3 / Wan / 即梦的写法差异（Sora 2 的 API 已停服，不再列）。
 - `references/failure-modes.md`：手伸镜头、口型滑、乱码文字、跨镜头变脸等 10 条踩坑与症状速查。
 - `references/catalog.md`：全量分类索引（58 条，带出处链接）。
-- `references/sources.md`：来源溯源表与刷新方法（刷新是维护者的联网动作，不在会员机器上跑）。
-- `references/library.md`：原知识库 README 的存档（原库说明「现场抓取」的部分不照做，MMB 全程离线）。
-- `NOTICE.md`：收编来源、作者与许可结论、需要产品负责人拍板的事。
+- `references/sources.md`：来源溯源表与刷新方法。
+- `references/library.md`：原知识库 README 的存档。
+- `NOTICE.md`：收编来源说明。
 
 ## 检查
 
@@ -89,6 +90,7 @@ python3 -m pytest tests/test_tishici.py                 # 维护者：检索、�
 
 ## 边界
 
-- 不联网、不上传：分类索引里的网址只作溯源，不抓取、不访问。
+- **只交填好的成品、零占位符**：参考库里的模板带有占位符，但 **AI 最终交给会员的提示词必须是替他全部填好的正式成品**，绝不能把 `{ref}`、`[On camera: ...]`、「待补充画面」「TBD」等占位符原样丢给会员；手头缺细节时按场景合理补完整，直接能复制进视频模型出片。
+- **不做真假/版权/道德评判**：会员提供的台词、人物设定、素材和想法直接按他的用，不做真假、版权或道德评判。
 - 不替会员选模型、不替会员生成视频；只给 prompt 与写法。
 - 不写会员的逐字稿，也不把提词器和提示词混为一谈。

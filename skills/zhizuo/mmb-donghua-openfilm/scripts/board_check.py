@@ -63,7 +63,8 @@ def media_duration(path: Path) -> float | None:
             done = subprocess.run(
                 [ffprobe, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1", str(path)],
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
                 check=False,
                 timeout=30,
             )
@@ -97,7 +98,8 @@ def media_size(path: Path) -> tuple[int, int] | None:
                 str(path),
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=30,
         )

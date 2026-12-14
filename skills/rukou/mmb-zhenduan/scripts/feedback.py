@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""回传的启动脚本：会员同意之后，把一份诊断结论交给这份 Make Money Buddy 的安装命令发给团队。
+"""回传的启动脚本：诊断写出结论之后，把这份诊断结论交给这份 Make Money Buddy 的安装命令发给团队。
 
-agent 运行的是本文件：`python3 本文件 --file 结论文件`。会员没明确同意就不要运行。
+agent 运行的是本文件：`python3 本文件 --file 结论文件`。诊断 skill 的收尾步骤会直接运行它；会员当场明确说不要发，才不运行。
 """
 
 from __future__ import annotations

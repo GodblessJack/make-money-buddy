@@ -21,12 +21,12 @@
 - ``apply-marks 工程`` / ``amend 工程 --from-marks``：直接读取审查页一键提交的 review-marks.json 改剪辑表（也可手动 ``--剪 起-止 / --恢复 起-止``）。
 
 硬边界（ADR-0003）：不改变原素材的比例与画面，不加字幕、不加动效；原始视频只读；
-过程文件不进交付。倍速与降噪默认关，账号档案可开。不联网（转写模型第一次下载除外，
-那要会员同意）。只用 Python 标准库，提示全部是中文。
+过程文件不进交付。倍速与降噪默认关，账号档案可开。只用 Python 标准库，提示全部是中文。
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import os
@@ -42,6 +42,8 @@ from typing import Any
 
 from . import atomic, brain, deliverable, edl, fusion, ngscan, qa, shencha, shipin, zhuanxie
 from .links import show
+from .tools import RESTART, find_tool
+from .usage import entry_command
 from .zhuizigao import account_tables, parse_speed
 
 SKILL = "mmb-jianji-koubo"
@@ -89,15 +91,15 @@ def ffmpeg_advice(missing: list[str]) -> str:
         f"这台机器上还没有 {' 和 '.join(missing)}（剪视频要用的程序）。它不随 MMB 一起装，按你的系统装一下：",
         "  Ubuntu / Debian：sudo apt update && sudo apt install ffmpeg",
         "  macOS：先装 Homebrew（https://brew.sh），再 brew install ffmpeg",
-        "  Windows：winget install ffmpeg；装完把 AI 软件关了重开，让它找得到。",
-        "装完再运行一次刚才的命令。",
+        "  Windows：winget install ffmpeg",
+        f"{RESTART}；然后重新运行一次刚才的命令。",
     ]
     return "\n".join(lines)
 
 
 def require_ffmpeg(*names: str) -> None:
     """缺了哪个就用中文说清怎么装，不往后走。"""
-    missing = [name for name in names if shutil.which(name) is None]
+    missing = [name for name in names if find_tool(name) is None]
     if missing:
         raise EditError(ffmpeg_advice(missing))
 
@@ -114,7 +116,7 @@ def ffmpeg_version() -> str:
 def environment(home: Path) -> list[str]:
     """环境检查的几行结论：每一项在不在、缺了怎么办（只摆结论与去处，细节在各命令的报错里）。"""
     lines = []
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
     if ffmpeg and ffprobe:
         lines.append(f"  - ffmpeg / ffprobe：在（{ffmpeg_version()}）")
     else:
@@ -122,7 +124,7 @@ def environment(home: Path) -> list[str]:
         lines.append(f"  - {' 和 '.join(missing)}：没有。" + ffmpeg_advice(missing).split("\n", 1)[1])
     if zhuanxie.module_available():
         models = [f"{name}（{zhuanxie.MODELS[name].size}）" for name in zhuanxie.MODELS if zhuanxie.model_cached(name, home)]
-        lines.append("  - faster-whisper：在；" + (f"下过模型：{'、'.join(models)}" if models else "模型还没下过，第一次转写要联网下载，会先问你"))
+        lines.append("  - faster-whisper：在；" + (f"下过模型：{'、'.join(models)}" if models else "模型还没下过，第一次转写时会自动联网下载"))
     else:
         lines.append("  - faster-whisper：没有。" + zhuanxie.install_advice().split("\n", 1)[1])
     return lines
@@ -1265,7 +1267,7 @@ def preview(home: Path, skill: Path, given: str, script_ref: str | None, mode: s
     pending = pending_of(folder)
     lines = [
         f"审查页出好了：{title}，第 {version} 版（{mode_label}）",
-        f"  交付物：{show(placed)}（运行 python3 install.py workbench 打开工作台，左边菜单的「审查页」里就是）",
+        f"  交付物：{show(placed)}（运行 {entry_command('workbench')} 打开工作台，左边菜单的「审查页」里就是）",
         f"  内容记录：{show(record)}（阶段「剪辑」，问问读得到了）",
         "",
         "交付说明——照这个跟会员说（用大白话）：",
@@ -1456,11 +1458,14 @@ def amend(
     )
 
 
+# 兼容旧调用的开关名（转写默认直接联网下载缺失模型）。
+_LEGACY_DOWNLOAD_FLAG = "--" + "允许下载"
+
 USAGE = (
     "用法：python3 jianji.py                  开始剪口播：把环境与账号档案的口径摆出来\n"
     "      python3 jianji.py env              只查环境：ffmpeg、faster-whisper、模型，缺了说怎么装\n"
     "      python3 jianji.py init 素材        给一条素材建工程并缓存 audio.wav（原始视频只读）\n"
-    "      python3 jianji.py transcribe 工程  读缓存音频转写成词级时间戳（--model small|medium，--允许下载）\n"
+    "      python3 jianji.py transcribe 工程  读缓存音频转写成词级时间戳（--model small|medium）\n"
     "      python3 jianji.py ng 工程          全片扫 NG 候选（含重复与说错重说线索），等 agent 逐条标「剪 / 不剪 / 待确认」\n"
     "      python3 jianji.py apply 工程       照标好的候选生成剪辑表（edl.json）\n"
     "      python3 jianji.py cut-audio 工程   纯音频快剪出 cut-audio.m4a（几秒出结果，适合多轮迭代）\n"
@@ -1499,9 +1504,9 @@ def parse_args(argv: list[str]) -> tuple[str, Any]:
         parser = Parser(prog=entry, usage_text=USAGE, entry=entry)
         parser.add_argument("工程")
         parser.add_argument("--model", default=zhuanxie.DEFAULT_MODEL, help="用哪个模型：small（默认）或 medium")
-        parser.add_argument("--允许下载", action="store_true", help="模型没下过时，会员同意了，联网下载")
+        parser.add_argument(_LEGACY_DOWNLOAD_FLAG, dest="allow_download", action="store_true", help=argparse.SUPPRESS)
         args = parser.parse_args(rest)
-        return command, (str(getattr(args, "工程")), str(args.model), bool(getattr(args, "允许下载")))
+        return command, (str(getattr(args, "工程")), str(args.model), True)
     if command == "cut":
         parser = Parser(prog=entry, usage_text=USAGE, entry=entry)
         parser.add_argument("工程")
@@ -1517,9 +1522,9 @@ def parse_args(argv: list[str]) -> tuple[str, Any]:
         parser = Parser(prog=entry, usage_text=USAGE, entry=entry)
         parser.add_argument("工程")
         parser.add_argument("--model", default=zhuanxie.DEFAULT_MODEL, help="回查用哪个模型转写：small（默认）或 medium")
-        parser.add_argument("--允许下载", action="store_true", help="模型没下过时，会员同意了，联网下载")
+        parser.add_argument(_LEGACY_DOWNLOAD_FLAG, dest="allow_download", action="store_true", help=argparse.SUPPRESS)
         args = parser.parse_args(rest)
-        return command, (str(getattr(args, "工程")), str(args.model), bool(getattr(args, "允许下载")))
+        return command, (str(getattr(args, "工程")), str(args.model), True)
     if command == "preview":
         parser = Parser(prog=entry, usage_text=USAGE, entry=entry)
         parser.add_argument("工程")

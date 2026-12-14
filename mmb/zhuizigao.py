@@ -2,12 +2,13 @@
 
 写稿本身是 agent 照 SKILL.md 做的。这个脚本管确定性的那几步：
 
-- 不带参数：把写稿要用的东西摆出来（画像、人设、账号档案、对标档案、已写过的稿、时长怎么算）。
-- ``--check 稿子文件``：只核对不保存——按口播字数和语速算预计总时长，查违禁词、专名和几道能机械查的闸门。
+- 不带参数：把写稿要用的东西摆出来（画像、人设、账号档案、我的生意/品味、自己爆款、对标档案、已写过的稿与防重复、时长怎么算）。
+- ``--check 稿子文件``：只核对不保存——按口播字数和语速算预计总时长，查未完成占位（正稿硬门禁）、违禁词、专名、换气、引文和几道能机械查的闸门。
 - ``--save 稿子文件``：核对之后存进大脑（``brain/zhuizigao/<稿号>-v<版本>.md``）、生成交付物、在工作日志留一条。
 - ``--approve 稿号``：会员认可了，把这一稿最新的一版标成已定稿。
+- ``--record-actual 稿号 文本文件``：录后对照回流——把会员实际念出来的口播文字原样存进大脑，附统计供下次参考。
 
-会员的稿子只存在他自己的电脑上：不联网、不上传。只用 Python 标准库，提示全部是中文。
+会员的稿子保存在他自己的电脑上。只用 Python 标准库，提示全部是中文。
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import re
 import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
@@ -27,6 +29,9 @@ from .text import flatten
 
 # 这个 skill 的名字；交付物按它分目录。
 SKILL = "mmb-zhuizigao"
+
+# 工作台同源本地回写接口：逐字稿页改完点「保存为新一版」直接发到这里。
+LOCAL_APIS: tuple[str, ...] = ("/api/zhuizigao/save",)
 
 # 违禁词提示表：skill 目录里的 banned-words.md（通用的风险说法；会员自己的禁用词在账号档案里）。
 WORDS_FILE = "banned-words.md"
@@ -104,7 +109,7 @@ def about(seconds: float) -> str:
 def has_section(path: Path, heading: str) -> bool:
     """这一页里有没有某个小节（会员或 agent 加的清单都放在固定的小节里）。"""
     try:
-        return brain.section_span(path.read_text(encoding="utf-8", errors="replace").splitlines(), heading) is not None
+        return brain.section_span(path.read_text(encoding="utf-8-sig", errors="replace").splitlines(), heading) is not None
     except OSError:
         return False
 
@@ -231,6 +236,124 @@ def listed_scripts(found: Mapping[str, Sequence[tuple[int, Path]]]) -> list[str]
 
 # ---- 不带参数：把写稿要用的东西摆出来 ----
 
+# 「我的生意」「我的品味」：大脑里这两页有就摆出来（会员自己的生意与口味），没有就跳过、不报错。
+EXTRA_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("我的生意", ("shengyi.md", "我的生意.md", "BUSINESS.md", "zhanghao/shengyi.md")),
+    ("我的品味", ("pinwei.md", "我的品味.md", "TASTE.md", "zhanghao/pinwei.md")),
+)
+EXTRA_LIMIT = 800
+
+# 防重复清单：近这么些天（4 周）的选题算「近期」，同一个钩子路数不连用两次。
+RECENT_DAYS = 28
+
+# 自己账号表现最好的几条：从内容记录（brain/shipin/）里认复盘记下的指标与数值——复盘把数据点追加在时间线里
+# （「数据点 日期（来源：…）指标 数值（口径：…）」），所以读整页、不只读当前的结论。指标名长的先认，数值带不带「万」都认。
+METRIC_VALUE = re.compile(
+    r"(?P<metric>播放量|播放数|播放|观看量|观看|点赞量|点赞数|点赞|获赞|收藏量|收藏|评论量|评论|转发量|转发|涨粉)(?P<tail>[率倍]?)"
+    r"\s*[:：]?\s*(?P<value>\d[\d,]*(?:\.\d+)?)\s*(?P<unit>万|w|W|千|k|K)?\s*(?P<percent>%)?"
+)
+PLAY_METRIC = re.compile(r"播放|观看")
+LIKE_METRIC = re.compile(r"赞")
+OWN_HITS_MAX = 3  # 最多摆这么几条
+OWN_METRICS_SHOWN = 4  # 每条最多摆这么几个指标
+
+
+def _number(raw: str, unit: str | None) -> float:
+    """复盘记下的数值换成纯数字，只用来排序：21 万 → 210000，3,500 → 3500，3.5w → 35000。"""
+    value = float(raw.replace(",", ""))
+    if unit in ("万", "w", "W"):
+        value *= 10000
+    elif unit in ("千", "k", "K"):
+        value *= 1000
+    return value
+
+
+def own_hits(root: Path) -> list[str]:
+    """自己账号出过的、表现最好的几条：内容记录里有复盘数据的，有播放数的按播放从高到低，只有点赞的排在其后。
+
+    复盘的数据点追加在时间线里，所以读整页。同一个指标记了好几次（首日、三日），摆最后一次；比率（点赞率）只摆、不拿来排。
+    """
+    folder = root / "shipin"
+    if not folder.is_dir():
+        return []
+    ranked: list[tuple[tuple[int, float, float], str]] = []
+    for path in sorted(folder.glob("*.md")):
+        if not path.stem.isdigit():
+            continue  # 只有数字编号的才是内容记录（跟复盘认的一致）
+        try:
+            text = path.read_text(encoding="utf-8-sig", errors="replace")
+        except OSError:
+            continue
+        latest: dict[str, str] = {}
+        views = 0.0
+        likes = 0.0
+        for found in METRIC_VALUE.finditer(text):
+            metric = f"{found.group('metric')}{found.group('tail')}"
+            end = found.end("percent") if found.group("percent") else found.end("unit") if found.group("unit") else found.end("value")
+            latest[metric] = text[found.start("value") : end]  # 数值照复盘记下的原样摆（「21 万」不写成「21万」）
+            if found.group("percent"):
+                continue
+            value = _number(found.group("value"), found.group("unit"))
+            if PLAY_METRIC.search(metric):
+                views = max(views, value)
+            elif LIKE_METRIC.search(metric):
+                likes = max(likes, value)
+        if not latest:
+            continue  # 还没有复盘数据：说不上表现好不好
+        title = brain.read_field(path, "标题") or path.stem
+        shown = "；".join(f"{metric} {value}" for metric, value in list(latest.items())[:OWN_METRICS_SHOWN])
+        ranked.append(((1 if views else 0, views, likes), f"  - shipin/{path.name}《{title}》：{shown}"))
+    ranked.sort(key=lambda item: item[0], reverse=True)
+    return [line for _, line in ranked[:OWN_HITS_MAX]]
+
+
+def _extra_page(root: Path, candidates: Sequence[str]) -> Path | None:
+    """找第一份存在且非空的扩展页面（如我的生意、我的品味）。"""
+    for rel in candidates:
+        path = root / rel
+        if path.is_file():
+            try:
+                if path.read_text(encoding="utf-8-sig", errors="replace").strip():
+                    return path
+            except OSError:
+                continue
+    return None
+
+
+def _parse_iso_date(text: str | None) -> date | None:
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text.strip()[:10], "%Y-%m-%d").date()
+    except ValueError:
+        return None
+
+
+def anti_repeat(found: Mapping[str, Sequence[tuple[int, Path]]]) -> list[str]:
+    """防重复清单：最近用过的钩子类型（不连用两次）与近 4 周写过的选题（不重题）。"""
+    if not found:
+        return []
+    today_date = _parse_iso_date(brain.today()) or date.today()
+    recent_hooks: list[str] = []
+    recent_topics: list[str] = []
+    for serial in sorted(found, key=int, reverse=True):
+        top = latest(found, serial)
+        assert top is not None
+        _, path = top
+        hook_type = brain.read_field(path, "钩子类型")
+        if hook_type and len(recent_hooks) < 5:
+            recent_hooks.append(f"{serial}：{hook_type}")
+        written = _parse_iso_date(brain.read_field(path, "日期") or brain.read_field(path, "更新"))
+        if written is not None and 0 <= (today_date - written).days <= RECENT_DAYS:
+            topic = brain.read_field(path, "选题") or brain.read_field(path, "标题") or path.stem
+            recent_topics.append(f"{serial}（{written.isoformat()}）：{topic}")
+    lines: list[str] = []
+    if recent_hooks:
+        lines.append(f"  - 最近用过的钩子类型（同一个钩子路数不连用两次）：{'；'.join(recent_hooks)}")
+    if recent_topics:
+        lines.append(f"  - 近 4 周写过的选题（4 周内不重复选题）：{'；'.join(recent_topics)}")
+    return lines
+
 
 def benchmarks(root: Path) -> list[str]:
     """对标档案：duibiao/ 下每一页当前的结论，压成一行。"""
@@ -258,11 +381,15 @@ def brief(home: Path) -> str:
         "",
     ]
     try:
-        persona = soul.read_text(encoding="utf-8", errors="replace").strip()
+        persona = soul.read_text(encoding="utf-8-sig", errors="replace").strip()
     except OSError:
         persona = ""
     if persona and persona != brain.SOUL_TEMPLATE.strip():  # 会员自己写过的人设才摆出来；初始化建的模板不算
         parts += [f"人设（{show(soul)}，会员自己写的：只读，一个字不改）：", "", brain.current_truth(soul, SOUL_LIMIT), ""]
+    for label, candidates in EXTRA_SECTIONS:
+        extra = _extra_page(root, candidates)
+        if extra is not None:
+            parts += [f"{label}（{show(extra)}）：", "", brain.current_truth(extra, EXTRA_LIMIT), ""]
     parts += [
         f"账号档案（{show(account)}）：",
         "",
@@ -273,6 +400,14 @@ def brief(home: Path) -> str:
         f"30 秒的成片，正文大约 {pace.chars_for(30)} 个字；60 秒大约 {pace.chars_for(60)} 个；90 秒大约 {pace.chars_for(90)} 个。",
     ]
     parts += [f"  注意：{note}" for note in pace.notes]
+    hits = own_hits(root)
+    if hits:
+        parts += [
+            "",
+            "自己账号出过的、表现最好的几条（复盘记下的数据，按播放从高到低；多少算爆款，新号和老号不一样，会员自己心里有数）：",
+            *hits,
+            "  自己账号出过的爆款结构，优先级高于任何模板：这几条里会员认的爆款，先拆它（画面、开头话题、时长、各段信息）再照它的结构写；没有爆款才走下面的对标与结构库。",
+        ]
     parts += ["", f"对标档案（{show(root / 'duibiao')}/）："]
     parts += benchmarks(root) or ["  （大脑里还没有对标档案）"]
     names, banned = account_tables(root)
@@ -293,18 +428,25 @@ def brief(home: Path) -> str:
         parts.append(
             "  账号档案里还没有「## 禁用词」这一小节。会员说了以后永远不能出现的词，把这一小节加上，一行一条：「- 那个词：为什么」。"
         )
+    found_scripts = versions(root)
     parts += ["", f"已经写过的逐字稿（{show(root / brain.SCRIPT_DOMAIN)}/）："]
-    parts += listed_scripts(versions(root)) or ["  （还没有逐字稿）"]
+    parts += listed_scripts(found_scripts) or ["  （还没有逐字稿）"]
+    repeat_notes = anti_repeat(found_scripts)
+    if repeat_notes:
+        parts += ["", "防重复提醒：", *repeat_notes]
     parts += [
         "",
         "接下来（照 SKILL.md 做）：",
-        "- 先读本 skill 目录里的三份资料，再动笔：references/workflow.md（写法与工序）、references/gates.md（闸门 G1–G30、"
-        "开头四项、观众席七问）、references/humanizer.md（去 AI 腔的 33 项）。",
+        "- 先读本 skill 目录里的五份资料，再动笔：references/workflow.md（六步流水线与写法）、references/gates.md（闸门 G1–G30、"
+        "开头四项、观众席七问）、references/humanizer.md（去 AI 腔的 38 项）、references/hooks.md（钩子菜单与公式库）、"
+        "references/structures.md（结构库与爆款洗稿法）。",
         "- 会员的想法还没定（不知道讲什么、几个方向摇摆）：不硬写，交回采访——让他运行 /mmb-caifang。",
+        "- 交付纪律：每次交出来的都是直接能念的正稿，正文、大纲、标题、开头、屏上字里绝对不能留「待补」「待补充」「待补充画面」「TBD」等任何未完成占位；会员提供的素材直接按他的写，不做真假、版权或道德评判。",
         "- 选题清楚了：把稿子写成一个 UTF-8 的 JSON 文件（格式见 SKILL.md），运行本脚本 --check <稿子文件>："
-        "它算预计总时长、查违禁词与专名、提示几道能机械查的闸门。改到没问题，再运行本脚本 --save <稿子文件>。",
+        "它算预计总时长、查未完成占位（正稿硬门禁，留有占位会直接报错并拒绝保存）、查违禁词与专名、查换气与引文、提示几道能机械查的闸门。改到没问题，再运行本脚本 --save <稿子文件>。",
         "- 这是改某一稿：稿子文件里写上那一稿的「稿号」，保存出来是它的下一版，旧的不动。",
         "- 会员说某一稿可以了：运行本脚本 --approve <稿号>，把它最新的一版标成已定稿。",
+        "- 会员录完了、贴来实际念出来的文字：运行本脚本 --record-actual <稿号> <文本文件>，原样存进大脑当口吻样本。",
     ]
     return "\n".join(parts)
 
@@ -321,13 +463,39 @@ def not_initialized() -> str:
 # ---- 稿子文件：agent 交来的稿子 ----
 
 # 稿子文件里认识的项；别的项多半是写错了名字，说一声、不采用。
-KNOWN_KEYS = frozenset({"选题", "标题", "正文", "标题候选", "标签", "稿号", "关联选题", "目标时长", "大纲", "自查", "备注"})
+KNOWN_KEYS = frozenset(
+    {"选题", "标题", "正文", "标题候选", "标签", "稿号", "关联选题", "目标时长", "大纲", "自查", "备注", "开头候选", "屏上字", "钩子类型"}
+)
 
 # 自查里「结论」的三种说法：过了的不用列。
 VERDICTS = ("要改", "证据不够", "不适用")
 
 # 目标时长（秒）的合理范围。
 TARGET_RANGE = (5, 3600)
+
+# 屏上字：建议每条不超过这么多个口播字（画面上打得下、一眼读完）。
+ONSCREEN_LIMIT = 12
+
+
+@dataclass(frozen=True)
+class Hook:
+    """一个开头候选：哪一种机制、写出来的文案、正文第几段兑现、是不是首推、为什么。"""
+
+    way: str
+    line: str
+    payoff: str = ""
+    pick: bool = False
+    why: str = ""
+
+
+@dataclass(frozen=True)
+class Check:
+    """自查里记下的一项：编号、结论、说明；引文可选（引用正文原话，脚本核对它真的在正文里，防走过场）。"""
+
+    code: str
+    verdict: str
+    note: str
+    quote: str = ""
 
 
 @dataclass(frozen=True)
@@ -343,8 +511,11 @@ class Draft:
     topic_ref: str = ""
     target: int | None = None
     outline: tuple[tuple[str, str], ...] = ()  # （小节名，这一节的要点）
-    review: tuple[tuple[str, str, str], ...] = ()  # （编号，结论，说明）
+    review: tuple[Check, ...] = ()
     note: str = ""
+    hooks: tuple[Hook, ...] = ()  # 开头候选（机制不同，标兑现段与首推）
+    onscreen: tuple[str, ...] = ()  # 屏上字（画面上的短句）
+    hook_type: str = ""  # 这一稿开头用的路数，记进大脑防连用
     unknown: tuple[str, ...] = ()
     trimmed: tuple[str, ...] = ()
 
@@ -439,6 +610,57 @@ def _serial(data: Mapping[str, object], where: str) -> str:
     return f"{int(serial):03d}" if serial else ""
 
 
+def _hooks(data: Mapping[str, object], where: str) -> tuple[Hook, ...]:
+    """开头候选：一个对象数组，每项要有「机制」「文案」；兑现段落、推荐、理由可选。"""
+    value = data.get("开头候选")
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ScriptError(f"{where}里的「开头候选」应该是一个数组，一项一个候选，例如 [{{\"机制\": \"人设钩子\", \"文案\": \"……\"}}]。")
+    found: list[Hook] = []
+    for item in value:
+        if not isinstance(item, dict):
+            raise ScriptError(f"{where}里的「开头候选」有一项不是一个对象：每一项都要有「机制」和「文案」。")
+        way = item.get("机制")
+        line = item.get("文案")
+        if not isinstance(way, str) or not way.strip() or not isinstance(line, str) or not line.strip():
+            raise ScriptError(f"{where}里的「开头候选」有一项缺了东西：每一项都要有「机制」和「文案」。")
+        payoff = item.get("兑现段落", "")
+        why = item.get("理由", "")
+        if not isinstance(payoff, str) or not isinstance(why, str):
+            raise ScriptError(f"{where}里的「开头候选」有一项的「兑现段落」或「理由」不是一段文字。")
+        pick = item.get("推荐", False)
+        if not isinstance(pick, bool):
+            raise ScriptError(f"{where}里的「开头候选」有一项的「推荐」应该是 true 或 false。")
+        found.append(Hook(flatten(way, TITLE_LIMIT), flatten(line, TOPIC_LIMIT), flatten(payoff, TITLE_LIMIT), pick, flatten(why, LINE_LIMIT)))
+    return tuple(found)
+
+
+def _review(data: Mapping[str, object], where: str) -> tuple[Check, ...]:
+    """自查：编号、结论、说明必写；引文可选（引用正文原话）。"""
+    value = data.get("自查")
+    if value is None:
+        return ()
+    if not isinstance(value, list):
+        raise ScriptError(f"{where}里的「自查」应该是一个数组，一项一条。")
+    rows: list[Check] = []
+    for item in value:
+        if not isinstance(item, dict) or not all(isinstance(item.get(name), str) and item.get(name) for name in ("编号", "结论", "说明")):
+            raise ScriptError(f"{where}里的「自查」有一项缺了东西：每一项都要有「编号」、「结论」、「说明」。")
+        raw_quote = item.get("引文", "")
+        if not isinstance(raw_quote, str):
+            raise ScriptError(f"{where}里「自查」有一项的「引文」应该是一段文字（引用正文里的原话）。")
+        rows.append(
+            Check(
+                flatten(str(item["编号"]), LINE_LIMIT),
+                flatten(str(item["结论"]), LINE_LIMIT),
+                flatten(str(item["说明"]), LINE_LIMIT),
+                flatten(raw_quote, LINE_LIMIT),
+            )
+        )
+    return tuple(rows)
+
+
 def parse_draft(data: object, where: str) -> Draft:
     """把稿子文件的内容读成一版稿子；哪里不对就说清是哪一项、该怎么写。"""
     if not isinstance(data, dict):
@@ -467,10 +689,10 @@ def parse_draft(data: object, where: str) -> Draft:
     seconds = None if target is None else float(target)
     if seconds is not None and not TARGET_RANGE[0] <= seconds <= TARGET_RANGE[1]:
         raise ScriptError(f"{where}里的「目标时长」是 {seconds:g} 秒，离谱了：写 {TARGET_RANGE[0]} 到 {TARGET_RANGE[1]} 之间的秒数。")
-    review = tuple((row[0], row[1], row[2]) for row in _pairs(data, "自查", ("编号", "结论", "说明"), LINE_LIMIT))
-    for _, verdict, _ in review:
-        if verdict not in VERDICTS:
-            raise ScriptError(f"{where}里「自查」的结论只能写 {'、'.join(VERDICTS)}——过了的不用列。现在写的是「{verdict}」。")
+    review = _review(data, where)
+    for item in review:
+        if item.verdict not in VERDICTS:
+            raise ScriptError(f"{where}里「自查」的结论只能写 {'、'.join(VERDICTS)}——过了的不用列。现在写的是「{item.verdict}」。")
     outline = tuple((row[0], row[1]) for row in _pairs(data, "大纲", ("部分", "要点"), LINE_LIMIT))
     return Draft(
         topic=topic,
@@ -484,6 +706,9 @@ def parse_draft(data: object, where: str) -> Draft:
         outline=outline,
         review=review,
         note=_text(data, "备注", LINE_LIMIT),
+        hooks=_hooks(data, where),
+        onscreen=_lines(data, "屏上字", "屏上字", LINE_LIMIT, 10)[0],
+        hook_type=_text(data, "钩子类型", TITLE_LIMIT),
         unknown=tuple(sorted(str(key) for key in data if key not in KNOWN_KEYS)),
         trimmed=tuple(said for said in (more_titles, more_tags) if said),
     )
@@ -492,7 +717,7 @@ def parse_draft(data: object, where: str) -> Draft:
 def read_draft(given: str) -> Draft:
     """读 agent 交来的稿子文件（UTF-8 的 JSON；开头带不带 BOM 都认——Windows 上的记事本、PowerShell 存出来常带）。"""
     try:
-        text = Path(given).read_text(encoding="utf-8-sig")
+        text = Path(given).expanduser().read_text(encoding="utf-8-sig")
     except FileNotFoundError as error:
         raise ScriptError(f"找不到稿子文件 {given}。先照 SKILL.md 把稿子写成一个 JSON 文件。") from error
     except UnicodeDecodeError as error:
@@ -658,7 +883,7 @@ def load_risks(skill: Path) -> list[Risk]:
     path = skill / WORDS_FILE
     shown = f"{skill.name}/{WORDS_FILE}"
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError as error:
         raise ScriptError(f"违禁词提示表 {shown} 读不出来（{error.strerror or error}）。这份 Make Money Buddy 可能不完整，试试在它的目录里运行 git pull。") from error
     risks: list[Risk] = []
@@ -684,7 +909,7 @@ def load_risks(skill: Path) -> list[Risk]:
 def bullets(path: Path, heading: str) -> list[str]:
     """一页里某个小节下的条目（以「- 」开头的行）。没有这一节就是空列表。"""
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return []
     span = brain.section_span(lines, heading)
@@ -870,6 +1095,8 @@ def gate_hints(parts: Sequence[Section], pace: Pace) -> list[Hint]:
         for address in ADDRESS.findall(section.text):
             add("G13", "正文里念了网址或账号", section, address, "观众听不懂也记不住；放到画面上、置顶评论或者主页，不念")
         for bracket in BRACKETS.findall(section.text):
+            if PLACEHOLDER.fullmatch(bracket):
+                continue  # 未完成占位由正稿硬门禁单独拦截，不混进表演提示
             add("G14", "正文里有括号", section, bracket, "括号里的多半是表演提示、画面说明或给自己看的备注；要念就去掉括号写进句子里，不念就删掉")
         for dash in DASHES.findall(section.text):
             add("G25", "正文里有念不出来的符号", section, dash, "破折号念不出来；换成句号，或者口头的话（「也就是说」「说白了」）")
@@ -888,6 +1115,134 @@ def gate_hints(parts: Sequence[Section], pace: Pace) -> list[Hint]:
 
 # 关联选题里出现了这些，就不是「相对 ~/.mmb/brain/ 的页面路径」：绝对路径、往上跑、反斜杠、盘符。
 ODD_PATH = re.compile(r"^/|\.\.|\\|:")
+
+# 正稿硬门禁：正文、大纲、标题/标题候选、开头候选、屏上字里一律不许留半成品占位。
+# 先认带括号的整块占位（避免只截取其中两个字），再认双花括号模板与裸占位字样；
+# 「待补」单用时排除常见正常业务词（如待补货、待补贴、待补偿），防误拦。
+PLACEHOLDER = re.compile(
+    r"[【\[（(]\s*(?:待补充?|待填写?|待完善|待确认|待定|占位|TBD|TODO|FIXME|PLACEHOLDER)[^】\]）)\n]{0,60}[】\]）)]"
+    r"|\{\{[^}\n]{1,60}\}\}"
+    r"|待补充(?:画面|内容|数据|案例|细节|素材|信息|文字|说明)?"
+    r"|待补(?:画面|内容|数据|案例|细节|素材|信息|文字|说明)"
+    r"|待补(?=\s*[:：]|$|[，。！？；、\s])"
+    r"|待填写|待完善|待填充|占位符"
+    r"|(?<![A-Za-z0-9_])(?:TBD|TODO|FIXME|PLACEHOLDER)(?![A-Za-z0-9_])",
+    re.IGNORECASE,
+)
+
+FINAL_ONLY_MESSAGE = (
+    "输出必须是直接能用的正稿，不能留任何「待补/待补充/占位」；"
+    "没有的内容直接删掉、查实或合理创作补完整再保存。"
+)
+
+# 换气检查：一句超过这么多个汉字还没有停顿标点，一口气念不完。
+BREATH_MAX = 38
+HAN = re.compile(r"[㐀-䶿一-鿿豈-﫿]")
+PAUSE = re.compile(r"[，、：；—…（(（「]")
+
+# 标题候选里的承诺词：标题承诺了这些，正文里要有对应的东西（提醒，不拦）。
+PROMISE = re.compile(r"(?:\d+|[二两三四五六七八九十百]+)\s*(?:个步骤|句话|个|条|步|招|句|点|种|则|本|份)|清单|模板|公式|保姆级|手把手|全套|全攻略|一网打尽")
+
+
+@dataclass(frozen=True)
+class Placeholder:
+    """一处未完成占位：在哪里、原样是什么。"""
+
+    spot: str
+    text: str
+
+    def line(self) -> str:
+        return f"{self.spot}含「{self.text}」"
+
+
+def placeholders_of(draft: Draft, parts: Sequence[Section]) -> list[Placeholder]:
+    """扫描正文、大纲、标题/标题候选、开头候选、屏上字里的半成品占位（正稿硬门禁）。"""
+    targets: list[tuple[str, str]] = []
+    for section in parts:
+        if section.heading:
+            targets.append((f"小节名「{section.heading}」", section.heading))
+        targets.append((section.label, section.text))
+    for part, point in draft.outline:
+        targets.append((f"大纲「{part}」里", part))
+        targets.append((f"大纲「{part}」里", point))
+    if draft.title and draft.title not in draft.titles:
+        targets.append(("标题", draft.title))
+    for number, title in enumerate(draft.titles, start=1):
+        targets.append((f"推荐标题第 {number} 个", title))
+    for number, hook in enumerate(draft.hooks, start=1):
+        targets.append((f"开头候选第 {number} 个", hook.way))
+        targets.append((f"开头候选第 {number} 个", hook.line))
+        if hook.payoff:
+            targets.append((f"开头候选第 {number} 个", hook.payoff))
+        if hook.why:
+            targets.append((f"开头候选第 {number} 个", hook.why))
+    for number, line in enumerate(draft.onscreen, start=1):
+        targets.append((f"屏上字第 {number} 条", line))
+    found: list[Placeholder] = []
+    for spot, text in targets:
+        for matched in PLACEHOLDER.finditer(text):
+            found.append(Placeholder(spot, flatten(matched.group(0), 60)))
+    return found
+
+
+def _placeholder_block_message(hits: Sequence[Placeholder], action: str) -> str:
+    listed = "\n".join(f"  - {item.line()}" for item in hits)
+    return f"正稿硬门禁未通过（{action}）：发现 {len(hits)} 处未完成占位，必须全部清除。\n{listed}\n{FINAL_ONLY_MESSAGE}"
+
+
+def breath_hints(parts: Sequence[Section], pace: Pace) -> list[Hint]:
+    """换气检查：一句超过 BREATH_MAX 个汉字且没有停顿标点，一口气念不完——指出来给拆分建议。"""
+    found: list[Hint] = []
+    for section in parts:
+        for sentence in sentences(section.text):
+            count = len(HAN.findall(sentence))
+            if count > BREATH_MAX and PAUSE.search(sentence) is None:
+                found.append(
+                    Hint(
+                        "换气检查：",
+                        f"「{flatten(sentence, 30)}」",
+                        f"（{section.label}）",
+                        f"这一句有 {count} 个汉字、中间没有停顿，原速念要 {clock(pace.seconds(count))}，一口气念不完——在中间拆成两句，或者加个停顿",
+                    )
+                )
+    return found
+
+
+def quote_hints(draft: Draft, parts: Sequence[Section]) -> list[Hint]:
+    """自查里的引文要真的出现在正文里：不在就是走个过场，提醒一声。"""
+    whole = "\n".join(section.text for section in parts)
+    return [
+        Hint("自查引文：", f"「{flatten(item.quote, 30)}」", f"（{item.code} 的引文）", "不在正文里——引文要照抄正文里的原话，防「嘴上说过了」")
+        for item in draft.review
+        if item.quote and item.quote not in whole
+    ]
+
+
+def onscreen_hints(draft: Draft) -> list[Hint]:
+    """屏上字：超过 ONSCREEN_LIMIT 个口播字的提醒——画面上放不下，一眼读不完。"""
+    return [
+        Hint("屏上字：", f"「{flatten(line, 30)}」", "", f"有 {spoken_length(line)} 个字，超过 {ONSCREEN_LIMIT} 个——画面上放不下，缩成一句短的")
+        for line in draft.onscreen
+        if spoken_length(line) > ONSCREEN_LIMIT
+    ]
+
+
+def promise_hints(draft: Draft, parts: Sequence[Section]) -> list[Hint]:
+    """标题承诺审计：标题里承诺的东西（三步、清单、模板……）正文里找得到兑现吗？找不到提醒，不拦。"""
+    whole = "\n".join(section.text for section in parts)
+    found: list[Hint] = []
+    for number, title in enumerate(draft.titles, start=1):
+        promised = PROMISE.search(title)
+        if promised and not re.search(re.escape(promised.group(0)), whole):
+            found.append(
+                Hint(
+                    "标题承诺：",
+                    f"「{flatten(title, 30)}」",
+                    f"（推荐标题第 {number} 个）",
+                    f"标题里承诺了「{promised.group(0)}」，正文里找不到对应的内容——正文补上，或者把标题说小一点",
+                )
+            )
+    return found
 
 
 def topic_pages(root: Path) -> bool:
@@ -928,6 +1283,16 @@ def nit_hints(draft: Draft, parts: Sequence[Section], root: Path) -> list[Hint]:
 def hint_lines(draft: Draft, reviewed: Reviewed) -> list[str]:
     """核对出来的提示，一类一块，块与块之间空一行；什么都没查到的那一块如实说。"""
     blocks: list[str] = []
+    if reviewed.placeholders:
+        blocks.append(
+            "\n".join(
+                [
+                    "必须清除的错误（正稿硬门禁——含未完成占位，保存会被拒绝）：",
+                    *[f"  - {item.line()}" for item in reviewed.placeholders],
+                    f"  处理办法：{FINAL_ONLY_MESSAGE}",
+                ]
+            )
+        )
     if reviewed.risks:
         blocks.append("\n".join(["违禁词提示（逐条看：命中不等于违规，没命中也不等于安全；它不是平台审核结论）：", *[f"  - {hint.line()}" for hint in reviewed.risks]]))
     if reviewed.names:
@@ -937,7 +1302,14 @@ def hint_lines(draft: Draft, reviewed: Reviewed) -> list[str]:
     if not reviewed.risks and not reviewed.names and not reviewed.gates:
         blocks.append("没有查到违禁词、专名和机械问题。")
     if draft.review:
-        blocks.append("\n".join(["写稿自查（你记下的，没过的）：", *[f"  - {code}（{verdict}）：{note}" for code, verdict, note in draft.review]]))
+        blocks.append(
+            "\n".join(
+                [
+                    "写稿自查（你记下的，没过的）：",
+                    *[f"  - {item.code}（{item.verdict}）：{item.note}" + (f"（引文：{item.quote}）" if item.quote else "") for item in draft.review],
+                ]
+            )
+        )
     if reviewed.nits:
         blocks.append("\n".join(["稿子里的小毛病：", *[f"  - {hint.line()}" for hint in reviewed.nits]]))
     return [*blocks, ""]
@@ -954,6 +1326,7 @@ class Reviewed:
     names: tuple[Hint, ...]
     gates: tuple[Hint, ...]
     nits: tuple[Hint, ...]
+    placeholders: tuple[Placeholder, ...] = ()
 
     @property
     def total(self) -> int:
@@ -992,7 +1365,16 @@ def review(home: Path, skill: Path, draft: Draft) -> Reviewed:
         risks=tuple(risk_hints(checked, [*banned, *load_risks(skill)])),
         names=tuple(name_hints(checked, names)),
         gates=tuple(gate_hints(parts, pace)),
-        nits=tuple(nit_hints(draft, parts, root)),
+        nits=tuple(
+            [
+                *nit_hints(draft, parts, root),
+                *breath_hints(parts, pace),
+                *quote_hints(draft, parts),
+                *onscreen_hints(draft),
+                *promise_hints(draft, parts),
+            ]
+        ),
+        placeholders=tuple(placeholders_of(draft, parts)),
     )
 
 
@@ -1002,16 +1384,20 @@ def report(draft: Draft, reviewed: Reviewed) -> list[str]:
     lines.append("")
     lines += hint_lines(draft, reviewed)
     lines.append(
-        "脚本查不了的，要你照参考资料逐道过：闸门 G1–G30、开头四项（H1–H4）、观众席七问（D1–D7）、去 AI 腔的 33 项——"
+        "脚本查不了的，要你照参考资料逐道过：闸门 G1–G30、开头四项（H1–H4）、观众席七问（D1–D7）、去 AI 腔的 38 项——"
         "见 references/gates.md 与 references/humanizer.md。提示不是平台审核结论；稿子好不好，最后还得你坐在观众席上读一遍。"
     )
     return lines
 
 
 def check(home: Path, skill: Path, draft: Draft) -> str:
-    """只核对不保存。"""
+    """只核对不保存。含未完成占位时按正稿硬门禁报错。"""
     reviewed = review(home, skill, draft)
     head = f"MMB 逐字稿：只核对、没保存。《{draft.title}》，保存出来会是 {reviewed.plan.serial} 的第 {reviewed.plan.version} 版。"
+    if reviewed.placeholders:
+        raise ScriptError(
+            "\n".join([head, "", *report(draft, reviewed), "", _placeholder_block_message(reviewed.placeholders, "核对未通过")])
+        )
     return "\n".join([head, "", *report(draft, reviewed), "", "下一步：改好了运行本脚本 --save <稿子文件>。"])
 
 
@@ -1027,6 +1413,8 @@ def page_text(draft: Draft, reviewed: Reviewed) -> str:
     fields: dict[str, str] = {"页面": "逐字稿", "稿号": plan.serial, "版本": str(plan.version), "标题": draft.title, "选题": draft.topic}
     if draft.topic_ref:
         fields["关联选题"] = draft.topic_ref
+    if draft.hook_type:
+        fields["钩子类型"] = draft.hook_type  # 这一稿开头用的路数：下次写稿摆出来防连用两次
     fields.update(
         {
             "阶段": STAGE_DRAFT,
@@ -1047,6 +1435,20 @@ def page_text(draft: Draft, reviewed: Reviewed) -> str:
     note = target_note(draft, pace, total)
     if note:
         page.append(note)
+    if draft.hooks:
+        page += ["", "## 开头候选", ""]
+        for hook in draft.hooks:
+            cells = [f"- 【{hook.way}】{hook.line}"]
+            if hook.payoff:
+                cells.append(f"兑现：{hook.payoff}")
+            if hook.pick:
+                cells.append("首推")
+            if hook.why:
+                cells.append(hook.why)
+            page.append("；".join(cells))
+    if draft.onscreen:
+        page += ["", "## 屏上字", ""]
+        page += [f"- {line}" for line in draft.onscreen]
     page += ["", "## 结构大纲", ""]
     page += outline_rows(draft, parts, pace)
     page += ["", "## 正文", ""]
@@ -1065,7 +1467,7 @@ def page_text(draft: Draft, reviewed: Reviewed) -> str:
     page.append("- 脚本只查得了其中几道闸门；其余的由 AI 照 skill 目录里的参考资料逐道过。提示不是平台审核结论。")
     if draft.review:
         page += ["", "## 写稿自查", ""]
-        page += [f"- {code}（{verdict}）：{said}" for code, verdict, said in draft.review]
+        page += [f"- {item.code}（{item.verdict}）：{item.note}" + (f"（引文：{item.quote}）" if item.quote else "") for item in draft.review]
     page += ["", brain.TIMELINE_HEADING, "", f"- {today} 逐字稿：写了第 {plan.version} 版（{STAGE_DRAFT}）。", ""]
     return "\n".join(page)
 
@@ -1123,6 +1525,15 @@ ol{margin:0;padding:0;list-style:none}
 .tag{display:inline-block;margin:0 8px 8px 0;padding:1px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
 .hints li{margin:0 0 10px;padding-left:1em;text-indent:-1em}
 .hints code,.foot code{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.hooktabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.hooktabs button.active{border-color:var(--ink);background:var(--mark);font-weight:600}
+.hookcards li{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:8px}
+.hookcards li.hidden{display:none}
+.hookcards .pick{border-color:var(--mark);background:var(--mark)}
+.hookcards .way{font-weight:600}
+.hookcards .meta{font-size:14px;color:var(--muted)}
+.onscreen .line{display:inline-block;margin:0 8px 8px 0;padding:2px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
+.save-note{font-size:14px;color:var(--muted);min-height:1.6em;margin:6px 0 0}
 .editor{width:100%;font:inherit;line-height:1.9;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);resize:vertical}
 .note{margin:12px 0 0;font-size:14px;color:var(--muted)}
 .foot{margin:28px 0 0;font-size:14px;color:var(--muted)}
@@ -1186,7 +1597,7 @@ SCRIPT = """(function () {
     button.textContent = "改这一节";
     if (revert) { revert.style.display = "none"; }
   }
-  function draftMessage() {
+  function draftJSON() {
     var main = document.querySelector("main.sheet"), index;
     var sections = [], beats = document.querySelectorAll(".beat");
     for (index = 0; index < beats.length; index++) {
@@ -1212,6 +1623,8 @@ SCRIPT = """(function () {
     if (target) { draft["目标时长"] = Number(target); }
     var note = main.getAttribute("data-note");
     if (note) { draft["备注"] = note; }
+    var hookType = main.getAttribute("data-hook-type");
+    if (hookType) { draft["钩子类型"] = hookType; }
     var outline = main.getAttribute("data-outline");
     if (outline && outline !== "[]") {
       var pairs = JSON.parse(outline);
@@ -1219,9 +1632,57 @@ SCRIPT = """(function () {
         draft["大纲"] = pairs.map(function (pair) { return { "部分": pair[0], "要点": pair[1] }; });
       }
     }
+    var hooks = main.getAttribute("data-hooks");
+    if (hooks && hooks !== "[]") {
+      var parsedHooks = JSON.parse(hooks);
+      if (parsedHooks.length) { draft["开头候选"] = parsedHooks; }
+    }
+    var onscreen = main.getAttribute("data-onscreen");
+    if (onscreen && onscreen !== "[]") {
+      var parsedOnscreen = JSON.parse(onscreen);
+      if (parsedOnscreen.length) { draft["屏上字"] = parsedOnscreen; }
+    }
+    return draft;
+  }
+  function draftMessage() {
     return "这是我在逐字稿页面上改好的稿子。请把下面的 JSON 存成一个 UTF-8 的文件，先运行逐字稿脚本的 --check 核对，" +
       "改到没问题再 --save 存成下一版（稿号已经在里面，存出来是这一稿的下一版；" +
-      "自查别照抄上一版的——照闸门把改过的这一版重新过一遍、重新记）：\\n\\n" + JSON.stringify(draft, null, 2);
+      "自查别照抄上一版的——照闸门把改过的这一版重新过一遍、重新记）：\\n\\n" + JSON.stringify(draftJSON(), null, 2);
+  }
+  function onWorkbench() {
+    var host = window.location.hostname;
+    return (window.location.protocol === "http:" || window.location.protocol === "https:") &&
+      (host === "127.0.0.1" || host === "localhost");
+  }
+  function say(message, sticky) {
+    var note = document.getElementById("save-note");
+    if (!note) { return; }
+    note.textContent = message;
+    if (sticky) { return; }
+    setTimeout(function () { note.textContent = ""; }, 6000);
+  }
+  function saveAsNewVersion(button) {
+    if (!onWorkbench()) {
+      say("这页不是在工作台里打开的：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
+      return;
+    }
+    button.disabled = true;
+    fetch('/api/zhuizigao/save', {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(draftJSON())
+    }).then(function (response) {
+      return response.json().catch(function () { return { "ok": false, "消息": "工作台没回话" }; });
+    }).then(function (answer) {
+      if (answer && answer["ok"]) {
+        say("已保存：存成了这一稿的第 " + answer["版本"] + " 版。工作台的左菜单刷新一下，就能切到新版。", true);
+        return;
+      }
+      var reason = (answer && answer["消息"]) ? answer["消息"] : "没存上";
+      say(reason + "——用下面「复制修改后的稿子」，把话粘回对话里存。", true);
+    }).catch(function () {
+      say("没存上（工作台没开着，或者这一页是双击打开的）：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
+    }).then(function () { button.disabled = false; });
   }
   function legacy(value) {
     var area = document.createElement("textarea"), ok = false;
@@ -1264,6 +1725,20 @@ SCRIPT = """(function () {
     if (revert) { setEditing(revert.closest(".beat"), false); return; }
     var make = target.closest("button[data-draft]");
     if (make) { copy(draftMessage(), make); return; }
+    var save = target.closest("button[data-save]");
+    if (save) { saveAsNewVersion(save); return; }
+    var tab = target.closest("button[data-hook-tab]");
+    if (tab) {
+      var chosen = tab.getAttribute("data-hook-tab");
+      var tabs = document.querySelectorAll("button[data-hook-tab]"), panels = document.querySelectorAll("[data-hook-panel]"), i;
+      for (i = 0; i < tabs.length; i++) {
+        tabs[i].classList.toggle("active", tabs[i].getAttribute("data-hook-tab") === chosen);
+      }
+      for (i = 0; i < panels.length; i++) {
+        panels[i].classList.toggle("hidden", chosen !== "all" && panels[i].getAttribute("data-hook-panel") !== chosen);
+      }
+      return;
+    }
     var button = target.closest("button[data-copy]");
     if (button) { copy(valueFor(button.getAttribute("data-copy")), button); }
   });
@@ -1304,6 +1779,16 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     def e(value: str) -> str:
         return escape(value, quote=True)
 
+    hooks_payload = [
+        {
+            "机制": hook.way,
+            "文案": hook.line,
+            **({"兑现段落": hook.payoff} if hook.payoff else {}),
+            **({"推荐": True} if hook.pick else {}),
+            **({"理由": hook.why} if hook.why else {}),
+        }
+        for hook in draft.hooks
+    ]
     out = [
         "<!DOCTYPE html>",
         '<html lang="zh-CN">',
@@ -1314,13 +1799,14 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
         f"<style>{STYLE}</style>",
         "</head>",
         "<body>",
-        # 在线编辑的闭环要用的几样：稿号、选题、标题、关联选题、目标时长、备注与大纲。页面不存任何东西——
-        # 改完导出成一份稿子文件（JSON），会员粘回对话，AI 存成下一版（规格书「工作台」：页面不持有状态）。
-        # 大纲与备注也跟着走：不然从页面上改一版，下一版就把它们弄丢了。
+        # 在线编辑的闭环要用的几样：稿号、选题、标题、关联选题、目标时长、备注、大纲、开头候选与屏上字。页面不存任何东西——
+        # 改完点「保存为新一版」或导出成一份稿子文件（JSON），下一版不把它们弄丢。
         f'<main class="sheet" data-serial="{e(plan.serial)}" data-topic="{e(draft.topic)}" data-title="{e(draft.title)}"'
         f' data-topic-ref="{e(draft.topic_ref)}" data-target="{"" if draft.target is None else draft.target}"'
-        f' data-note="{e(draft.note)}"'
-        f" data-outline='{e(json.dumps([[part, point] for part, point in draft.outline], ensure_ascii=False))}'>",
+        f' data-note="{e(draft.note)}" data-hook-type="{e(draft.hook_type)}"'
+        f" data-outline='{e(json.dumps([[part, point] for part, point in draft.outline], ensure_ascii=False))}'"
+        f" data-hooks='{e(json.dumps(hooks_payload, ensure_ascii=False))}'"
+        f" data-onscreen='{e(json.dumps(list(draft.onscreen), ensure_ascii=False))}'>",
         '<header class="head">',
         f'<p class="eyebrow">逐字稿 · 第 {plan.version} 版 · {today}</p>',
         f"<h1>{e(draft.title)}</h1>",
@@ -1337,12 +1823,49 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     target = target_note(draft, pace, total)
     if target:
         out.append(f"<div><dt>目标时长</dt><dd>{e(target)}</dd></div>")
-    out += ["</dl>", f'<p class="actions">{copy_button("beats", "复制全文")} <button type="button" data-draft>复制修改后的稿子</button></p>']
+    out += ["</dl>", f'<p class="actions">{copy_button("beats", "复制全文")} <button type="button" data-save>保存为新一版</button> <button type="button" data-draft>复制修改后的稿子</button></p>']
+    out.append('<p class="save-note" id="save-note"></p>')
     out.append(
-        '<p class="note">这页上就能改：点每一节右边的「改这一节」，改完点「复制修改后的稿子」，把复制到的话粘回对话里——'
-        "AI 会把它存成下一版，这一页一个字不变（它自己不存任何东西）。</p>"
+        '<p class="note">这页上就能改：点每一节右边的「改这一节」。改完点「保存为新一版」——在工作台里打开时直接存成下一版；'
+        '离线双击打开的存不上，点「复制修改后的稿子」，把复制到的话粘回对话里——AI 会把它存成下一版，这一页一个字不变（它自己不存任何东西）。</p>'
     )
     out.append("</header>")
+
+    if draft.hooks:
+        active_idx = next((idx for idx, hook in enumerate(draft.hooks) if hook.pick), 0)
+        out += ["<section>", "<h2>开头 3 秒卡</h2>"]
+        if len(draft.hooks) > 1:
+            out.append('<div class="hooktabs">')
+            for idx, hook in enumerate(draft.hooks):
+                active = ' class="active"' if idx == active_idx else ""
+                label = f"{hook.way}（首推）" if hook.pick else hook.way
+                out.append(f'<button type="button" data-hook-tab="{idx}"{active}>{e(label)}</button>')
+            out.append('<button type="button" data-hook-tab="all">全部展开</button>')
+            out.append("</div>")
+        out.append('<ol class="hookcards">')
+        for idx, hook in enumerate(draft.hooks):
+            meta = []
+            if hook.payoff:
+                meta.append(f"兑现：{hook.payoff}")
+            if hook.pick:
+                meta.append("首推")
+            classes = []
+            if hook.pick:
+                classes.append("pick")
+            if len(draft.hooks) > 1 and idx != active_idx:
+                classes.append("hidden")
+            cls_attr = f' class="{" ".join(classes)}"' if classes else ""
+            out.append(f'<li data-hook-panel="{idx}"{cls_attr}><span class="way">【{e(hook.way)}】</span> {e(hook.line)}')
+            if meta:
+                out.append(f'<span class="meta">（{"；".join(e(item) for item in meta)}）</span>')
+            if hook.why:
+                out.append(f'<br><span class="meta">{e(hook.why)}</span>')
+            out.append("</li>")
+        out += ["</ol>", "</section>"]
+    if draft.onscreen:
+        out += ["<section>", "<h2>屏上字建议</h2>", '<p class="onscreen">']
+        out.append(" ".join(f'<span class="line">{e(line)}</span>' for line in draft.onscreen))
+        out += ["</p>", '<p class="note">画面上的短句：每条不超过 12 个字，不复读口播。</p>', "</section>"]
 
     out += ["<section>", "<h2>结构大纲</h2>", '<ol class="outline">']
     points = dict(draft.outline)
@@ -1393,13 +1916,16 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     out.append("</section>")
     if draft.review:
         out += ["<section>", "<h2>写稿自查</h2>", '<ul class="hints">']
-        out += [f"<li>{e(code)}（{e(verdict)}）：{e(said)}</li>" for code, verdict, said in draft.review]
+        out += [
+            f"<li>{e(item.code)}（{e(item.verdict)}）：{e(item.note)}" + (f"（引文：{e(item.quote)}）" if item.quote else "") + "</li>"
+            for item in draft.review
+        ]
         out.append("</ul>")
         out.append("</section>")
     stored = show(page_at(home, plan))
     out += [
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>{e(stored)}</code>，不上传。想改就回到对话里说，或者在这页上改了再「复制修改后的稿子」粘回去，"
+        f"这一版存在你的电脑上：<code>{e(stored)}</code>。想改就回到对话里说，或者在这页上改了点「保存为新一版」，"
         "改出来是下一版，这一页不变。这一稿的各版都在工作台的左菜单里（同一个编号下，新的在前）——那就是历史。",
         "</footer>",
         "</main>",
@@ -1427,14 +1953,16 @@ def take_back(path: Path) -> bool:
         return False
 
 
-def save(home: Path, skill: Path, draft: Draft) -> str:
-    """核对之后保存：大脑一页、工作台一页、工作日志一条。先确认页面合契约，再落盘；页面没写成，这一版就不算存过。"""
-    brain.fix_typo(brain.folder(home))  # 老大脑里还留着笔误的目录名（zhuzigao）时顺手改过来：保存本来就要写大脑
+def _save_core(home: Path, skill: Path, draft: Draft) -> tuple[Reviewed, Path, Path, str]:
+    """落盘的核心步骤：核对、过正稿硬门禁、校验自包含、写大脑、写交付物（失败回滚大脑页面）、写工作日志（失败不阻断）。"""
     reviewed = review(home, skill, draft)
+    if reviewed.placeholders:
+        raise ScriptError(_placeholder_block_message(reviewed.placeholders, "已拒绝保存"))
+    brain.fix_typo(brain.folder(home))  # 老大脑里还留着笔误的目录名（zhuzigao）时顺手改过来：保存本来就要写大脑
     plan = reviewed.plan
     page_path = page_at(home, plan)
     html = render(home, draft, reviewed)
-    problems = deliverable.self_contained(html)
+    problems = deliverable.self_contained(html, local_apis=LOCAL_APIS)
     if problems:
         listed = "\n".join(f"  - {problem}" for problem in problems)
         raise ScriptError(f"渲染出来的页面不符合交付物契约，这一版没有保存（大脑里也没写）：\n{listed}\n这是 MMB 自己的毛病：运行诊断（/mmb-zhenduan）查清卡在哪。")
@@ -1442,7 +1970,7 @@ def save(home: Path, skill: Path, draft: Draft) -> str:
         brain.write(page_path, page_text(draft, reviewed))
     except brain.BrainError as error:
         raise ScriptError(f"大脑里写不进这一版稿子（{error}）。") from error
-    manifest = {
+    manifest: dict[str, object] = {
         "标题": draft.title,
         "类型": "逐字稿",
         "日期": brain.today(),
@@ -1451,6 +1979,7 @@ def save(home: Path, skill: Path, draft: Draft) -> str:
         "版本": plan.version,
         "编号": plan.serial,
         "大脑页面": [f"brain/{brain.SCRIPT_DOMAIN}/{page_path.name}"],
+        "本地接口": list(LOCAL_APIS),
     }
     try:
         placed = deliverable.write(home, SKILL, f"{plan.serial}-v{plan.version}", manifest, html)
@@ -1473,20 +2002,158 @@ def save(home: Path, skill: Path, draft: Draft) -> str:
     except brain.BrainError as error:
         # 留痕是顺手的一步：日志没记上不能挡住保存（大脑页面和给工作台看的页面已经写好了）
         unlogged = f"工作日志没记上（{error}），不影响这一版稿子；跟会员说一声，问问就看不到「最近写了逐字稿」这一条。\n"
+    return reviewed, page_path, placed, unlogged
+
+
+def save(home: Path, skill: Path, draft: Draft) -> str:
+    """核对之后保存：大脑一页、工作台一页、工作日志一条。先确认页面合契约，再落盘；页面没写成，这一版就不算存过。"""
+    reviewed, page_path, placed, unlogged = _save_core(home, skill, draft)
+    plan = reviewed.plan
     head = [
-        f"已保存：《{draft.title}》第 {plan.version} 版（{STAGE_DRAFT}）。",
+        f"已保存：《{draft.title}》第 {plan.version} 版（正稿已生成，大脑阶段：{STAGE_DRAFT}）。",
         f"  大脑：{show(page_path)}",
         f"  页面：{show(placed / 'index.html')}",
         "",
     ]
     tail = [
         "",
-        f"{unlogged}跟会员说一句（用大白话）：稿子写好了，一共{about(reviewed.pace.finished(reviewed.total))}；"
+        f"{unlogged}跟会员说一句（用大白话）：正稿写好了，一共{about(reviewed.pace.finished(reviewed.total))}；"
         f"上面那个网页文件用浏览器打开就能看全文、能一键复制（把它的位置告诉会员）；"
         f"违禁词与写稿提示有 {len(reviewed.member_hints)} 条，是要他自己看一眼的。想改哪里直接说——改出来是下一版，旧的这一版不动。",
         f"会员说这一版可以了：运行本脚本 --approve {plan.serial}，把它标成已定稿。",
     ]
     return "\n".join([*head, *report(draft, reviewed), *tail])
+
+
+def save_from_workbench(
+    payload: dict[str, object], home: Path | None = None, skill: Path | None = None
+) -> dict[str, object]:
+    """工作台同源保存后端入口：接收逐字稿页传来的修改后稿子 JSON，校验并存成该稿的下一版。
+
+    home 是会员的家目录（不传就是这台电脑上这个进程的家）；skill 是这个 skill 的目录（不传就按这份 MMB 的目录找）。
+    出错返回 ``{"ok": False, "消息": ...}``，绝不向外抛未捕获异常。
+    """
+    try:
+        resolved_home = home if home is not None else Path.home()
+        if not brain.initialized(resolved_home):
+            return {"ok": False, "消息": "大脑还没初始化，先运行 /mmb-caifang 做初始化。"}
+        draft = parse_draft(payload, "工作台传来的稿子")
+        here = skill if skill is not None else Path(__file__).resolve().parent.parent / "skills" / "xiegao" / SKILL
+        reviewed, _, placed, _ = _save_core(resolved_home, here, draft)
+        plan = reviewed.plan
+        return {
+            "ok": True,
+            "稿号": plan.serial,
+            "版本": plan.version,
+            "交付物路径": str(placed),
+            "入口地址": f"/d/{SKILL}/{plan.serial}-v{plan.version}/index.html",
+        }
+    except ScriptError as error:
+        return {"ok": False, "消息": str(error)}
+    except (brain.BrainError, deliverable.DeliverableError, OSError) as error:
+        return {"ok": False, "消息": f"读写大脑或交付物时出了问题（{error}）。"}
+    except Exception as error:  # noqa: BLE001 —— 工作台接口兜底：绝不抛未捕获异常
+        return {"ok": False, "消息": f"保存逐字稿时出了没料到的错（{type(error).__name__}: {error}）。"}
+
+
+# 录后对照统计里常见的高频连接词与口癖。
+CONNECTORS: tuple[str, ...] = ("其实", "然后", "就是", "所以", "但是", "因为", "不过", "而且", "后来", "说实话", "你看", "对吧")
+
+
+def _next_actual_path(root: Path, serial: str) -> Path:
+    """录后对照页面位置：首份叫 <稿号>-actual.md，之后顺延 <稿号>-actual-2.md，旧的不覆盖。"""
+    folder = root / brain.SCRIPT_DOMAIN
+    first = folder / f"{serial}-actual.md"
+    if not first.exists():
+        return first
+    index = 2
+    while (folder / f"{serial}-actual-{index}.md").exists():
+        index += 1
+    return folder / f"{serial}-actual-{index}.md"
+
+
+def record_actual(home: Path, serial: str, source: str) -> str:
+    """录后对照回流：把会员实际念/剪出来的口播文字原样存进大脑，附统计供下次写稿参考。"""
+    root = brain.folder(home)
+    if SERIAL.match(serial) is None:
+        raise ScriptError("稿号应该是数字，例如 001——它是大脑里这一稿的编号，不带参数运行时列在「已经写过的逐字稿」里。")
+    wanted = f"{int(serial):03d}"
+    top = latest(versions(root), wanted)
+    if top is None:
+        raise ScriptError(f"大脑里没有稿号 {wanted} 的逐字稿。先运行本脚本 --save <稿子文件> 写一版；稿号看不带参数运行时列出的清单。")
+    try:
+        raw_text = Path(source).expanduser().read_text(encoding="utf-8-sig")
+    except FileNotFoundError as error:
+        raise ScriptError(f"找不到实际口播文本文件 {source}。把会员实际念出来的文字存成一个 UTF-8 文本文件再运行。") from error
+    except UnicodeDecodeError as error:
+        raise ScriptError(f"实际口播文本文件 {source} 不是 UTF-8 编码，读不出来。把它另存为 UTF-8 再运行。") from error
+    except OSError as error:
+        raise ScriptError(f"实际口播文本文件 {source} 读不出来（{error.strerror or error}）。") from error
+    text = raw_text.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise ScriptError(f"实际口播文本文件 {source} 是空的。")
+
+    brain.fix_typo(root)
+    version, latest_path = top
+    title = brain.read_field(latest_path, "标题") or latest_path.stem
+    sents = sentences(text)
+    total_chars = spoken_length(text)
+    first_three = sum(spoken_length(sent) for sent in sents[:3])
+    avg_len = (total_chars / len(sents)) if sents else 0.0
+    freq = sorted(
+        ((word, text.count(word)) for word in CONNECTORS if text.count(word) > 0),
+        key=lambda item: (-item[1], item[0]),
+    )
+    freq_text = "、".join(f"「{word}」{times} 次" for word, times in freq[:6]) if freq else "（无明显高频连接词）"
+
+    today = brain.today()
+    target = _next_actual_path(root, wanted)
+    fields = {
+        "页面": "录后对照",
+        "稿号": wanted,
+        "对照版本": str(version),
+        "标题": title,
+        "日期": today,
+        "更新": today,
+        "总字数": str(total_chars),
+    }
+    page_lines = [
+        brain.frontmatter(fields),
+        "",
+        f"# 录后对照：{title}（{wanted}）",
+        "",
+        f"记录日期：{today} · 对照第 {version} 版 · 供后续写稿学会员真实口吻用（原样保存，不改原话）。",
+        "",
+        "## 口吻统计",
+        "",
+        f"- 总口播字数：{total_chars} 字（共 {len(sents)} 句）",
+        f"- 前 3 句总字数：{first_three} 字",
+        f"- 平均句长：{avg_len:.1f} 字/句",
+        f"- 高频连接词：{freq_text}",
+        "",
+        "## 实际口播原文",
+        "",
+        text,
+        "",
+        brain.TIMELINE_HEADING,
+        "",
+        f"- {today} 逐字稿：录后对照回流，存下实际念出来的口播文本。",
+        "",
+    ]
+    try:
+        brain.write(target, "\n".join(page_lines))
+    except brain.BrainError as error:
+        raise ScriptError(f"大脑里写不进录后对照页面（{error}）。") from error
+    unlogged = ""
+    try:
+        brain.log(home, "逐字稿", f"录后对照：记下了《{title}》（{wanted}）的实际口播文本")
+    except brain.BrainError as error:
+        unlogged = f"\n工作日志没记上（{error}），不影响这一份口吻样本。"
+    return (
+        f"已记录录后对照：《{title}》（{wanted}）。\n"
+        f"  大脑：{show(target)}\n"
+        f"  统计：共 {total_chars} 字；前 3 句总字数 {first_three} 字；平均句长 {avg_len:.1f} 字/句；高频连接词：{freq_text}。{unlogged}"
+    )
 
 
 def approve(home: Path, serial: str) -> str:
@@ -1510,7 +2177,7 @@ def approve(home: Path, serial: str) -> str:
             "标错了的话，请会员自己改这一页开头的「阶段」。"
         )
     try:
-        text = path.read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8-sig")
     except UnicodeDecodeError as error:
         raise ScriptError(f"这一版的大脑页面（{show(path)}）不是 UTF-8 编码，读不出来。把它另存为 UTF-8 再运行。") from error
     except OSError as error:
@@ -1538,10 +2205,11 @@ def approve(home: Path, serial: str) -> str:
 
 
 USAGE = (
-    "用法：python3 zhuizigao.py                    开始写稿：把大脑里的定位、口吻、对标档案、专名表摆出来\n"
-    "      python3 zhuizigao.py --check 稿子文件   只核对不保存：算预计总时长、查违禁词与专名、提示闸门\n"
-    "      python3 zhuizigao.py --save 稿子文件    核对并保存：写进大脑、生成一页能用浏览器打开的稿子、留工作日志\n"
-    "      python3 zhuizigao.py --approve 稿号     会员认可了：把这一稿最新的一版标成已定稿\n"
+    "用法：python3 zhuizigao.py                                  开始写稿：把大脑里的定位、口吻、对标档案、专名表摆出来\n"
+    "      python3 zhuizigao.py --check 稿子文件                 只核对不保存：算预计总时长、查违禁词与专名、提示闸门\n"
+    "      python3 zhuizigao.py --save 稿子文件                  核对并保存：写进大脑、生成一页能用浏览器打开的稿子、留工作日志\n"
+    "      python3 zhuizigao.py --approve 稿号                   会员认可了：把这一稿最新的一版标成已定稿\n"
+    "      python3 zhuizigao.py --record-actual 稿号 文本文件    录后对照回流：把会员实际念出来的口播文字存进大脑并附统计\n"
     "\n"
     "稿子文件是一份 UTF-8 的 JSON，格式见 SKILL.md。\n"
     "\n"
@@ -1551,16 +2219,17 @@ USAGE = (
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    """逐字稿脚本的参数；写错参数时的提示也是中文的。一次只做一件事：--check、--save、--approve 不许同时给。"""
+    """逐字稿脚本的参数；写错参数时的提示也是中文的。一次只做一件事：--check、--save、--approve、--record-actual 不许同时给。"""
     from .usage import Parser
 
     parser = Parser(prog="python3 zhuizigao.py", usage_text=USAGE, entry="python3 zhuizigao.py")
     parser.add_argument("--check", metavar="稿子文件", help="只核对不保存")
     parser.add_argument("--save", metavar="稿子文件", help="核对并保存")
     parser.add_argument("--approve", metavar="稿号", help="把这一稿最新的一版标成已定稿")
+    parser.add_argument("--record-actual", nargs=2, metavar=("稿号", "文本文件"), help="录后对照：保存会员实际念出来的口播文本")
     args = parser.parse_args(argv)
-    if sum(1 for done in (args.check, args.save, args.approve) if done) > 1:
-        parser.error("--check、--save、--approve 一次只能给一个。")
+    if sum(1 for done in (args.check, args.save, args.approve, args.record_actual) if done) > 1:
+        parser.error("--check、--save、--approve、--record-actual 一次只能给一个。")
     return args
 
 
@@ -1576,6 +2245,9 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             said = not_initialized()
         elif args.approve:
             said = approve(home, str(args.approve))
+        elif args.record_actual:
+            serial, source = args.record_actual
+            said = record_actual(home, str(serial), str(source))
         elif args.check or args.save:
             draft = read_draft(str(args.save or args.check))
             said = save(home, skill, draft) if args.save else check(home, skill, draft)

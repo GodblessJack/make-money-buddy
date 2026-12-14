@@ -2,7 +2,7 @@
 
 这是写一条视频发布文案时的工序与检查点。两版（小红书、抖音）都用它，平台的差别见
 [xiaohongshu.md](xiaohongshu.md) 与 [douyin.md](douyin.md)。这些方法是照中文短视频的通行做法重写的，
-不是哪个平台的官方规则；来源与许可见本 skill 的 [NOTICE.md](../NOTICE.md)。
+不是哪个平台的官方规则；来源说明见本 skill 的 [NOTICE.md](../NOTICE.md)。
 
 ## 1. 动笔前先定三件事
 

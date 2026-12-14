@@ -151,7 +151,7 @@ def update(path: Path, fields: Mapping[str, str], timeline: str | Sequence[str])
     """
     entries = [timeline] if isinstance(timeline, str) else list(timeline)
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
         raise ShipinError(f"内容记录 {show(path)} 读不出来（{error.strerror or error}）。") from error
     if brain.frontmatter_span(text.split("\n")) is None:

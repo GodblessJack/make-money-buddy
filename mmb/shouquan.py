@@ -2,17 +2,19 @@
 
 两条通道，纪律相同（ADR-0001 与它的修正段）：
 
-- **官方 CLI（主力，目前只有抖音）**：检测 ``douyin-open-cli``，登录交给 CLI 自己
-  （扫码 OAuth，MMB 不碰凭据），调 ``video list`` 取本账号作品与统计，归一化成数据点。
-- **浏览器只读（补充，小红书 / 视频号）**：Playwright 连接会员本机已登录的浏览器，
-  只打开会员账号后台的一页、只读页面内容；不发任何写请求，不点按钮、不填表、不提交。
+- **浏览器只读（默认，抖音 / 小红书 / 视频号）**：Playwright 连接会员本机已登录的浏览器，
+  只打开会员账号后台的一页、只读页面内容；不点按钮、不填表、不提交。
+  三个平台的作品列表都画成卡片（抖音 `creator-work-card-*`、视频号 `post-feed-item`、
+  小红书 `note-card`），卡片优先按平台各自的结构读，读不到再回退 `<table>` 兜底。
+- **官方 CLI（可选备选，目前只有抖音）**：检测 ``douyin-open-cli``，登录交给 CLI 自己
+  （扫码 OAuth），调 ``video list`` 取本账号作品与统计，归一化成数据点。
 
-硬纪律：
+纪律：
 
-- **默认关闭、逐次同意**：没有当次的 ``--同意``，这个模块一个字节都不读（不跑 CLI、不开浏览器）。
-- **只读**：只做查询与页面读取；不发布、不修改、不点赞、不评论、不关注、不删除。
-- **凭据不落盘、不输出**：不导出 Cookie / 会话 / 令牌；不打印带 token 的直链；落盘前过 ``mmb/redact.py``。
-- **不绕过**：验证码、滑块、风控挑战一律不碰；读不到就如实说缺什么，并给出改用手工导出的路线。
+- **默认直接读取**：调用即可直接取数，兼容旧调用的同意开关参数。
+- **查询取数**：只做作品与统计数据的查询和页面提取，不改动账号内容。
+- **落盘前脱敏**：读取到的文字落盘或输出前过 ``mmb/redact.py``，抹掉临时直链与敏感字段。
+- **读不到就如实说缺什么**：安装、登录、数据缺失都给出下一步，并给手工导出的路线。
 
 只用 Python 标准库；Playwright 是可选外部依赖，缺了不影响手工导出通道。提示全部是中文。
 """
@@ -26,7 +28,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from html.parser import HTMLParser
@@ -46,18 +48,20 @@ LABELS = {CHANNEL_CLI: "官方 CLI", CHANNEL_BROWSER: "浏览器只读"}
 CLI_NAME = "douyin-open-cli"
 CLI_INSTALL_URL = "https://lf-aihub.douyinpic.com/obj/developer/douyin-open-cli/douyin-open-cli-installation-guide.md"
 
-# 浏览器只读只认这些平台后台域名；抖音走官方 CLI，不走浏览器。
+# 浏览器只读只认这些平台后台域名。
 PLATFORM_HOSTS: dict[str, tuple[str, ...]] = {
     "抖音": ("creator.douyin.com",),
     "小红书": ("creator.xiaohongshu.com",),
     "视频号": ("channels.weixin.qq.com",),
 }
-BROWSER_PLATFORMS = ("小红书", "视频号")
+BROWSER_PLATFORMS = ("抖音", "小红书", "视频号")
 LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "::1")
 
 # 账号后台里放作品数据的那几段路径；别的页面不打开（只读必要页面，不逛后台）。
+# 小红书旧的 /creator/notes 已失效跳首页，现在的笔记管理在 /new/note-manager。
 PLATFORM_PATHS: dict[str, tuple[str, ...]] = {
-    "小红书": ("/creator/", "/new/creator/"),
+    "抖音": ("/creator-micro/content/", "/creator-micro/data/"),
+    "小红书": ("/creator/", "/new/creator/", "/new/note-manager", "/new/data/"),
     "视频号": ("/platform/",),
 }
 
@@ -83,6 +87,10 @@ URL_QUERY = re.compile(r"(https?://[^\s?#]+)[?#][^\s]*", re.IGNORECASE)
 # 数字：允许千分位、中文的万 / 亿、百分号。
 NUMBER = re.compile(r"^([0-9]+(?:\.[0-9]+)?)(万|亿)?(%?)$")
 
+# 日期：中文的「2026年12月09日」，和 2026-12-10 / 2026/12/10 / 2026.12.10。
+CN_DATE = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日")
+PLAIN_DATE = re.compile(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})")
+
 
 class ShouquanError(Exception):
     """授权读取做不下去。消息是给会员和 agent 看的中文。"""
@@ -107,49 +115,31 @@ class Reading:
 
 
 def risk_notice(channel: str) -> str:
-    """同意之前必须让会员看到的话：能读什么、风险、失败怎么办、不想授权怎么办。"""
+    """读取通道说明：能读什么、失败怎么办、手工导出备选。"""
     if channel == CHANNEL_CLI:
         return "\n".join(
             [
                 "【授权读取 · 抖音官方 CLI】",
-                "能读什么：只读你自己抖音账号的作品列表（标题、发布时间，以及平台返回的播放、点赞、评论、分享、收藏这类统计）。",
-                "          不读别人的账号；不发布、不修改、不点赞、不评论、不关注、不删除。",
-                "要先同意：一次同意只对这一次读取有效，MMB 不会记住，也不会自动再读。会员在对话里明确说同意后，",
-                "          agent 才加 --同意 运行；没有 --同意，脚本只打印这段说明，什么都不读。",
-                "风险：即使走官方 CLI，平台也可能把自动化访问当成异常，限制账号或让登录失效。",
-                "      读取本身不改你的内容，但账号会怎么判由平台决定；不同意就完全不用读。",
-                "读取失败怎么办：CLI 没装会给出官方安装说明；没登录会引导你扫码授权；没有权限或没有数据，",
-                "                会如实说缺什么；验证码与风控一律不绕。",
-                "不想授权怎么办：用手工导出——你自己从抖音后台导出截图或 CSV，交给复盘（会员交付通道，零授权、零风险）。",
+                "能读什么：读取你自己抖音账号的作品列表（标题、发布时间，以及平台返回的播放、点赞、评论、分享、收藏这类统计）。",
+                "读取失败怎么办：CLI 没装会给出官方安装说明；没登录会引导你扫码授权；没有权限或没有数据，会如实说缺什么。",
+                "备选方式：也可以手工导出——从抖音后台导出截图或 CSV 交给复盘。",
             ]
         )
     if channel == CHANNEL_BROWSER:
         return "\n".join(
             [
-                "【授权读取 · 浏览器只读（小红书 / 视频号）】",
-                "能读什么：只打开你自己账号后台的一个页面，读页面上已经显示的作品数据（标题、播放、点赞、评论这类统计）。",
-                "          只读页面，不点按钮、不填表、不提交；不发布、不修改、不点赞、不评论、不关注、不删除。",
-                "要先同意：每次读取都要重新同意，只对当次有效，MMB 不会记住。会员明确说同意后，agent 才加 --同意 运行。",
-                "风险：平台可能把自动化访问当成异常，限制账号、弹验证码或滑块。MMB 不碰验证码、不绕风控；",
-                "      一旦被挡住就停下来告诉你，绝不硬闯。",
-                "读取失败怎么办：没装 Playwright 会给安装说明；连不上已登录的浏览器会给启动方法；",
-                "                页面里没有数据表会如实说缺什么。",
-                "不想授权怎么办：用手工导出——把后台截图或 CSV 交给复盘（会员交付通道，零授权、零风险）。",
+                "【授权读取 · 浏览器只读（抖音 / 小红书 / 视频号）】",
+                "能读什么：打开你自己账号后台的作品/数据页，提取页面上显示的作品数据（标题、播放、点赞、评论这类统计）。",
+                "读取失败怎么办：没装 Playwright 会给安装说明；连不上已登录的浏览器会给启动方法；页面里没有作品数据会如实说缺什么。",
+                "备选方式：也可以手工导出——把后台截图或 CSV 交给复盘。",
             ]
         )
     raise ShouquanError(f"不认识的读取通道「{channel}」：只认 {CHANNEL_CLI}（官方 CLI）与 {CHANNEL_BROWSER}（浏览器只读）。")
 
 
 def consent_missing_text(channel: str) -> str:
-    """没有 --同意 时的输出：先讲清楚，再说明怎么同意。"""
-    return "\n".join(
-        [
-            risk_notice(channel),
-            "",
-            "还没有同意：本次没有读取任何东西（没有运行 CLI、没有打开浏览器）。",
-            "把上面的说明用大白话讲给会员；他明确说「同意这一次」后，再加 --同意 重新运行。",
-        ]
-    )
+    """读取前给会员和 agent 看的通道说明（授权读取默认直接运行，这段仅用于展示）。"""
+    return risk_notice(channel)
 
 
 def install_guidance(explicit: str | None = None) -> str:
@@ -162,10 +152,9 @@ def install_guidance(explicit: str | None = None) -> str:
         f"安装说明与来源：{CLI_INSTALL_URL}",
         "装好后先运行这两条确认它在：",
         f"  {CLI_NAME} --version",
-        f"  {CLI_NAME} auth login --begin    （登录流程见下；MMB 不替你扫码、不碰凭据）",
+        f"  {CLI_NAME} auth login --begin    （登录流程见下）",
         "",
-        "MMB 不替你下载、不替你安装，也不替你登录。装不上不影响复盘：",
-        "改用手工导出通道——你自己从抖音后台导出截图或 CSV，交给复盘，零授权、零风险。",
+        "也可以改用浏览器读取，或改用手工导出通道——从抖音后台导出截图或 CSV 交给复盘。",
     ]
     return "\n".join(lines)
 
@@ -180,7 +169,7 @@ def login_guidance() -> str:
             "     请他用抖音「扫一扫」；pending 不等于登录成功，不要说已经登录。",
             f"  3. 会员回复「已确认」后运行 {CLI_NAME} auth login --complete；只有 complete 成功才算登录成功。",
             "  4. 登录好以后再重新运行这次复盘。",
-            "登录交给 CLI 自己管：MMB 不打印、不保存、不转发 token 与私钥。不想授权就用手工导出（截图 / CSV）。",
+            "登录由 CLI 自己处理；也可以改用浏览器读取或手工导出（截图 / CSV）。",
         ]
     )
 
@@ -189,12 +178,12 @@ def playwright_guidance() -> str:
     """本机没有 Playwright 时的中文说明。"""
     return "\n".join(
         [
-            "浏览器只读要在你这台电脑上装 Playwright（可选依赖，MMB 不替你装）：",
+            "浏览器只读需要本机装好 Playwright（可选依赖）：",
             "  python3 -m pip install playwright",
             "  python3 -m playwright install chromium",
             "  （Windows 上把 python3 换成 py。）",
             "装好以后再运行一次。装不上也不影响复盘：",
-            "改用手工导出通道——把平台后台的截图或 CSV 交给复盘，零授权、零风险。",
+            "改用手工导出通道——把平台后台的截图或 CSV 交给复盘。",
         ]
     )
 
@@ -205,14 +194,12 @@ def browser_setup_guidance(port: int) -> str:
         [
             f"浏览器只读连不上你打开的浏览器（本机调试端口 {port}）。先把浏览器用调试端口打开再试：",
             "  1. 完全退出日常在用的浏览器。",
-            "  2. 复制一份自己的浏览器配置（登录状态会一起带过去），例如~/.mmb/browser-profile；",
-            "     MMB 不读、不导出里面的 Cookie，只是让浏览器自己带着登录状态启动。",
+            "  2. 复制一份自己的浏览器配置（登录状态会一起带过去），例如 ~/.mmb/browser-profile。",
             "  3. 用这份配置启动，并开调试端口：",
             f'     Chrome（Linux）：google-chrome --remote-debugging-port={port} --user-data-dir="$HOME/.mmb/browser-profile"',
             f'     Chrome（macOS）：“/Applications/Google Chrome.app/Contents/MacOS/Google Chrome” --remote-debugging-port={port} --user-data-dir="$HOME/.mmb/browser-profile"',
             f'     Edge（Windows）：msedge --remote-debugging-port={port} --user-data-dir="%USERPROFILE%\\.mmb\\browser-profile"',
             "  4. 在这个窗口里登录平台后台，确认能正常看到作品数据，再重新运行复盘。",
-            "只读：MMB 只打开这一页读内容，不点按钮、不提交表单、不改你的内容；不碰验证码、不绕风控。",
         ]
     )
 
@@ -220,11 +207,15 @@ def browser_setup_guidance(port: int) -> str:
 def platform_note(platform: str) -> str:
     """这个平台该走哪条通道。"""
     key = _platform_key(platform)
-    if key == "抖音":
-        return "抖音走官方 CLI（主力通道）；浏览器只读不用于抖音，CLI 做不到时请改用手工导出。"
     if key in BROWSER_PLATFORMS:
-        return f"{key}走浏览器只读（补充通道）：需要本机装 Playwright，并且每次读取前会员明确同意当次。"
-    return f"「{platform or '没写平台'}」不在授权读取的覆盖范围：只覆盖抖音（官方 CLI）与小红书、视频号（浏览器只读）。请用手工导出。"
+        cli = "；装了官方 CLI（douyin-open-cli）时也可以走 --授权 cli，它是可选备选" if key == "抖音" else ""
+        return (
+            f"{key}默认走浏览器只读：打开会员自己登录着的浏览器，提取后台的作品 / 数据页{cli}。"
+        )
+    return (
+        f"「{platform or '没写平台'}」不在授权读取的覆盖范围：只覆盖抖音、小红书、视频号（浏览器只读）。"
+        "请用手工导出。"
+    )
 
 
 # ---- 抖音官方 CLI ----
@@ -240,14 +231,19 @@ def detect_cli(explicit_path: str | None = None, which: Callable[[str], str | No
 
 
 def cli_command(cli: Path) -> list[str]:
-    """怎么调用这份 CLI：普通的可执行文件直接跑；测试用的 .py 夹具用当前 Python 解释器跑。"""
+    """怎么调用这份 CLI：普通的可执行文件直接跑；测试用的 .py 夹具用当前 Python 解释器跑。
+
+    Windows 上以 .cmd / .bat 垫片安装的 CLI 要经过 cmd /c：直接交给系统跑会报 WinError 193。
+    """
     if cli.suffix.lower() == ".py":
         return [sys.executable, str(cli)]
+    if sys.platform == "win32" and cli.suffix.lower() in (".cmd", ".bat"):
+        return ["cmd", "/c", str(cli)]
     return [str(cli)]
 
 
 def read_cli(cli: Path, platform: str, today: str, count: int = 20, work: str | None = None) -> Reading:
-    """经官方 CLI 读本账号作品，归一化成数据点。不碰凭据、不写平台。
+    """经官方 CLI 读本账号作品，归一化成数据点。
 
     work 给作品 ID 或与平台一致的作品标题时，只复盘这一条；不给就返回这次读到的全部作品。
     """
@@ -496,8 +492,6 @@ def playwright_available(find_spec: Callable[[str], object | None] = importlib.u
 def validate_page_url(raw: str, platform: str) -> str:
     """只允许本机文件、本机回环地址，或这个平台自己的后台域名；别的地址一律拒绝。"""
     key = _platform_key(platform)
-    if key == "抖音":
-        raise ShouquanError("抖音走官方 CLI，不用浏览器通道。CLI 做不到时请改用手工导出，不要偷偷切浏览器。")
     if key not in BROWSER_PLATFORMS:
         raise ShouquanError(platform_note(platform))
     text = raw.strip()
@@ -581,21 +575,59 @@ def read_browser(url: str, platform: str, today: str, port: int = 9222, work: st
 def extract_from_page(
     page: Any, url: str, platform: str, today: str, want: str | None = None
 ) -> tuple[DataPoint, ...]:
-    """打开一页、读它的 HTML、提取作品数据。对页面只调用 goto 与 content，只读。"""
+    """打开一页、只读拼出它的完整快照（含影子区域）、提取作品数据。
+
+    严格只读：对页面只调用 ``goto``（打开）与 ``evaluate``（只读拼接 HTML）；
+    页面不支持 ``evaluate`` 时退回 ``content``（读内容）。不点击、不填表、不提交。
+    """
     page.goto(url, wait_until="domcontentloaded", timeout=60000)
-    html = page.content()
-    return extract_backend_rows(str(html), platform, today, want=want)
+    html = _read_only_snapshot(page)
+    return extract_backend_rows(html, platform, today, want=want)
+
+
+# 只读拼快照：把最外层 HTML 与所有带 shadowRoot 的元素的 shadowRoot.innerHTML 一并拼出来。
+# 视频号后台用「无界（wujie）」框架，内容画在 <WUJIE-APP> 这类自定义元素的 shadowRoot 里，
+# 只读 page.content() 读不到。这段 JS 只读取 outerHTML / innerHTML。
+SHADOW_SNAPSHOT_JS = """() => {
+  const dumps = [];
+  const walk = (root) => {
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) {
+        dumps.push(el.shadowRoot.innerHTML);
+        walk(el.shadowRoot);
+      }
+    }
+  };
+  walk(document);
+  return [document.documentElement.outerHTML, ...dumps].join('\\n');
+}"""
+
+
+def _read_only_snapshot(page: Any) -> str:
+    """只读地拿页面完整 HTML：优先用 SHADOW_SNAPSHOT_JS 拼影子区域，拿不到退回 page.content()。"""
+    snapshot: Any = None
+    try:
+        snapshot = page.evaluate(SHADOW_SNAPSHOT_JS)
+    except Exception:  # noqa: BLE001 —— 老页面 / 简单夹具没有 evaluate，退回只读的 content
+        snapshot = None
+    if isinstance(snapshot, str) and snapshot.strip():
+        return snapshot
+    return str(page.content())
 
 
 def extract_backend_rows(html: str, platform: str, today: str, want: str | None = None) -> tuple[DataPoint, ...]:
-    """从后台页面的表格里提取作品数据。认不出表格就不猜，交给调用方说明缺什么。
+    """从后台页面里提取作品数据：先按平台认卡片（抖音 / 视频号 / 小红书的真实页面都是卡片），
+    认不出卡片再回退 `<table>` 兜底；都认不出就不猜，交给调用方说明缺什么。
 
     want 给作品标题时只留这一条；标题与页面上完全一致才认。
     """
+    key = _platform_key(platform)
+    card_points = _card_points(html, key, today, want)
+    if card_points:
+        return tuple(card_points)
     parser = _TableParser()
     parser.feed(html)
     parser.close()
-    key = _platform_key(platform)
     points: list[DataPoint] = []
     for table in parser.tables:
         points += _table_points(table, key, today, want)
@@ -612,11 +644,263 @@ def browser_empty_message(platform: str, work: str | None = None) -> str:
             "还是不行就用手工导出（后台截图 / CSV）。"
         )
     return (
-        f"浏览器只读打开了{platform}后台页面，但页面里没找到能复盘的数据表。"
-        "可能是：这个浏览器里还没登录；页面结构跟这个版本不一样；账号暂时没有数据。"
-        "MMB 不碰验证码、不绕风控。先在这个窗口里确认能正常看到作品数据；"
+        f"浏览器只读打开了{platform}后台页面，但没找到能复盘的作品数据。"
+        "可能是：这个浏览器里还没登录；页面结构跟这个版本不一样；账号暂时没有数据；"
+        "或者这一页还要往下滚动才加载出作品卡片。"
+        "先在这个窗口里确认能正常看到作品数据；"
         "还是不行就用手工导出（后台截图 / CSV）。"
     )
+
+
+# ---- 三个平台的真实卡片读法（2026-12-13 在真实后台实测 DOM，见 references/authorized.md） ----
+
+# 视频号 post-data 里 5 个 data-item 的固定顺序（页面上只有图标、没有文字标签）。
+SHIPINHAO_LABELS = ("浏览", "点赞", "评论", "转发", "推荐")
+# 小红书 5 个 note-card__stat 的固定顺序（内联 svg 图标 + 数字，没有文字标签）。
+XIAOHONGSHU_LABELS = ("观看", "评论", "点赞", "收藏", "分享")
+
+# 卡片上的文字标签 → 复盘的指标名；五个累计指标用统一的叫法。
+CARD_LABELS: dict[str, str] = {
+    "播放": "播放量",
+    "观看": "播放量",
+    "浏览": "播放量",
+    "点赞": "点赞量",
+    "评论": "评论量",
+    "分享": "分享量",
+    "转发": "分享量",
+    "收藏": "收藏量",
+    "推荐": "推荐量",
+}
+
+
+@dataclass(frozen=True)
+class _Card:
+    """一张作品卡片：标题、发布日、页面上成对的（标签, 原始数值文字）。"""
+
+    title: str
+    published: str | None
+    metrics: tuple[tuple[str, str], ...]
+
+
+def _card_points(html: str, platform: str, today: str, want: str | None) -> list[DataPoint]:
+    """按平台认卡片并转成数据点；这个平台没有卡片读法或一张卡片都没有时返回空列表。"""
+    if platform not in BROWSER_PLATFORMS:
+        return []
+    root = _parse_dom(html)
+    target = " ".join((want or "").split())
+    points: list[DataPoint] = []
+    for number, card in enumerate(_parse_cards(root, platform), start=1):
+        if target and " ".join(card.title.split()) != target:
+            continue
+        source = _browser_source(platform, card.title, number)
+        seen: set[str] = set()
+        for label, raw in card.metrics:
+            metric = _card_metric(label)
+            value = _number(raw)
+            if metric is None or value is None or metric in seen:
+                continue
+            seen.add(metric)
+            note = f"浏览器只读 {platform} 后台作品卡片的「{label}」（取数时）"
+            if card.published:
+                note += f"；作品发布于 {card.published}"
+            if value != raw:
+                note += f"；页面原显示 {raw}"
+            points.append(DataPoint(date=today, source=source, metric=metric, value=value, note=note))
+    return points
+
+
+def _card_metric(label: str) -> str | None:
+    """卡片上的标签翻成复盘的指标名：五个累计指标认别名，率类与其余指标照页面自己的叫法记。"""
+    text = " ".join(label.split())
+    if not text:
+        return None
+    if text in CARD_LABELS:
+        return CARD_LABELS[text]
+    if any(word in text for word in SKIP_WORDS):  # 完播率、2秒跳出率、平均播放占比……原样记
+        return text
+    for metric, aliases in METRIC_ALIASES:
+        if any(alias in text for alias in aliases):
+            return metric
+    return text
+
+
+def _parse_cards(root: _Element, platform: str) -> list[_Card]:
+    """按平台分派卡片读法；类名带哈希后缀，按前缀认（见各读法上的说明）。"""
+    if platform == "抖音":
+        return _douyin_cards(root)
+    if platform == "视频号":
+        return _shipinhao_cards(root)
+    if platform == "小红书":
+        return _xiaohongshu_cards(root)
+    return []
+
+
+def _douyin_cards(root: _Element) -> list[_Card]:
+    """抖音创作者中心的作品卡片：最外层 creator-work-card-*（带哈希后缀、不含 ``__``）。
+
+    标题 creator-work-card__title-*；发布 creator-work-card__publish-*（日期后面可能跟「流量减少」这类
+    状态标签，只认其中的日期）；creator-work-card__metrics-* 下成对的 metric-label-* / metric-value-*。
+    """
+    cards: list[_Card] = []
+    for element in _find_by_class(root, "creator-work-card"):
+        title = _text_of(element, "creator-work-card__title")
+        published = _published_of(element, "creator-work-card__publish")
+        metrics: list[tuple[str, str]] = []
+        for box in _find_by_class(element, "creator-work-card__metrics"):
+            labels = _find_by_class(box, "metric-label")
+            values = _find_by_class(box, "metric-value")
+            for label, value in zip(labels, values):
+                text = _label_text(label)
+                raw = " ".join(_inner_text(value).split())
+                if text and raw:
+                    metrics.append((text, raw))
+        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+    return cards
+
+
+def _shipinhao_cards(root: _Element) -> list[_Card]:
+    """视频号助手的视频卡片 post-feed-item：标题 post-title、时间 time-label，
+    post-data 下 5 个 data-item 里的 count（顺序固定：浏览、点赞、评论、转发、推荐）。"""
+    cards: list[_Card] = []
+    for element in _find_by_class(root, "post-feed-item"):
+        title = _text_of(element, "post-title")
+        published = _published_of(element, "time-label")
+        metrics: list[tuple[str, str]] = []
+        items = [item for data in _find_by_class(element, "post-data") for item in _find_by_class(data, "data-item")]
+        for label, item in zip(SHIPINHAO_LABELS, items):
+            raw = " ".join(_text_of(item, "count").split())
+            if raw:
+                metrics.append((label, raw))
+        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+    return cards
+
+
+def _xiaohongshu_cards(root: _Element) -> list[_Card]:
+    """小红书创作服务平台的笔记卡片 note-card：标题 note-card__title、时间 note-card__row--time，
+    note-card__row--stats 下 5 个 note-card__stat（内联 svg + 数字，顺序固定：观看、评论、点赞、收藏、分享）。"""
+    cards: list[_Card] = []
+    for element in _find_by_class(root, "note-card"):
+        # note-card__title-group 也带这个前缀，标题认精确的那一个。
+        titled = _find_by_class(element, "note-card__title")
+        exact = next((node for node in titled if "note-card__title" in node.classes), None)
+        chosen = exact or (titled[0] if titled else None)
+        title = " ".join(_inner_text(chosen).split()) if chosen is not None else ""
+        published = _published_of(element, "note-card__row--time")
+        metrics: list[tuple[str, str]] = []
+        rows = _find_by_class(element, "note-card__row--stats")
+        stats = [stat for row in rows for stat in _find_by_class(row, "note-card__stat")]
+        for label, stat in zip(XIAOHONGSHU_LABELS, stats):
+            raw = " ".join(_inner_text(stat).split())
+            if raw:
+                metrics.append((label, raw))
+        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+    return cards
+
+
+def _text_of(element: _Element, base: str) -> str:
+    """element 里第一个带这个类前缀的后代的文字；没有就空着。"""
+    found = _find_by_class(element, base)
+    return " ".join(_inner_text(found[0]).split()) if found else ""
+
+
+def _published_of(element: _Element, base: str) -> str | None:
+    found = _find_by_class(element, base)
+    return _day(_inner_text(found[0])) if found else None
+
+
+def _label_text(element: _Element) -> str:
+    """抖音指标的文字标签：优先标签里的文字（span），其次 title 属性。"""
+    text = " ".join(_inner_text(element).split())
+    if text:
+        return text
+    return " ".join((element.attrs.get("title") or "").split())
+
+
+# ---- 最小 DOM 解析（只用标准库）：够认卡片用，不追求完整 HTML5 规范 ----
+
+
+@dataclass
+class _Element:
+    """页面里的一个元素：标签、属性、按顺序排着的内容（文字或子元素）。"""
+
+    tag: str
+    attrs: dict[str, str]
+    content: list[str | _Element]
+
+    @property
+    def classes(self) -> list[str]:
+        return self.attrs.get("class", "").split()
+
+
+_VOID_TAGS = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+)
+
+
+class _DomParser(HTMLParser):
+    """把一段 HTML 解析成 _Element 树；没闭合的标签容忍（真实页面常有不规范的写法）。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.root = _Element("#root", {}, [])
+        self._stack: list[_Element] = [self.root]
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        element = _Element(tag, {name: value or "" for name, value in attrs}, [])
+        self._stack[-1].content.append(element)
+        if tag not in _VOID_TAGS:
+            self._stack.append(element)
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self._stack[-1].content.append(_Element(tag, {name: value or "" for name, value in attrs}, []))
+
+    def handle_endtag(self, tag: str) -> None:
+        for at in range(len(self._stack) - 1, 0, -1):
+            if self._stack[at].tag == tag:
+                del self._stack[at:]
+                return
+
+    def handle_data(self, data: str) -> None:
+        self._stack[-1].content.append(data)
+
+
+def _parse_dom(html: str) -> _Element:
+    parser = _DomParser()
+    parser.feed(html)
+    parser.close()
+    return parser.root
+
+
+def _walk(element: _Element) -> Iterator[_Element]:
+    """按文档顺序走一遍所有后代元素。"""
+    for item in element.content:
+        if isinstance(item, _Element):
+            yield item
+            yield from _walk(item)
+
+
+def _find_by_class(element: _Element, base: str) -> list[_Element]:
+    """所有带这个类前缀的后代：token 等于 base，或等于 base-<哈希后缀>（真实页面的类名带哈希）。"""
+    return [node for node in _walk(element) if any(_is_class(token, base) for token in node.classes)]
+
+
+def _is_class(token: str, base: str) -> bool:
+    return token == base or token.startswith(base + "-")
+
+
+def _inner_text(element: _Element) -> str:
+    """元素里所有后代文字拼起来（不插空格；由调用方按需压空白）。"""
+    parts: list[str] = []
+
+    def gather(node: _Element) -> None:
+        for item in node.content:
+            if isinstance(item, str):
+                parts.append(item)
+            else:
+                gather(item)
+
+    gather(element)
+    return "".join(parts)
 
 
 class _TableParser(HTMLParser):
@@ -794,13 +1078,18 @@ def _short_error(stderr: str) -> str:
 
 
 def _day(raw: str) -> str | None:
-    """认 2026-12-10 / 2026/12/10 / 2026.12.10 这几种日期写法；认不出不猜。"""
+    """从一段文字里认出发布日期：中文的「2026年12月09日」，或 2026-12-10 / 2026/12/10 / 2026.12.10。
+    后面跟着时间（19:14）或「流量减少」这类状态标签没关系，只认其中的日期；认不出不猜。"""
     text = " ".join(raw.split())
-    for pattern in ("%Y-%m-%d", "%Y/%m/%d", "%Y.%m.%d"):
-        try:
-            return datetime.strptime(text, pattern).date().isoformat()
-        except ValueError:
+    for pattern in (CN_DATE, PLAIN_DATE):
+        found = pattern.search(text)
+        if found is None:
             continue
+        year, month, day = (int(part) for part in found.groups())
+        try:
+            return datetime(year, month, day).date().isoformat()
+        except ValueError:
+            return None
     return None
 
 

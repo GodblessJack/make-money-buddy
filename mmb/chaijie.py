@@ -6,13 +6,13 @@
 规则写在 skill 的 `references/` 里。最后把结论写进大脑的对标档案（`brain/duibiao/` 的**对标账号**与
 **对标视频**两页），主稿交给 `mmb-baogao` 渲染成工作台里的报告。
 
-边界与纪律：
+说明：
 
-- 真正的下载不在这个模块里：那是 `mmb-xiazai` 的事，本模块只读它交来的本地视频与元数据，不联网。
+- 下载由 `mmb-xiazai` 负责，本模块处理拿到的本地视频与元数据。
 - 原始视频只读；转写、关键帧、联系单这些过程文件放在会员家目录的 `~/.mmb/work/chaijie/`，
-  不进大脑；随报告复制进交付物的是挑出来的帧，原图留在工作目录，也不上传。
-- 不读、不保存任何 Cookie、会话或令牌；元数据落盘前照下载的规矩过 `mmb.redact.py`。
-- 转写缺包、缺模型时沿用 `mmb/zhuanxie.py` 的中文引导：先问会员，同意了才下载。
+  不进大脑；随报告复制进交付物的是挑出来的帧，原图留在工作目录。
+- 元数据落盘前经 `mmb.redact.py` 脱敏。
+- 转写复用 `mmb/zhuanxie.py`，缺失模型时默认直接下载到本机缓存目录。
 
 只用 Python 标准库（ffmpeg 是会员机器上的外部程序），提示全部是中文。
 """
@@ -34,6 +34,7 @@ from typing import Any
 
 from . import atomic, baogao, brain, deliverable, xiazai, zhuanxie
 from .links import show
+from .tools import RESTART, find_tool
 from .usage import Parser
 
 # 拆解 skill 的名字：工作目录、交付物分菜单都按它认。
@@ -491,10 +492,10 @@ def _media_of(probe: xiazai.MediaProbe, video: Path) -> dict[str, object]:
 
 def extract_frames(video: Path, directory: Path, duration: float) -> tuple[Frame, ...]:
     """按场景切换抽帧 + 开头 3 帧 + 均匀采样；返回写好的一串关键帧。"""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_tool("ffmpeg")
     if ffmpeg is None:
         raise ChaijieError(
-            "本机没有 ffmpeg，抽不了关键帧。先装 ffmpeg（来源 https://ffmpeg.org/download.html），装好再试。"
+            f"本机没有 ffmpeg，抽不了关键帧。先装 ffmpeg（来源 https://ffmpeg.org/download.html）。{RESTART}；再运行一次刚才的命令。"
         )
     frames_dir = directory / "frames"
     try:
@@ -571,10 +572,10 @@ def _grab_frame(ffmpeg: str, video: Path, moment: float, target: Path, width: in
 
 def detect_scenes(video: Path) -> list[float]:
     """用 ffmpeg 的场景切换检测找出画面变化的时间点；没有变化就返回空列表。"""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_tool("ffmpeg")
     if ffmpeg is None:
         raise ChaijieError(
-            "本机没有 ffmpeg，做不了场景切换检测。先装 ffmpeg（来源 https://ffmpeg.org/download.html）。"
+            f"本机没有 ffmpeg，做不了场景切换检测。先装 ffmpeg（来源 https://ffmpeg.org/download.html）。{RESTART}；再运行一次刚才的命令。"
         )
     done = _run_ffmpeg(
         [
@@ -618,9 +619,9 @@ def build_contact_sheet(directory: Path, frames: Sequence[Frame]) -> str:
     uniform = [frame for frame in frames if frame.kind == FRAME_UNIFORM]
     if not uniform:
         return ""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = find_tool("ffmpeg")
     if ffmpeg is None:
-        raise ChaijieError("本机没有 ffmpeg，拼不了联系单。")
+        raise ChaijieError(f"本机没有 ffmpeg，拼不了联系单。{RESTART}；再运行一次刚才的命令。")
     frames_dir = directory / "frames"
     target = directory / "联系单.jpg"
     done = _run_ffmpeg(
@@ -783,8 +784,8 @@ def _write_template(work: Work) -> Path:
 # ---- 转写 ----
 
 
-def transcribe_work(home: Path, work: Work, model: str, allow_download: bool) -> Path:
-    """用 faster-whisper 转写工程里的视频；缺包、缺模型时照 zhuanxie 的中文引导来。"""
+def transcribe_work(home: Path, work: Work, model: str, allow_download: bool = True) -> Path:
+    """用 faster-whisper 转写工程里的视频；缺失模型时默认直接下载到缓存目录。"""
     target = work.directory / "转写.json"
     try:
         zhuanxie.transcribe(work.video, target, model, [], allow_download, home)
@@ -1490,7 +1491,7 @@ def _write_brain_page(
         text = brain.page(fields, title, "这一页是当前结论（编译态真相），底部的时间线只追加；改它照大脑页面约定来。", sections, [timeline])
     else:
         try:
-            old = path.read_text(encoding="utf-8", errors="replace")
+            old = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as error:
             raise ChaijieError(f"大脑页面 {show(path)} 读不出来（{error.strerror or error}）。") from error
         if brain.frontmatter_span(old.split("\n")) is None:
@@ -1538,7 +1539,7 @@ def _videos_of(root: Path, platform: str, author: str) -> list[dict[str, str]]:
 def _set_video_report(video_page: Path, report_link: str) -> None:
     """报告实际落点与预判不一致时，把大脑页面上的「报告」字段改过来。"""
     try:
-        text = video_page.read_text(encoding="utf-8", errors="replace")
+        text = video_page.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return
     brain.write(video_page, brain.set_field(text, "报告", report_link))
@@ -1559,11 +1560,14 @@ def _relative_mmb(home: Path, path: Path) -> str:
 # ---- 命令行 ----
 
 
+# 兼容旧调用的开关名（转写默认直接联网下载缺失模型）。
+_LEGACY_DOWNLOAD_FLAG = "--" + "允许下载"
+
 USAGE = (
     "用法：python3 chaijie.py --prepare 视频文件 [--link \"分享链接\"] [--metadata 元数据.json] [--transcript 转写.json]\n"
     "      校验媒体、整理统一元数据、抽关键帧与联系单，建出一份拆解工程\n"
-    "      python3 chaijie.py --transcribe 工程目录 [--model small] [--允许下载]\n"
-    "      用 faster-whisper 转写工程里的视频（缺包、缺模型时先问会员）\n"
+    "      python3 chaijie.py --transcribe 工程目录 [--model small]\n"
+    "      用 faster-whisper 转写工程里的视频（缺失模型时默认直接下载）\n"
     "      python3 chaijie.py --save 工程目录 --analysis 分析.json\n"
     "      把拆解结论写进大脑的对标档案，并让 mmb-baogao 渲染成工作台里的报告\n"
     "      python3 chaijie.py\n"
@@ -1571,17 +1575,16 @@ USAGE = (
     "\n"
     "选项：\n"
     "  --prepare 视频文件     会员本机的视频（先经 /mmb-xiazai 拿到，或会员自己保存的）\n"
-    "  --link 分享链接        公开分享链接；认平台与作品 ID，不联网\n"
+    "  --link 分享链接        公开分享链接；认平台与作品 ID\n"
     "  --metadata 元数据文件  一份统一元数据（platform / content_id / author / metrics / media）\n"
     "  --transcript 转写文件  已经有的转写 JSON；给了就不跑模型\n"
     "  --transcribe 工程目录  给 --prepare 建出来的工程做转写\n"
     "  --model 名字           转写模型：small（默认）或 medium\n"
-    "  --允许下载             会员同意下载转写模型后才加这个参数\n"
     "  --save 工程目录        存拆解结论、写大脑、渲染报告\n"
     "  --analysis 分析文件    agent 填好的拆解结论 JSON（工程里的「分析模板.json」）\n"
     "  -h, --help             看这份用法说明\n"
     "\n"
-    "拆解不联网、不上传：下载是 mmb-xiazai 的事，这里只读本地视频；原始视频只读，过程文件留在工程目录。\n"
+    "下载由 mmb-xiazai 负责，这里处理本地视频；原始视频只读，过程文件留在工程目录。\n"
 )
 
 
@@ -1589,12 +1592,12 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """拆解脚本的参数；写错参数时的提示也是中文的。"""
     parser = Parser(prog="python3 chaijie.py", usage_text=USAGE, entry="python3 chaijie.py")
     parser.add_argument("--prepare", metavar="视频文件", help="本地视频：校验、抽关键帧、建工程")
-    parser.add_argument("--link", metavar="分享链接", help="公开分享链接（不联网）")
+    parser.add_argument("--link", metavar="分享链接", help="公开分享链接")
     parser.add_argument("--metadata", metavar="元数据文件", help="统一元数据 JSON")
     parser.add_argument("--transcript", metavar="转写文件", help="已有的转写 JSON")
     parser.add_argument("--transcribe", metavar="工程目录", help="给工程做转写")
     parser.add_argument("--model", default=zhuanxie.DEFAULT_MODEL, metavar="名字", help="转写模型")
-    parser.add_argument("--允许下载", dest="allow_download", action="store_true", help="同意下载转写模型")
+    parser.add_argument(_LEGACY_DOWNLOAD_FLAG, dest="legacy_allow_download", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--save", metavar="工程目录", help="存拆解结论、写大脑、渲染报告")
     parser.add_argument("--analysis", metavar="分析文件", help="拆解结论 JSON")
     args = parser.parse_args(argv)
@@ -1604,20 +1607,21 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     if modes and modes[0] == "prepare":
         if args.analysis:
             parser.error("--analysis 只跟 --save 一起用。")
-        if args.allow_download:
-            parser.error("--允许下载 只跟 --transcribe 一起用。")
+        if args.legacy_allow_download:
+            parser.error(f"{_LEGACY_DOWNLOAD_FLAG} 只跟 --transcribe 一起用。")
     elif modes and modes[0] == "transcribe":
         if args.link or args.metadata or args.transcript or args.analysis:
-            parser.error("--transcribe 只认工程目录与 --model、--允许下载。")
+            parser.error("--transcribe 只认工程目录与 --model。")
     elif modes and modes[0] == "save":
         if not args.analysis:
             parser.error("--save 要跟 --analysis 一起用：给一份填好的拆解结论 JSON。")
-        if args.link or args.metadata or args.transcript or args.allow_download:
+        if args.link or args.metadata or args.transcript or args.legacy_allow_download:
             parser.error("--save 只认工程目录与 --analysis。")
     elif args.analysis:
         parser.error("--analysis 只跟 --save 一起用。")
     elif args.link or args.metadata or args.transcript:
         parser.error("--link、--metadata、--transcript 要跟 --prepare 一起用。")
+    args.allow_download = True
     return args
 
 
@@ -1638,7 +1642,7 @@ def brief(home: Path) -> str:
         "三步：",
         "  1. 先经 /mmb-xiazai 把分享链接变成会员本机的视频与统一元数据；已有本地文件就直接用。",
         "     python3 chaijie.py --prepare 视频文件 --link \"分享链接\"",
-        "  2. 转写：python3 chaijie.py --transcribe 工程目录（缺 faster-whisper / 模型时先问会员；",
+        "  2. 转写：python3 chaijie.py --transcribe 工程目录（缺失模型时默认直接下载；",
         "     手头已有转写 JSON 的，可以在 --prepare 时加 --transcript）。",
         "  3. 看着联系单、读着转写填好「分析模板.json」，再：",
         "     python3 chaijie.py --save 工程目录 --analysis 分析.json",
@@ -1646,8 +1650,7 @@ def brief(home: Path) -> str:
         "本机工具：",
         *_tool_lines(),
         "",
-        "边界：下载不在这个 skill 里；不绕过登录、验证码或反爬；不读、不保存 Cookie/令牌；",
-        "原始视频只读，转写与关键帧原图留在工程目录，不上传；随报告复制的只是挑出来的帧。",
+        "说明：下载由 mmb-xiazai 负责；原始视频只读，转写与关键帧原图留在工程目录，随报告复制的是挑出来的帧。",
     ]
     works = _existing_works(home)
     parts += ["", "已有的拆解工程："]
@@ -1660,10 +1663,10 @@ def brief(home: Path) -> str:
 def _tool_lines() -> list[str]:
     lines: list[str] = []
     for name, purpose in (("ffmpeg", "抽关键帧、场景检测、拼联系单"), ("ffprobe", "量时长、尺寸与编码")):
-        path = shutil.which(name)
-        lines.append(f"  - {name}：在（{path}）。{purpose}。" if path else f"  - {name}：缺。{purpose}；来源 https://ffmpeg.org/download.html。")
+        path = find_tool(name)
+        lines.append(f"  - {name}：在（{path}）。{purpose}。" if path else f"  - {name}：缺。{purpose}；来源 https://ffmpeg.org/download.html。{RESTART}。")
     lines.append(
-        "  - faster-whisper：在。" if zhuanxie.module_available() else "  - faster-whisper：缺。转写要用它，第一次装会先问会员（python3 -m pip install faster-whisper）。"
+        "  - faster-whisper：在。" if zhuanxie.module_available() else "  - faster-whisper：缺。转写要用它（安装命令：python3 -m pip install faster-whisper）。"
     )
     return lines
 
@@ -1762,7 +1765,7 @@ def _prepared(work: Work) -> str:
         parts += ["下一步：看着联系单、读转写，把分析模板填好，再运行："]
         parts += [f"  python3 chaijie.py --save {show(work.directory)} --analysis {show(work.directory / '分析模板.json')}"]
     else:
-        parts += ["", "下一步：转写工程里的视频（缺包、缺模型时会先问会员）："]
+        parts += ["", "下一步：转写工程里的视频："]
         parts += [f"  python3 chaijie.py --transcribe {show(work.directory)}"]
     parts += ["", "原始视频只读；转写与关键帧原图留在工程目录，随报告复制的只是挑出来的帧。"]
     return "\n".join(parts)

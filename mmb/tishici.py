@@ -3,12 +3,12 @@
 模板内容与检索规则都在 skill 目录的 references/ 里（``index.json`` 是索引，模板全文按文件收着），
 这个模块只做确定性的那几步：
 
-- 三级检索：精选模板全文（离线可用）→ 分类索引（只作出处与线索，不联网抓取）→ 五段结构组装。
+- 三级检索：精选模板全文（本地可用）→ 分类索引（出处与线索）→ 五段结构组装。
 - 五段组装：① 人物锁定段 → ② 场景光线 → ③ 镜头语言 → ④ 动作节拍与台词 → ⑤ 约束尾。
 - 音频驱动：用 pi-H3 / MiniMax H3 这类「台词交给音频链路」的模型时，删掉台词段——脚本删整行
   台词与说话人标签；嵌在动作描述里的句子由 agent 按 ``references/structure.md`` 的分工原则删。
 
-只用 Python 标准库，提示全部是中文；不联网、不上传。
+只用 Python 标准库，提示全部是中文。
 """
 
 from __future__ import annotations
@@ -552,12 +552,12 @@ def describe(skill_dir: Path, result: SearchResult) -> str:
     if result.level == Level.CATALOG:
         lines.append("")
         lines.append("第一级 · 精选模板：没有命中。")
-        lines.append("第二级 · 分类索引（references/catalog.md，只作出处与线索，不联网抓取）")
+        lines.append("第二级 · 分类索引（references/catalog.md，出处与线索）")
         lines.append(f"命中 {len(result.catalog)} 条：")
         for item in result.catalog:
             lines.append(f"- [{item.category}] {item.model}｜{item.entry}｜来源：{item.source}｜{item.link}")
         lines.append("")
-        lines.append("索引里的链接只是出处；MMB 不联网抓取。精选已收的条目有全文随包，其余条目用条目说明 + 五段结构现场组装。")
+        lines.append("精选已收的条目有全文随包，其余条目可结合出处链接与条目说明 + 五段结构现场组装。")
         return "\n".join(lines)
 
     lines.append("")
@@ -659,7 +659,7 @@ def _size_hint(skill_dir: Path) -> str:
 
 USAGE = (
     "用法：python3 <本 skill 的目录>/scripts/tishici.py [会员说的话] [选项]\n"
-    "按会员说的话和视频类型做三级检索：精选模板全文 → 分类索引 → 五段结构组装；全程离线。\n"
+    "按会员说的话和视频类型做三级检索：精选模板全文 → 分类索引 → 五段结构组装。\n"
     "\n"
     "示例：\n"
     "  python3 …/scripts/tishici.py 带货口播\n"
@@ -719,7 +719,7 @@ def _intro(skill_dir: Path, index: Mapping[str, Any], entries: Sequence[Featured
             "MMB 提示词：口播/访谈/跟拍的 AI 视频提示词库（离线全文 + 分类索引 + 五段结构）。",
             f"视频类型：{'、'.join(known_types(index))}",
             f"精选模板：{len(entries)} 条全文随包（{by_type}）；分类索引 {len(catalog_entries(skill_dir, index))} 条只作出处与线索。",
-            f"体积：{_size_hint(skill_dir)}；全程离线，不联网抓取。",
+            f"体积：{_size_hint(skill_dir)}；精选模板本地可用。",
             "",
             "给一句话或视频类型就能检索；用法见 -h。",
         ]

@@ -17,7 +17,7 @@
   和抽帧版并列在工作台里。
 
 三层结构「人物帧 → 黑色半透明蒙版 → 文字」默认开着，账号档案可以关。原始视频只读；过程文件不进交付。
-不联网、不上传。只用 Python 标准库，提示全部是中文。
+只用 Python 标准库，提示全部是中文。
 """
 
 from __future__ import annotations
@@ -42,6 +42,8 @@ from typing import Any
 
 from . import atomic, brain, deliverable, jianji, shipin
 from .links import show
+from .tools import RESTART, find_tool
+from .usage import entry_command
 from .zhuizigao import Name, Risk, account_tables, spans
 
 # 平台键 → skill 名、中文名。三个 skill 各是 mmb/ 里这一个引擎的一层薄壳。
@@ -467,7 +469,6 @@ def font_advice() -> str:
             "放进 ~/.local/share/fonts/（只给自己用）或 /usr/share/fonts/（这台电脑谁都用），再运行 fc-cache -f 刷新。",
             "  macOS：一般自带苹方，不用装。",
             "  Windows：一般自带微软雅黑，不用装。",
-            "MMB 不会自己下载字体；要 AI 帮你下载，得你先同意。",
         ]
     )
 
@@ -478,14 +479,14 @@ def ffmpeg_advice(missing: list[str]) -> str:
             f"这台机器上还没有 {' 和 '.join(missing)}（从成片里取帧要用的程序）。它不随 MMB 一起装，按你的系统装一下：",
             "  Ubuntu / Debian：sudo apt update && sudo apt install ffmpeg",
             "  macOS：先装 Homebrew（https://brew.sh），再 brew install ffmpeg",
-            "  Windows：winget install ffmpeg；装完把 AI 软件关了重开，让它找得到。",
-            "装完再运行一次刚才的命令。",
+            "  Windows：winget install ffmpeg",
+            f"{RESTART}；然后重新运行一次刚才的命令。",
         ]
     )
 
 
 def require_ffmpeg() -> None:
-    missing = [name for name in ("ffmpeg", "ffprobe") if shutil.which(name) is None]
+    missing = [name for name in ("ffmpeg", "ffprobe") if find_tool(name) is None]
     if missing:
         raise CoverError(ffmpeg_advice(missing))
 
@@ -493,7 +494,7 @@ def require_ffmpeg() -> None:
 def environment() -> list[str]:
     """环境检查的几行：每一项在不在、缺了怎么办（细节在各命令的报错里）。"""
     lines: list[str] = []
-    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    ffmpeg, ffprobe = find_tool("ffmpeg"), find_tool("ffprobe")
     if ffmpeg and ffprobe:
         lines.append(f"  - ffmpeg / ffprobe：在（{jianji.ffmpeg_version()}）")
     else:
@@ -1477,7 +1478,7 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
     )
     lines = [
         f"封面出好了：{title}，第 {version} 版",
-        f"  封面页：{show(placed)}（运行 python3 install.py workbench 打开工作台，左边菜单的「封面页」里就是；封面图是目录里的 PNG）",
+        f"  封面页：{show(placed)}（运行 {entry_command('workbench')} 打开工作台，左边菜单的「封面页」里就是；封面图是目录里的 PNG）",
         shown,
         check_note,
         link_record(home, record, spec, placed, source.stem, order.titles[0], version),
@@ -1804,8 +1805,8 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
     if not order.title.strip():
         raise CoverError("生图版要有个标题：用 --标题 给 4–30 个字。")
     for label, given in (("人物照片", order.person), *[(f"素材 {number}", path) for number, path in enumerate(order.materials, start=1)]):
-        if given and not Path(given).is_file():
-            raise CoverError(f"{label} {show(Path(given))} 找不到。把路径写对，或者去掉这一项。")
+        if given and not Path(given).expanduser().is_file():
+            raise CoverError(f"{label} {show(Path(given).expanduser())} 找不到。把路径写对，或者去掉这一项。")
     prompt = build_prompt(style, order)
     serial = next_serial(home, spec.skill)
     version = 1
@@ -1815,7 +1816,7 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
     files: dict[str, Path] = {PROMPT_FILE: prompt_file}
     image_name = ""
     if order.image:
-        source = Path(order.image)
+        source = Path(order.image).expanduser()
         if not source.is_file():
             raise CoverError(f"生图结果 {show(source)} 找不到。把生图工具保存的图片路径写对。")
         files[GENERATED_IMAGE] = source

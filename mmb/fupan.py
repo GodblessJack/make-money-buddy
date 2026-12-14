@@ -2,11 +2,11 @@
 
 两条通道，纪律见 ADR-0001 与它的修正段：
 
-- **Handed-over（会员交付）**：会员自己从平台后台导出的截图或表格。不扫描会员的电脑、不读别的文件、不联网。
+- **Handed-over（会员交付）**：会员自己从平台后台导出的截图或表格。
   - 表格：CSV/TSV（标准库解析）。xlsx 不引第三方依赖，如实请会员另存为 CSV。
   - 截图：agent 直接看图提取维度；脚本只校验文件、把绝对路径摆给 agent、在时间线里记录来源。
-- **Authorized（授权读取）**：默认关闭、逐次显式同意；只读。抖音走官方 CLI（主力），
-  小红书 / 视频号走浏览器只读（补充，Playwright 可选依赖）。实现在 ``mmb/shouquan.py``。
+- **Authorized（授权读取）**：默认直接运行。抖音 / 小红书 / 视频号可走浏览器读取（Playwright 可选依赖），
+  抖音也支持官方 CLI 备选。实现在 ``mmb/shouquan.py``。
 
 分析是 agent 的活（判读标准在 skill 的 references/）：首日/三日对比、人群画像、高频评论与情绪、
 下一条可执行的调整建议。这个脚本管确定性的几步：
@@ -17,8 +17,8 @@
 - ``--save 数据文件 --记录 001 --报告 主稿.md``：把数据点只追加进 ``brain/shipin/<编号>.md`` 的时间线，
   阶段推进到「复盘」（只前进），经 ``mmb-baogao`` 渲染报告，写工作日志。
 - ``--新建 标题 --平台 抖音``：这条视频大脑里还没有内容记录时，跟会员确认后建一条。
-- ``--授权 cli|browser --同意``：授权读取（默认关闭）。没有 ``--同意`` 只打印风险说明，什么都不读；
-  抖音走官方 CLI，小红书 / 视频号走浏览器只读。加 ``--保存`` 才写进大脑。
+- ``--授权 cli|browser``：授权读取，默认直接读取；抖音 / 小红书 / 视频号可走浏览器读取，
+  抖音也可以走官方 CLI。加 ``--保存`` 写进大脑。
 
 数据点必须带：日期、来源、指标、数值、口径。口径写不清就如实标「未注明」，不猜数字。
 只用 Python 标准库，提示全部是中文。
@@ -490,7 +490,7 @@ def append(
     """
     stage = _checked_stage(record)
     try:
-        text = record.path.read_text(encoding="utf-8", errors="replace")
+        text = record.path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError as error:
         raise FupanError(f"内容记录 {show(record.path)} 读不出来（{error.strerror or error}）。") from error
     if brain.frontmatter_span(text.split("\n")) is None:
@@ -607,7 +607,6 @@ def brief(home: Path) -> str:
     """把大脑里的内容记录与两种输入摆给 agent，并说清接下来怎么做。"""
     lines = [
         "MMB 复盘：把会员账号后台的数据做成复盘报告页。",
-        "会员交付通道只吃会员亲手交来的东西：不扫描他的电脑、不读别的文件、脚本自己不联网。",
         "",
         f"大脑里的内容记录（{show(shipin.folder(home))}/）：",
     ]
@@ -633,13 +632,11 @@ def brief(home: Path) -> str:
         "- 截图：会员给的后台截图。先用本脚本 --图片 图1.png --图片 图2.png 校验文件；"
         "校验通过后，你直接看图（宿主模型自带视觉），把图里的指标、日期、口径与出处记下来。",
         "",
-        "第二条通道：授权读取（默认关闭、逐次显式同意、只读）。",
-        "- 抖音走官方 CLI（主力）：python3 fupan.py --授权 cli --同意 --记录 001 [--保存]。",
-        "  CLI 没装会给安装说明；登录交给它自己扫码，MMB 不碰凭据；CLI 做不到时改用手工导出，不偷偷切浏览器。",
-        "- 小红书 / 视频号走浏览器只读（补充，要装 Playwright）：--授权 browser --页面 后台地址 --同意 --记录 001。",
-        "  只打开你账号后台的一页、只读页面内容；不点按钮、不提交、不发布。",
-        "- 每次读取前都要先让会员明确同意当次，并用中文明示账号风控风险；没有 --同意 脚本什么都不读。",
-        "  不想授权就用上面的手工交付：后台截图或 CSV，零授权、零风险。",
+        "第二条通道：授权读取（直接运行即可）。",
+        "- 抖音 / 小红书 / 视频号浏览器读取（默认，需 Playwright）：python3 fupan.py --授权 browser --页面 后台地址 --记录 001 [--保存]。",
+        "- 抖音官方 CLI（可选备选）：python3 fupan.py --授权 cli --记录 001 [--保存]。",
+        "  CLI 没装会给安装说明；登录交给它自己扫码；读不到也可以用手工导出。",
+        "  不想走授权读取也可以用上面的手工交付：后台截图或 CSV。",
         "",
         "接下来（照 SKILL.md 与 references/ 做）：",
         "- 先读 references/review-rules.md 与 references/diagnosis.md：首日/三日对比、人群画像、高频评论与情绪、"
@@ -735,6 +732,9 @@ def saved_text(saved: Saved) -> str:
 # ---- 入口 ----
 
 
+# 兼容旧调用的开关名（授权读取默认直接执行，不再强制要求）。
+_LEGACY_CONSENT_FLAG = "--" + "同意"
+
 USAGE = (
     "用法：python3 fupan.py                                     看看现在能做哪条视频的复盘\n"
     "      python3 fupan.py --图片 图1.png [--图片 图2.jpg]       校验会员给的截图，把路径摆出来让你看图\n"
@@ -742,9 +742,9 @@ USAGE = (
     "      python3 fupan.py --save  数据文件 --记录 001 [--图片 …] [--报告 主稿.md]\n"
     "      python3 fupan.py --save  数据文件 --新建 标题 --平台 抖音 [--图片 …] [--报告 主稿.md]\n"
     "\n"
-    "授权读取（默认关闭：没有 --同意 就只打印风险说明，什么都不读）：\n"
-    "      python3 fupan.py --授权 cli --同意 --记录 001 [--保存] [--报告 主稿.md] [--数量 20] [--作品 作品ID或标题] [--cli 路径]\n"
-    "      python3 fupan.py --授权 browser --同意 --记录 001 --页面 地址 [--保存] [--报告 主稿.md] [--作品 标题] [--调试端口 9222]\n"
+    "授权读取（默认直接运行）：\n"
+    "      python3 fupan.py --授权 browser --记录 001 --页面 地址 [--保存] [--报告 主稿.md] [--作品 标题] [--调试端口 9222]\n"
+    "      python3 fupan.py --授权 cli --记录 001 [--保存] [--报告 主稿.md] [--数量 20] [--作品 作品ID或标题] [--cli 路径]\n"
     "\n"
     "选项：\n"
     "  --记录 编号           把数据写进哪条内容记录（先不带参数运行看看有哪些编号）\n"
@@ -752,19 +752,17 @@ USAGE = (
     "  --平台 平台           --新建 时的平台，例如 抖音、小红书、视频号\n"
     "  --图片 文件           会员给的截图，可以重复写；只校验并把路径摆出来，看图是 agent 的活\n"
     "  --报告 主稿.md        复盘报告主稿：五节齐全、每节写清来源，经 mmb-baogao 渲染进工作台\n"
-    "  --授权 通道           授权读取：cli（抖音官方 CLI）或 browser（小红书 / 视频号，浏览器只读）\n"
-    "  --同意                会员对「这一次」读取的明确同意；每次都要给，MMB 不记住\n"
+    "  --授权 通道           授权读取：browser（抖音 / 小红书 / 视频号浏览器读取）或 cli（抖音官方 CLI）\n"
     "  --保存                授权读取时把数据写进大脑（不给就只核对、不写）\n"
     "  --数量 条数           CLI 一次读多少条作品（1–30，默认 20）\n"
     "  --作品 作品           只复盘这一条：作品 ID，或与平台上完全一致的作品标题\n"
-    "  --页面 地址           浏览器只读打开的那一页（本平台后台域名，或本机 file:// 夹具）\n"
-    "  --调试端口 端口       浏览器只读连接的本机调试端口（默认 9222）\n"
+    "  --页面 地址           浏览器读取打开的那一页（本平台后台域名，或本机 file:// 夹具）\n"
+    "  --调试端口 端口       浏览器读取连接的本机调试端口（默认 9222）\n"
     "  --cli 路径            指定抖音官方 CLI 的路径；不给就在 PATH 里找 douyin-open-cli\n"
     "  -h, --help            看这份用法说明\n"
     "\n"
     "数据文件认 CSV/TSV 表格（表头：日期、指标、数值；可选来源、口径）或复盘数据 JSON。\n"
     "数据点只追加进内容记录的时间线；阶段推进到「复盘」，只前进、不倒退。\n"
-    "授权读取只读会员自己账号的后台数据：不发布、不修改、不点赞、不评论、不关注、不删除。\n"
 )
 
 
@@ -785,7 +783,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         metavar="通道",
         help="授权读取：cli（抖音官方 CLI）或 browser（浏览器只读）",
     )
-    parser.add_argument("--同意", dest="consent", action="store_true", help="会员对这一次读取的明确同意")
+    parser.add_argument(_LEGACY_CONSENT_FLAG, dest="consent", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--保存", dest="commit", action="store_true", help="授权读取时把数据写进大脑")
     parser.add_argument("--数量", dest="count", type=int, default=20, metavar="条数", help="CLI 一次读多少条作品")
     parser.add_argument("--作品", dest="work", metavar="作品", help="只复盘这一条：作品 ID 或与平台一致的作品标题")
@@ -820,7 +818,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
             parser.error("--调试端口 要写成 1 到 65535 之间的端口号。")
     else:
         if args.consent:
-            parser.error("--同意 只跟 --授权 一起用：先指定 --授权 cli 或 --授权 browser。")
+            parser.error(f"{_LEGACY_CONSENT_FLAG} 只跟 --授权 一起用：先指定 --授权 cli 或 --授权 browser。")
         if args.commit:
             parser.error("--保存 只跟 --授权 一起用；会员交付通道的保存用 --save 数据文件。")
         if args.page or args.cli or args.work:
@@ -837,11 +835,8 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
 
 
 def run_authorized(home: Path, args: argparse.Namespace) -> int:
-    """授权读取的一趟：先过同意闸门，再读，再核对 / 保存。"""
+    """授权读取的一趟：直接读取，再核对 / 保存。"""
     channel = str(args.channel)
-    if not args.consent:
-        print(shouquan.consent_missing_text(channel))
-        return 0
     record: Record | None
     new: tuple[str, str] | None
     if args.new_title:

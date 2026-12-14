@@ -83,9 +83,9 @@ def add_awesome(root: Path, out: list[dict[str, Any]]) -> None:
             "poster": None,
             "video": None,
             "path": f"templates/{tdir.name}" if usable else None,
-            "note": ("含 SPEC 与 HyperFrames 时间线源码，可直用（先跑源码直用三步修复）。" if usable
-                     else "含 SPEC 与演示页源码，但不是 HyperFrames 结构，照 SPEC 重建。") if code
-                    else "仅 SPEC（prompt.md），无源码，照 SPEC 重建。",
+            "note": ("现成工程模板：含提示词与 HyperFrames 时间线源码，可直用（先跑源码直用三步修复）。" if usable
+                     else "提示词模板：含提示词与演示页源码，但不是 HyperFrames 结构，照提示词重建。") if code
+                    else "提示词模板：仅提示词（prompt.md），无源码，照提示词重建。",
         })
 
 

@@ -17,6 +17,7 @@ from typing import Any
 
 from .manifest import read_version
 from .redact import scrub
+from .usage import entry_command
 
 # 查的时候等 GitHub 最多这么久：新开对话时的检查不能把会员卡住。
 CHECK_SECONDS = 6
@@ -34,12 +35,13 @@ UNREACHABLE = "unreachable"  # 连不上 GitHub
 NOT_GIT = "not-git"  # 这份 MMB 不是用 git 管着的
 
 # 新开对话时查到有新版本，递给 AI 的提醒。命令跟告诉会员的写法一样（在仓库目录下运行），并说清仓库在哪：
-# 不把带绝对路径的整条命令塞给 AI——Windows 上没有 python3，路径里有空格时 AI 照抄容易跑不起来。
-UPDATE_NOTE = (
-    "【MMB 更新提醒】GitHub 上有了新的提交，会员这份 MMB 可以升级（会员现在是 {version}；仓库在 {repo}）。"
-    "用一句话告诉会员：MMB 有新版本，要不要现在升级？会员同意，就在这个仓库目录下运行 python3 install.py update，"
-    "把结果转告会员；不同意就不打扰，以后再说。不用向会员提起这条提醒本身。"
-)
+# 不把带绝对路径的整条命令塞给 AI——路径里有空格时 AI 照抄容易跑不起来。
+def note(version: str, repo: Path) -> str:
+    return (
+        "【MMB 更新提醒】GitHub 上有了新的提交，会员这份 MMB 可以升级（会员现在是 {version}；仓库在 {repo}）。"
+        "用一句话告诉会员：MMB 有新版本，要不要现在升级？会员同意，就在这个仓库目录下运行 {entry}，"
+        "把结果转告会员；不同意就不打扰，以后再说。不用向会员提起这条提醒本身。"
+    ).format(version=version, repo=repo, entry=entry_command("update"))
 
 
 class GitTrouble(Exception):
@@ -164,10 +166,10 @@ def say(fresh: Freshness, repo: Path) -> str:
     if fresh.state == LATEST:
         return f"Make Money Buddy 已是最新（版本 {read_version(repo)}）。"
     if fresh.state == AVAILABLE:
-        return f"Make Money Buddy 有新版本可以升级：你现在是 {read_version(repo)}。运行 python3 install.py update 就会升级。"
+        return f"Make Money Buddy 有新版本可以升级：你现在是 {read_version(repo)}。运行 {entry_command('update')} 就会升级。"
     if fresh.state == UNREACHABLE:
         return (
-            f"没能查到有没有新版本：{fresh.detail}。不影响使用；网络好了再运行 python3 install.py update --check。"
+            f"没能查到有没有新版本：{fresh.detail}。不影响使用；网络好了再运行 {entry_command('update --check')}。"
         )
     if fresh.detail:  # 说得上原因的，比如这台电脑上没有 git：照实说
         return f"没法自动查、自动升级：{fresh.detail}。装好 git 之后，重新运行一次安装命令。"
@@ -203,13 +205,13 @@ def greet_on_start(home: Path, repo: Path) -> str:
     stamp(home)
     if check(repo).state != AVAILABLE:
         return ""
-    return UPDATE_NOTE.format(version=read_version(repo), repo=repo)
+    return note(read_version(repo), repo)
 
 
 def no_upgrade(fresh: Freshness, repo: Path) -> str:
     """会员要升级、可是升不了（或者本来就是最新）时说的话。"""
     if fresh.state == UNREACHABLE:
-        return f"没有升级：{fresh.detail}。不影响使用；网络好了再运行 python3 install.py update。"
+        return f"没有升级：{fresh.detail}。不影响使用；网络好了再运行 {entry_command('update')}。"
     return say(fresh, repo)
 
 
@@ -231,7 +233,7 @@ def run(repo: Path, check_only: bool, relink: Callable[[], int]) -> int:
         # 拉到一半 git 卡住被收掉、或者中途不见了：仓库可能动了一半，说清怎么看、怎么办
         print(
             f"没有升级：拉取新版本的时候 git 没跑完（{trouble}）。"
-            "先运行 python3 install.py check 看一眼现在的状态；网络好了再运行一次 python3 install.py update。"
+            f"先运行 {entry_command('check')} 看一眼现在的状态；网络好了再运行一次 {entry_command('update')}。"
         )
         return 1
     if pulled.returncode != 0:

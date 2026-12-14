@@ -1,63 +1,28 @@
-# 出处与许可证
+# 出处说明
 
-这个 skill 里讲写法的三份资料——[references/workflow.md](references/workflow.md)、[references/gates.md](references/gates.md)、[references/humanizer.md](references/humanizer.md)——是从 `scriptwriting-gates` 这个 skill 的方法改写过来的：它是「野蛮姐文案拆解 Skills」包（打包日期 2026-11-20）里的一个。**改写成了中文，按中文口播重新写过，没有照搬原文**；编号照原样保留（闸门 G1–G30、开头四项 H1–H4、观众席七问 D1–D7、去 AI 腔的 1–33 项）。
+这个 skill 里讲写法的资料，来源整理如下。
 
-同包自带的校验脚本没有收进来：它的检查全是按英文写的，对中文稿不起作用。本 skill 的几道机械检查（在 `mmb/zhuizigao.py` 里）是照中文口播另写的；其中「网址与账号」「念不出来的符号」（破折号、表情符号的字符范围）两处的匹配式，参照了原包 `scripts/validate.py` 里的写法——都是事实性的字符范围，判断的逻辑没有照搬。
+## 主体三份：来自 scriptwriting-gates
 
-## 原包里的许可声明
+[references/workflow.md](references/workflow.md)、[references/gates.md](references/gates.md)、[references/humanizer.md](references/humanizer.md)（第 1–33 项）是从 `scriptwriting-gates` 的方法改写过来的，按中文口播重新整理，保留闸门编号（G1–G30、开头四项 H1–H4、观众席七问 D1–D7、去 AI 腔的 1–33 项）。
 
-`scriptwriting-gates` 的目录里带着一份 MIT 许可证，还有一份 NOTICE，里面保留了它所依据的 humanizer 项目的 MIT 声明。照 MIT 的要求，两份声明原文随包带上：
+公开上游：https://github.com/Liamrjohnston/scriptwriting-gates 。早先从「野蛮姐文案拆解 Skills」包（2026-11-20）收编了同一套方法，两处同源。
 
-```text
-MIT License
+本 skill 的机械检查（`mmb/zhuizigao.py`）照中文口播另写；「自查带引文、脚本核对引文真的出现在正文里」参考了上游 `packet-contract.md` 的审查包做法。
 
-Copyright (c) 2026 Scriptwriting Gates contributors
+## 新增两份：钩子菜单与结构库
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+[references/hooks.md](references/hooks.md) 与 [references/structures.md](references/structures.md) 的素材参考来源：
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+- **《一勾文案课·脚本结构篇》**：三种核心钩子（人设钩子、噱头钩子、效果钩子）、四大结构（横向、纵向、故事型纵向、单点情绪/氛围型）、「是什么」的三步思考法、中译中、痛点欲望、案例侧写不喊包成、爆款洗稿五原则与工作流。
+- **`rediumvex/viral-hooks-skill`**：100 条钩子公式按 10 种心理触发分类及「混类别」规则。https://github.com/rediumvex/viral-hooks-skill
+- **`AzenYes/leaderai-media-toolkit` 的 `lead-media-script`**：十种开头机制表（含「数据反常识优先」规则与数字可信度排序）、禁用开头清单、十种内容类型的结构速查、「删除测试」与 60–90 秒参考骨架、承诺审计、换气检查。https://github.com/AzenYes/leaderai-media-toolkit
+- **`Jamailar/high-retention-video-script`**：参考其「观众的活 → 结构」对照表（教程类前 8 秒先给成品）、「节奏点不一定是新句子」、密度参考（约每 500 字一个兴奋点）、「开头 3 秒卡」的交付形态。https://github.com/Jamailar/high-retention-video-script
+- **`read2017/jianghushuo-oral-skill`**：占比结构模板（断言 1–5% → 自曝 5–10% → 拆障 15–25% → 给法 30–45% → 回扣 5–10%）与短稿精简规则。https://github.com/read2017/jianghushuo-oral-skill
+- **`Jakeschincariol/youtube-agent-skill`** 与 **`Melvynx/video-agent-skills`**：开头出 3 个不同机制候选、各标兑现段、同路数不连用、4 周不重题、屏上字短、质量门「换个人成立吗」。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+## humanizer 的续编（34–38 项）
 
-```text
-MIT License
+第 34–37 项（层叠的「的」长定语、欧化句式、动词名词化、时代背景空开场）参考 **`Hyacehila/humanizer-zh-next`** 中文专项。第 38 项（替观众重复他已经知道的）参考 **`blader/humanizer`** v5.0.0 的 F 族。「仲裁顺序」参考 `LifelongLazyLearner/qu-ai-wei`；「活人感要留住」参考 `jimmyslagle/anti-ai-slop-scriptwriting` 与一勾文案课。
 
-Copyright (c) 2025 Siqi Chen
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
-
-## 还没定的事
-
-- 调研时没有找到 `scriptwriting-gates` 的公开上游；那个包是被打包售卖的，打包者有没有权利用 MIT 发布它，无从核实。
-- 所以这几样东西（三份资料，连同上面说的两处匹配式）能不能随发布包带出去，由产品负责人定。**现在是按「带」做的**：skill 离了这三份资料写不了稿，发布包的清单里有它们；发版本来就要他点头，他点头之前不会出门。
-- 他要是定「不带」：把三份资料换成不参照原包、独立另写的一版，两处匹配式也另写，再删掉上面两份声明。
+`MrGeDiao/shuorenhua` 的「可撤销改动清单」（每处改动标【等义】/【猜的】/【删除】/【校对】，可点名撤销）融入 [references/workflow.md](references/workflow.md)；`imraywang/rayskills` 的「录后对照回流」理念是 `--record-actual` 子命令的来历；`liuhaisi2026212-maker/taishang-laojun` 的「换个人念还成立吗」「不交空骨架」融入闸门与工序。

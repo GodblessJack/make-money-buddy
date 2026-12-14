@@ -312,6 +312,7 @@ PAGE = r"""<!DOCTYPE html>
  .brand{color:var(--mut);font-size:12px;margin-top:4px}
  .legend{display:flex;gap:14px;margin-top:10px;font-size:12px;color:var(--mut);flex-wrap:wrap}
  .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+ .libnote{margin-top:6px;font-size:12px;color:var(--mut)}
  .l1 i{background:var(--ac)} .l2 i{background:#d4a72c} .l3 i{background:var(--ok)}
  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;padding:20px;max-width:1500px;margin:0 auto}
  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;position:relative;text-align:left;color:inherit;font:inherit;width:100%}
@@ -357,7 +358,8 @@ PAGE = r"""<!DOCTYPE html>
  <h1>给这条需求选一个方向</h1>
  <div class="req" id="req"></div>
  <div class="brand" id="brand"></div>
- <div class="legend"><span class="l1"><i></i>推荐</span><span class="l3"><i></i>可直接用（官方/源码直用）</span><span class="l2"><i></i>照 SPEC 重建</span></div>
+ <div class="legend"><span class="l1"><i></i>推荐</span><span class="l3"><i></i>现成工程模板（官方/源码直用，直接套用）</span><span class="l2"><i></i>提示词模板（照提示词重建）</span></div>
+ <div class="libnote">共 37 条模板：14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示页 15 条 + 仅提示词 8 条）。</div>
 </header>
 <div id="grid"></div>
 <div class="sheet" id="sheet">
@@ -533,7 +535,7 @@ PAGE = r"""<!DOCTYPE html>
         th.appendChild(el("span", "badge rec", "推荐"));
       }
       var srcTag = "";
-      var srcText = "仅 SPEC";
+      var srcText = "仅提示词";
       if (c.source && c.source.indexOf("HyperFrames") >= 0) {
         srcTag = "awesome";
         srcText = "官方 · 直接套";
@@ -542,7 +544,7 @@ PAGE = r"""<!DOCTYPE html>
         srcText = "源码直用";
       } else if (c.code) {
         srcTag = "spec";
-        srcText = "照 SPEC 重建";
+        srcText = "提示词模板";
       }
       th.appendChild(el("span", "badge src " + srcTag, srcText));
       card.appendChild(th);

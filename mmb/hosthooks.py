@@ -2,6 +2,7 @@
 
 合并进会员已有的设置，不覆盖；改之前先备份；读不懂的文件不碰；只认、只改 MMB 自己写的那几条。
 Claude Code 读 ~/.claude/settings.json，Codex 读 ~/.codex/hooks.json，里面都是 hooks → 事件 → 若干组。
+Codex 的钩子在 Windows 上默认由 PowerShell 执行（pwsh 优先，其次 powershell.exe，最后才退回 cmd.exe）。
 """
 
 from __future__ import annotations
@@ -65,8 +66,12 @@ HOOKS: tuple[Hook, ...] = (
     # 新开一次对话：顺手问一句 GitHub 有没有新版本，要联网，多等一会儿
     Hook("SessionStart", "watch --event start", 20, probed=False),
     # 一轮对话结束时：最后的话像是没做成，就拦一下，让 AI 先诊断、把问题解决了再收尾。
-    # 只装进 Claude Code：Codex 上这一下拦不拦得住还没核实，不装。
-    Hook("Stop", "watch --event stop", 5, homes=("claude-code",)),
+    # 两个宿主都装。Codex 0.174.0 的 Stop 输出认 decision: block + reason
+    # （见 docs/research/2026-12-13-宿主适配补充核实.md）。改这条时三条规矩不能破：
+    # 1. Stop 分支不能输出纯文字——Codex 会判成失败，只在拦的时候输出那个 JSON；
+    # 2. 不能加 hookSpecificOutput / additionalContext / 别的字段——Codex 整段解析失败；
+    # 3. stop_hook_active 的检查必须留着——Codex 没有连续拦截上限，它是唯一的护栏。
+    Hook("Stop", "watch --event stop", 5, homes=("claude-code", "codex")),
 )
 
 # 装上监工时跟会员说清楚它看什么、不存什么。
@@ -134,17 +139,28 @@ def wanted(repo: Path, harness: str) -> dict[str, dict[str, Any]]:
     }
 
 
+def probe_shells(command: str, platform: str | None = None) -> list[list[str]]:
+    """试运行这条命令时要依次交给哪些 shell。
+
+    返回全部候选；probe() 按顺序逐个试，这台电脑上找不到的跳过，找得到却跑不通就算失败。
+    Windows 上 Codex 默认用 PowerShell（pwsh 优先，其次 powershell.exe，最后才退回 cmd.exe），
+    所以候选是 cmd → powershell → pwsh 三条；别处是 sh -c。
+    """
+    if (platform or sys.platform) == "win32":
+        return [
+            ["cmd.exe", "/C", command],
+            ["powershell", "-NoProfile", "-Command", command],
+            ["pwsh", "-NoProfile", "-Command", command],
+        ]
+    return [["sh", "-c", command]]
+
+
 def probe(command: str) -> str:
     """把这条命令照 AI 软件的做法交给 shell 试跑一遍（不递输入）。正常时它安静地返回 0。
 
     返回「为什么不正常」；正常返回空字符串。
     """
-    shells: list[list[str]] = (
-        [["cmd.exe", "/C", command], ["powershell", "-NoProfile", "-Command", command]]
-        if sys.platform == "win32"
-        else [["sh", "-c", command]]
-    )
-    for prefix in shells:
+    for prefix in probe_shells(command):
         if shutil.which(prefix[0]) is None:
             continue  # 这台电脑上没有这种 shell
         try:
@@ -319,11 +335,13 @@ def set_up(repo: Path, present: set[str], report: Report) -> None:
             continue
         trouble = trouble_with(should, home.key)
         if trouble:
+            from .usage import entry_command  # 只为这一处提示；这个文件另有一张票在改别的区域
+
             report.problems.append(
                 Problem(
                     f"{home.name}：监工没装上——{trouble}",
                     f"不影响别的功能；在 {home.name} 里用得不顺时，直接说「诊断」。也可以把这个情况反馈给我们"
-                    "（运行 python3 install.py feedback --install）。",
+                    f"（运行 {entry_command('feedback --install')}）。",
                 )
             )
             continue
@@ -347,6 +365,11 @@ def set_up(repo: Path, present: set[str], report: Report) -> None:
                 report.notes.append(f"{home.name}：{STOPS_TURN}")
     if touched:
         report.notes.append(WHAT_IT_DOES)
+        for home in HOOK_HOMES:
+            if home.key not in present:
+                report.notes.append(
+                    f"{home.name}：这次没找到它的配置目录，监工没装；以后装了 {home.name}，运行一次安装命令就能把监工装上"
+                )
         for harness in harness_table.HARNESSES:
             if harness.key not in {home.key for home in HOOK_HOMES}:
                 report.notes.append(f"{harness.name}：这个 AI 软件里没有监工——用得不顺时可以直接叫「诊断」")
@@ -378,26 +401,39 @@ def take_down(report: Report) -> None:
             report.changes.append(f"{home.name}：已移除监工")
 
 
-def codex_side(spot: Path, found: Mapping[str, list[dict[str, Any]]]) -> str:
-    """Codex 那边的状态：会员信任了监工没有。
+def trusted_tail(text: str, tail: str) -> bool:
+    """config.toml 里有没有这条监工的信任记录。
 
-    Codex 0.174.0 起，新加的钩子要会员本人在启动时的「Hooks need review」里信任了才会跑；
-    信任的记录写在 config.toml 的 [hooks.state."file:<hooks.json 的位置>:<事件>:<第几组>:<组里第几个>"] 下。
-    这里只看挂在「每收到会员一句话」上的那一条。
+    Codex 0.174.0 起，新加的钩子要会员本人在「Hooks need review」里信任了才会跑；
+    信任的记录写在 [hooks.state."file:<hooks.json 的位置>:<事件>:<第几组>:<组里第几个>"] 下，
+    Codex 自己写的时候可能是表写法，也可能是点号写法，两种都认。
+    """
+    as_table = re.search(r"(?ms)^\[hooks\.state\.[^\n]*" + re.escape(tail) + r'"\][ \t]*$(.*?)(?=^\[|\Z)', text)
+    if as_table is not None and re.search(r"(?m)^\s*trusted_hash\s*=", as_table.group(1)) is not None:
+        return True
+    return re.search(r"(?m)^\s*hooks\.state\.[^\n]*" + re.escape(tail) + r'"\.trusted_hash\s*=', text) is not None
+
+
+def codex_side(spot: Path, found: Mapping[str, list[dict[str, Any]]]) -> str:
+    """Codex 那边的状态：会员把该有的监工都信任了没有。
+
+    把 hooks_for("codex") 里每个事件都查一遍：装了 Stop 以后，会员在「Hooks need review」里
+    可能只信任其中一条，只看第一条会误报「已信任」。一条都还没装时返回空字符串。
     """
     text = read_codex_config()
     if codex_hooks_off(text):
         return "Codex 的钩子功能被关掉了——想用监工，在终端运行：codex features enable hooks"
-    where = where_ours(spot, HOOKS[0].event)
-    if where is None:
+    installed = [(hook.event, where_ours(spot, hook.event)) for hook in hooks_for("codex") if found.get(hook.event)]
+    if not installed:
         return ""
-    tail = f":{event_label(HOOKS[0].event)}:{where[0]}:{where[1]}"
-    as_table = re.search(r"(?ms)^\[hooks\.state\.[^\n]*" + re.escape(tail) + r'"\][ \t]*$(.*?)(?=^\[|\Z)', text)
-    trusted = as_table is not None and re.search(r"(?m)^\s*trusted_hash\s*=", as_table.group(1)) is not None
-    trusted = trusted or re.search(r"(?m)^\s*hooks\.state\.[^\n]*" + re.escape(tail) + r'"\.trusted_hash\s*=', text) is not None
-    if trusted:
+    untrusted = [
+        event
+        for event, where in installed
+        if where is None or not trusted_tail(text, f":{event_label(event)}:{where[0]}:{where[1]}")
+    ]
+    if not untrusted:
         return "Codex 那边已信任它"
-    return f"Codex 那边还没信任它（{TRUST_IN_CODEX}）"
+    return f"Codex 那边还有 {len(untrusted)} 条没信任（{TRUST_IN_CODEX}）"
 
 
 def event_label(event: str) -> str:
@@ -435,14 +471,18 @@ def status_lines(repo: Path) -> list[str]:
             lines.append(f"{label}：{show(spot)} 读不懂，说不清在不在")
             continue
         should = wanted(repo, home.key)
-        if not found:
+        installed = any(found.values())
+        current = installed and all(found.get(event) == [entry] for event, entry in should.items())
+        if not installed:
             line = f"{label}：没装——运行一次安装命令就会装上；不装也能自己叫「诊断」"
-        elif all(found.get(event) == [entry] for event, entry in should.items()):
+        elif current:
             line = f"{label}：已装上"
         else:
             line = f"{label}：装过，但跟现在这份 MMB 对不上（仓库挪过位置，或者还是老版本的监工）——运行一次安装命令就会更新"
-        if home.key == "codex" and found:
+        if home.key == "codex" and installed:
             side = codex_side(spot, found)
-            line = f"{label}：已在配置里；{side}" if side else line
+            if side:
+                # 跟现在这份 MMB 对不上时保留那句提示，不要把「缺了哪条」盖掉
+                line = f"{label}：已在配置里；{side}" if current else f"{line}；{side}"
         lines.append(line)
     return lines

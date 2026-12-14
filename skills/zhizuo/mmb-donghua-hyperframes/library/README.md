@@ -1,10 +1,10 @@
 # 模板索引来源
 
-`index.jsonl` 一行一条整片模板，共 37 条，由 `scripts/build_index.py` 从两个来源生成：
+`index.jsonl` 一行一条整片模板，共 37 条（**14 条现成工程模板 + 23 条提示词模板**），由 `scripts/build_index.py` 从两个来源生成：
 
 | 来源 | 条数 | 说明 |
 | --- | --- | --- |
-| awesome-hyperframes-prompt（GitHub，MIT 仓库） | 28 | 20 条带 `index.html`：其中 5 条是 HyperFrames 时间线结构（`usable: true`，跑「源码直用三步修复」后可直用）；15 条只是演示页，照 `prompt.md` 的 SPEC 重建；另 8 条仅 SPEC |
+| awesome-hyperframes-prompt（GitHub，MIT 仓库） | 28 | 5 条是 HyperFrames 时间线结构（`usable: true`，跑「源码直用三步修复」后可直用，算**现成工程模板**）；其余 23 条是**提示词模板**：15 条带演示页（照 `prompt.md` 的提示词重建），8 条仅提示词 |
 | HyperFrames 官方整片广告模板（注册表 `ad-template`） | 9 | `install` 字段给出 `npx hyperframes add <名字>`；实测全部挂载后通过（notes-reveal 的布局遮挡报错时点敏感，复跑通过） |
 
 以上为 2026-12-12 全量实测结论，复跑用 `scripts/test_templates.py`。

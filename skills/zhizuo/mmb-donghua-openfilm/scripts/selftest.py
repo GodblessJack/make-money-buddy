@@ -180,7 +180,7 @@ def openfilm(project: Path, *args: str, timeout: float = 3600.0) -> subprocess.C
         return None
     (project / ".openfilm").mkdir(exist_ok=True)
     (project / ".openfilm" / "opened").touch()
-    return subprocess.run([npx, "-y", "openfilm@latest", *args], cwd=project, capture_output=True, text=True, errors="replace", check=False, timeout=timeout)
+    return subprocess.run([npx, "-y", "openfilm@latest", *args], cwd=project, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=timeout)
 
 
 def main(argv: list[str] | None = None) -> int:

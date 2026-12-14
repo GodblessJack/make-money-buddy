@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -71,11 +73,25 @@ def check_ffmpeg() -> dict[str, Any]:
     return {"ok": code == 0, "status": "可用", "detail": first, "fix": ""}
 
 
+def npx_cache_dirs(platform: str, environ: Mapping[str, str], home: Path, npm_cache: str | None) -> tuple[Path, ...]:
+    """npx 的缓存可能在哪：npm 自己报的优先；拿不到再按系统兜底。只算位置，不联网。"""
+    if npm_cache and npm_cache.strip():
+        return (Path(npm_cache.strip()) / "_npx",)
+    fallbacks: list[Path] = []
+    if platform == "win32":
+        local = environ.get("LOCALAPPDATA")
+        if local:
+            fallbacks.append(Path(local) / "npm-cache" / "_npx")
+    fallbacks.append(home / ".npm" / "_npx")
+    return tuple(fallbacks)
+
+
 def find_openfilm() -> str | None:
     """本机有没有缓存的 OpenFilm：全局命令、npm 全局包、或 npx 的缓存里。只看本机，不联网。"""
     hit = shutil.which("openfilm")
     if hit:
         return hit
+    npm_cache: str | None = None
     npm = shutil.which("npm")
     if npm:
         code, out = _run([npm, "root", "-g"], timeout=10.0)
@@ -83,10 +99,14 @@ def find_openfilm() -> str | None:
             packaged = Path(out.splitlines()[0]) / "openfilm" / "package.json"
             if packaged.is_file():
                 return str(packaged)
-    cache = Path.home() / ".npm" / "_npx"
-    if cache.is_dir():
-        for packaged in sorted(cache.glob("*/node_modules/openfilm/package.json")):
-            return str(packaged)
+        # Windows 上 npm 的缓存默认在 %LOCALAPPDATA%\npm-cache，不在 ~/.npm：先问 npm 自己。
+        code, out = _run([npm, "config", "get", "cache"], timeout=10.0)
+        if code == 0 and out:
+            npm_cache = out.splitlines()[0].strip() or None
+    for cache in npx_cache_dirs(sys.platform, os.environ, Path.home(), npm_cache):
+        if cache.is_dir():
+            for packaged in sorted(cache.glob("*/node_modules/openfilm/package.json")):
+                return str(packaged)
     return None
 
 

@@ -1,17 +1,18 @@
 """下载：一条公开分享链接 → 本地视频 + 统一元数据。一个入口，内部按内容平台适配。
 
-这个版本是**合规骨架**，只做能在离线状态下验证的三件事：
+两条路：
 
-- 解析公开分享链接，认出平台与作品 ID；短链与推荐流不接，也不发任何网络请求。
-- 校验下载回来的媒体：拒绝推荐流页、占位动画、错误作品 ID，以及时长/编码/尺寸异常的媒体。
-- 维护统一元数据契约 ``platform / content_id / author / metrics / media``——下游拆解只认这一份。
+- **解析与校验（离线骨架）**：解析公开分享链接，认出平台与作品 ID；校验下载回来的媒体，
+  拒绝占位动画、错误作品 ID、时长/编码/尺寸异常；维护统一元数据契约
+  ``platform / content_id / author / metrics / media``——下游拆解只认这一份。
+- **实际下载（票 41 / 票 45）**：``download <url> --out <dir>`` 把三平台真实下载收编进
+  ``mmb/xiazai_platforms.py``——抖音默认优先走免登录 SSR 分享页无水印直下（失败自动退回
+  Playwright 访客浏览器直抓与 yt-dlp）、小红书免登录纯 Python 解析、视频号走 Playwright
+  专用浏览器窗口、B站/直链走 yt-dlp，全部跨 Linux/macOS/Windows。
 
-真正的下载交给**会员自己安装的外部工具**（例如 yt-dlp、XHS-Downloader）。本包不带任何外部下载工具，
-不复制第三方源码；GPL 工具只按「会员自装的外部程序」对待。平台的登录墙、验证码与反爬一律不绕过：
-挡着就如实说明、降级让会员保存到本地再来。
-
-凭据纪律：不读取、不导出、不保存会员浏览器里的 Cookie、会话或令牌；带 token 的查询参数与临时直链
-在离开输入的那一刻就被剥掉，落盘前再统一过一遍 ``redact``。
+元数据与工具边界：``download.json`` 落盘前剥掉无关临时查询串并过 ``redact``，保持元数据干净；
+外部程序（yt-dlp / ffmpeg / 浏览器）按本机自装检测与调用，缺了给中文安装指引；所有自动路径
+都走不通时，用中文大白话请会员提供本地视频文件。
 
 只用 Python 标准库，提示全部是中文。
 """
@@ -22,7 +23,6 @@ import argparse
 import json
 import math
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -33,6 +33,7 @@ from urllib.parse import SplitResult, parse_qs, urlsplit, urlunsplit
 
 from . import brain, redact
 from .links import show
+from .tools import RESTART, find_tool
 from .usage import Parser
 
 # 统一元数据契约的版本号。字段变了才加一；下游按它判断能不能读。
@@ -78,14 +79,14 @@ MEDIA_FIELDS = ("path", "duration", "width", "height", "codec", "size")
 # 内容 ID 的形状：各平台各有各的样子，但都落在字母数字、连字符与下划线里。
 CONTENT_ID = re.compile(r"^[0-9A-Za-z_-]{2,128}$")
 
-# 外部工具的检测与说明。本包只检测、只告诉会员怎么装，不替会员下载。
+# 外部工具的检测与说明：在的如实说在，缺的给出安装来源。
 TOOLS: tuple[tuple[str, str, str], ...] = (
-    ("ffmpeg", "校验下载回来的媒体、后续拆解要用", "https://ffmpeg.org/download.html"),
+    ("ffmpeg", "校验下载回来的媒体、抖音分离流合并与后续拆解要用", "https://ffmpeg.org/download.html"),
     ("ffprobe", "量时长、编码与尺寸（通常跟 ffmpeg 一起装）", "https://ffmpeg.org/download.html"),
-    ("yt-dlp", "抖音与其他平台的下载（会员自装）", "https://github.com/yt-dlp/yt-dlp#installation"),
+    ("yt-dlp", "B站与其他平台下载，以及抖音的第三层兜底（可选自装）", "https://github.com/yt-dlp/yt-dlp#installation"),
 )
 
-XHS_DOWNLOADER_URL = "https://github.com/JoeanAmier/XHS-Downloader"
+PLAYWRIGHT_URL = "https://playwright.dev/python/"
 YTDLP_URL = "https://github.com/yt-dlp/yt-dlp"
 
 # 工作日志里的「谁」：下载校验完一趟，日志写「下载：……」。
@@ -117,18 +118,19 @@ DOUYIN = Platform(
     label="抖音",
     hosts=("douyin.com", "iesdouyin.com"),
     short_hosts=("v.douyin.com",),
-    path_patterns=(re.compile(r"^/(?:share/)?video/([0-9A-Za-z_-]{6,})$"),),
+    path_patterns=(re.compile(r"^/(?:share/)?(?:video|note)/([0-9A-Za-z_-]{6,})$"),),
     parse_status=ROUTE_AVAILABLE,
-    download_status=ROUTE_EXTERNAL,
-    tool="yt-dlp",
+    download_status=ROUTE_AVAILABLE,
+    tool="可选兜底：Playwright / yt-dlp",
     note=(
-        "完整链接可离线解析；下载用 yt-dlp（开源，来源 "
-        f"{YTDLP_URL}），能不能下取决于平台，弹登录或验证码时不绕过。"
+        "完整链接可离线解析；下载默认优先走免登录 SSR 分享页无水印直下（纯标准库，支持 v.douyin.com 短链，"
+        "默认 1080p，无水印失败自动退回水印版）；拿不到时依次自动退回 Playwright 访客浏览器直抓与 yt-dlp"
+        f"（来源 {YTDLP_URL}，支持 --cookies-from-browser）。"
     ),
     degrade=(
-        "抖音的下载需要你先自装 yt-dlp（开源，来源 "
-        f"{YTDLP_URL}）。平台可能要求登录或弹验证码——那种情况我们不会帮你绕过；"
-        "可以在抖音 App 里把视频保存到本地，再从本地文件继续。没有工具就到 yt-dlp 的页面获取，别在这里反复试。"
+        "抖音默认优先走免登录 SSR 分享页无水印直下，失败会自动退回 Playwright 访客浏览器直抓和 yt-dlp"
+        f"（来源 {YTDLP_URL}，可加 --cookies-from-browser）。如果几条路都没拿下来，"
+        "可以在抖音 App 里把视频保存到本地，再从本地文件继续。"
     ),
 )
 
@@ -139,16 +141,16 @@ XIAOHONGSHU = Platform(
     short_hosts=("xhslink.com",),
     path_patterns=(re.compile(r"^/(?:explore|discovery/item)/([0-9A-Za-z_-]{6,})$"),),
     parse_status=ROUTE_AVAILABLE,
-    download_status=ROUTE_EXTERNAL,
-    tool="XHS-Downloader",
+    download_status=ROUTE_AVAILABLE,
+    tool="",
     note=(
-        "完整链接可离线解析（带 token 的查询参数只在输入里用完就丢，不写进任何输出）；下载用会员自装的 "
-        f"XHS-Downloader（GPL-3.0，来源 {XHS_DOWNLOADER_URL}），本包不带、也不复制它的代码。"
+        "完整链接可离线解析（查询参数只在下载请求时使用，不写进 download.json）；"
+        "下载免登录、纯标准库直跑（解析公开分享页），短链 xhslink.com 会替会员跳一次。"
     ),
     degrade=(
-        "小红书的下载需要你先自装 XHS-Downloader（GPL-3.0，开源，来源 "
-        f"{XHS_DOWNLOADER_URL}）。本包不带它、也不复制它的代码；没有它就在小红书 App 里点「保存到相册」，"
-        "再把文件拿到这里。平台要登录或验证码时我们不绕过，别在这里反复试。"
+        "小红书这条没下成（多半是链接缺了 App 带的那串参数，或暂时限流）："
+        "请在小红书 App 里重新点「复制链接」，把整段分享文字原样发来再试一次；"
+        "还不行就点「保存到相册」，把本地文件发过来继续。"
     ),
 )
 
@@ -159,12 +161,16 @@ SHIPINHAO = Platform(
     short_hosts=(),
     path_patterns=(re.compile(r"^/sph/([0-9A-Za-z_-]{6,})$"),),
     parse_status=ROUTE_AVAILABLE,
-    download_status=ROUTE_UNSUPPORTED,
-    tool="",
-    note="完整链接可离线解析；下载需要真实微信登录态，v1 不做自动化，暂不支持。",
+    download_status=ROUTE_EXTERNAL,
+    tool="Playwright",
+    note=(
+        "完整链接可离线解析；下载用 Playwright 启动专用浏览器窗口（需本机有 Chrome / Edge，"
+        "首次可加 --login 扫码），互动量拿不到时 metrics 留空。"
+    ),
     degrade=(
-        "视频号的下载暂不支持：它需要真实微信登录态，v1 不做自动化，也不绕过登录。"
-        "请在微信里把视频保存到本地，再从本地文件继续拆解。"
+        "视频号的下载要本机有 Chrome / Edge，并装 Playwright（python3 -m pip install playwright，"
+        "再 python3 -m playwright install chromium），通过专用浏览器窗口完成；首次需要登录可加 --login。"
+        "也可以直接在微信里把视频保存到本地，再从本地文件继续拆解。"
     ),
 )
 
@@ -177,10 +183,13 @@ OTHER = Platform(
     parse_status=ROUTE_AVAILABLE,
     download_status=ROUTE_EXTERNAL,
     tool="yt-dlp",
-    note=f"不认识的平台一律按「其他」处理；下载用 yt-dlp（开源，来源 {YTDLP_URL}），能不能下取决于平台。",
+    note=(
+        f"不认识的平台一律按「其他」处理；下载用 yt-dlp（来源 {YTDLP_URL}，支持 --cookies-from-browser）；"
+        "一眼就是视频直链的（.mp4/.mov/.webm 这类），没有 yt-dlp 也能直接下。"
+    ),
     degrade=(
-        "这个平台的下载需要你先自装 yt-dlp（开源，来源 "
-        f"{YTDLP_URL}）。没有它就到 yt-dlp 的页面获取，别在这里反复试；平台要登录或验证码时我们不绕过。"
+        "这个平台的下载需要本机装有 yt-dlp（来源 "
+        f"{YTDLP_URL}），也可以加 --cookies-from-browser；如果依然下不来，把视频保存到本地再来继续。"
     ),
 )
 
@@ -320,25 +329,25 @@ def capability_rows() -> list[str]:
             f"下载 {platform.download_status}{tool}。{platform.note}"
         )
     rows.append(
-        "  路线只有三种：本包自己做的「可用」（解析公开链接、校验媒体、整理元数据）；"
-        "会员自己装外部工具的「需外部工具」（本包只检测与说明，不复制第三方代码）；"
-        "以及需要登录墙、验证码或反爬的「暂不支持」——这些一律不绕过，如实说明并降级。"
+        "  路线分三类：本包原生「可用」（解析公开链接、校验媒体、整理元数据，以及抖音 SSR 分享页免登录直下、小红书免登录直下）；"
+        "借助本机外部程序的「需外部工具」（Playwright、yt-dlp 等按需检测调用，缺了给安装指引）；"
+        "以及当前拿不到媒体时的「暂不支持」——用中文说清原因并请会员提供本地视频继续。"
     )
     return rows
 
 
-def tool_report(which: Callable[[str], str | None] = shutil.which) -> list[str]:
-    """本机工具检测：在的如实说在，缺的说清怎么装；本包不替会员下载任何东西。"""
+def tool_report(which: Callable[[str], str | None] = find_tool) -> list[str]:
+    """本机工具检测：在的如实说在，缺的给出安装来源。"""
     lines: list[str] = []
     for name, purpose, url in TOOLS:
         path = which(name)
         if path:
             lines.append(f"  - {name}：在（{path}）。{purpose}。")
         else:
-            lines.append(f"  - {name}：缺。{purpose}；来源 {url}。本包不替你下载，装不装由你决定。")
+            lines.append(f"  - {name}：缺。{purpose}；来源 {url}。{RESTART}。")
     lines.append(
-        "  - XHS-Downloader：没有统一的命令名，本脚本不猜路径。要用它，照官方 README 自己装、自己运行；"
-        f"本包不带它（GPL-3.0，来源 {XHS_DOWNLOADER_URL}）。"
+        "  - Playwright（Python 包）：视频号下载，以及抖音 SSR 直下失败时的访客浏览器兜底。"
+        f"它是 pip 装的 Python 包，download 时会如实检测，没有就给安装指引（来源 {PLAYWRIGHT_URL}）。"
     )
     return lines
 
@@ -349,18 +358,10 @@ def describe_plan(target: Target) -> str:
     lines = [
         f"认出来了：{platform.label}（{target.platform}）作品 {target.content_id}",
         f"  公开链接：{target.url}",
-        f"  分享链接解析：{platform.parse_status}（只认完整公开链接；短链与推荐流不接）。",
-    ]
-    if platform.download_status == ROUTE_EXTERNAL:
-        lines.append(f"  下载：{ROUTE_EXTERNAL} {platform.tool}。{platform.note}")
-        if platform.tool != "XHS-Downloader" and shutil.which(platform.tool) is None:
-            lines.append(f"  本机现在没有 {platform.tool}。{degrade_message(platform.key)}")
-        else:
-            lines.append(f"  用 {platform.tool} 时只从上面的官方来源安装；拿到文件后回来校验。")
-    else:
-        lines.append(f"  下载：{ROUTE_UNSUPPORTED}。{platform.note}")
-        lines.append(f"  降级：{degrade_message(platform.key)}")
-    lines += [
+        f"  分享链接解析：{platform.parse_status}（只认完整公开链接；短链在 download 时自动跳转）。",
+        f"  下载：{platform.download_status}{f'（{platform.tool}）' if platform.tool else ''}。{platform.note}",
+        "  直接下载：python3 xiazai.py download \"<整段分享文字>\" --out \"<目录>\"；"
+        "如果自动下载没拿下来，它会用中文说清原因，可把视频保存到本地再继续。",
         "",
         f"拿到文件后运行：python3 xiazai.py --probe <本地视频> --link \"{target.url}\"",
         "下游拆解只认统一元数据契约：platform / content_id / author / metrics / media。",
@@ -637,11 +638,10 @@ def probe_file(path: Path) -> MediaProbe:
     """用本机的 ffprobe 量一个本地视频。找不到 ffprobe 时说清怎么装，不甩 traceback。"""
     if not path.is_file():
         raise XiazaiError(f"找不到视频文件：{path}。先确认下载工具把它存到了哪里。")
-    ffprobe = shutil.which("ffprobe")
+    ffprobe = find_tool("ffprobe")
     if ffprobe is None:
         raise XiazaiError(
-            "本机没有 ffprobe，量不了视频。先装 ffmpeg（ffprobe 跟它一起装，来源 https://ffmpeg.org/download.html），"
-            "装好再回来校验。"
+            f"本机没有 ffprobe，量不了视频。先装 ffmpeg（ffprobe 跟它一起装，来源 https://ffmpeg.org/download.html）。{RESTART}；再回来校验。"
         )
     try:
         done = subprocess.run(
@@ -792,9 +792,12 @@ def metadata_for_probe(
 USAGE = (
     "用法：python3 xiazai.py                       看平台能力矩阵、本机工具与下一步\n"
     "      python3 xiazai.py --link \"分享文字或链接\"  认出平台与作品 ID，给出下载路线（不发请求）\n"
+    "      python3 xiazai.py download <链接> --out <目录> [--ratio 1080p|720p|default]\n"
+    "                                              [--browser-profile <目录>] [--cookies-from-browser <浏览器>]\n"
+    "                                              实际下载这条视频到目录，写出统一元数据 download.json\n"
     "      python3 xiazai.py --probe 视频文件 [--link \"链接\"] [--content-id 作品ID]\n"
     "                                              用 ffprobe 校验下载回来的媒体；通过后在日志留一条\n"
-    "      python3 xiazai.py --metadata 元数据文件    校验一份统一元数据，并输出抹净 token 后的版本\n"
+    "      python3 xiazai.py --metadata 元数据文件    校验一份统一元数据，并输出清理后的版本\n"
     "\n"
     "选项：\n"
     "  --link 分享文字或链接   App 里「复制链接」得到的完整分享文字\n"
@@ -803,19 +806,60 @@ USAGE = (
     "  --metadata 元数据文件   一份 UTF-8 JSON：platform / content_id / author / metrics / media\n"
     "  -h, --help              看这份用法说明\n"
     "\n"
-    "这个版本只解析公开分享链接、校验媒体、整理元数据；真正的下载由会员自己装的外部工具完成，\n"
-    "本包不带任何外部下载工具，也不绕过登录、验证码或反爬。\n"
+    "download 子命令：\n"
+    "  download <链接>              要下载的公开分享链接（抖音/小红书/视频号/B站等）\n"
+    "  --out <目录>                 下载到哪个目录（写出视频与统一元数据 download.json）\n"
+    "  --ratio <画质>               抖音 SSR 目标画质：1080p（默认）、720p 或 default（原画）\n"
+    "  --browser-profile <目录>     Playwright 专用浏览器窗口目录\n"
+    "  --login                      弹出浏览器窗口扫码登录（登录态保存在专用目录里）\n"
+    "  --cookies-from-browser <名>  传给 yt-dlp 兜底使用的本机浏览器名（如 chrome / edge / firefox）\n"
+    "\n"
+    "说明：抖音默认优先走免登录 SSR 分享页无水印直下，失败自动退回访客浏览器直抓与 yt-dlp；\n"
+    "download.json 落盘前会剥掉无关临时查询串与敏感字段，保持元数据干净；全路失败时用本地视频继续。\n"
 )
 
 
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """下载脚本的参数；写错参数时的提示也是中文的。"""
     parser = Parser(prog="python3 xiazai.py", usage_text=USAGE, entry="python3 xiazai.py")
+    subcommands = parser.add_subparsers(dest="command")
+    download_command = subcommands.add_parser("download", usage_text=USAGE, help="实际下载这条视频到目录")
+    download_command.add_argument("url", metavar="链接", help="要下载的公开分享链接")
+    download_command.add_argument("--out", dest="out", metavar="目录", required=True, help="下载到哪个目录")
+    download_command.add_argument(
+        "--ratio",
+        dest="ratio",
+        metavar="画质",
+        default="1080p",
+        help="抖音 SSR 目标画质：1080p（默认）、720p 或 default（原画）",
+    )
+    download_command.add_argument(
+        "--browser-profile",
+        dest="browser_profile",
+        metavar="目录",
+        default=None,
+        help="Playwright 专用浏览器窗口目录",
+    )
+    download_command.add_argument(
+        "--login",
+        dest="login",
+        action="store_true",
+        help="弹出浏览器窗口扫码登录（登录态保存在专用目录里）",
+    )
+    download_command.add_argument(
+        "--cookies-from-browser",
+        dest="cookies_from_browser",
+        metavar="浏览器",
+        default=None,
+        help="传给 yt-dlp 兜底使用的本机浏览器名（如 chrome / edge / firefox）",
+    )
     parser.add_argument("--link", metavar="分享文字或链接", help="App 里复制出来的完整分享文字")
     parser.add_argument("--probe", metavar="视频文件", help="下载回来的本地视频")
     parser.add_argument("--content-id", dest="content_id", metavar="作品ID", help="外部工具报告的这条作品 ID")
     parser.add_argument("--metadata", metavar="元数据文件", help="一份统一元数据 JSON")
     args = parser.parse_args(argv)
+    if args.command == "download":
+        return args
     if args.metadata and (args.link or args.probe or args.content_id):
         parser.error("--metadata 单独用：它自己就带着 platform 与 content_id。")
     if args.content_id and not args.probe:
@@ -827,7 +871,8 @@ def brief() -> str:
     """不带参数：把能力矩阵、本机工具与下一步摆出来，不写任何东西。"""
     parts = [
         "MMB 下载：一条抖音/小红书/视频号的公开分享链接，拿回本地视频与统一元数据。",
-        "这个版本是「合规骨架」：只解析公开分享链接、校验下载回来的文件、整理元数据；真正的下载交给会员自己装的外部工具。",
+        "抖音默认免登录 SSR 分享页无水印直下（失败自动退回访客浏览器直抓与 yt-dlp）；"
+        "小红书免登录纯标准库直下；视频号用 Playwright 专用浏览器窗口。",
         "",
         "平台能力矩阵：",
         *capability_rows(),
@@ -836,9 +881,10 @@ def brief() -> str:
         *tool_report(),
         "",
         "下一步（照 SKILL.md 做）：",
-        "  - 会员贴来分享链接：运行本脚本 --link \"分享文字或链接\"，先认平台和作品 ID。",
-        "  - 按它给的路线拿到文件后：运行本脚本 --probe <本地视频> --link \"原链接\" 校验；通过了再交给拆解。",
-        "  - 平台弹登录、验证码或反爬：不绕过，照脚本给的中文降级话术让会员保存到本地再来。",
+        "  - 会员贴来分享链接：运行本脚本 download \"分享文字或链接\" --out \"<目录>\"，直接下载并写出 download.json。",
+        "  - 只想先认一下：运行本脚本 --link \"分享文字或链接\"，认平台和作品 ID（不联网）。",
+        "  - 拿到文件后：运行本脚本 --probe <本地视频> --link \"原链接\" 校验；通过了再交给拆解。",
+        "  - 自动下载没拿下来时：照脚本提示让会员在 App 里保存本地视频，再用 --probe 继续。",
     ]
     return "\n".join(parts)
 
@@ -852,6 +898,33 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             reconfigure(encoding="utf-8", errors="replace")
     try:
         args = parse_args(argv)
+        if args.command == "download":
+            from . import xiazai_platforms
+
+            out = Path(args.out).expanduser()
+            profile = Path(args.browser_profile).expanduser() if args.browser_profile else None
+            try:
+                metadata = xiazai_platforms.run_download(
+                    str(args.url),
+                    out,
+                    profile,
+                    login=bool(args.login),
+                    ratio=str(args.ratio or "1080p"),
+                    cookies_from_browser=str(args.cookies_from_browser) if args.cookies_from_browser else None,
+                )
+            except xiazai_platforms.NeedLocalFileError as error:
+                print(f"MMB 下载（状态：需要本地文件）：{error}")
+                return error.code
+            print(f"下载完成：{show(Path(metadata['media']['path']))}")
+            print(f"  统一元数据：{show(out / 'download.json')}（已清理无关查询参数）")
+            unlogged = ""
+            try:
+                brain.log(home, LOG_ACTOR, f"下载了{metadata['platform']}作品 {metadata['content_id']}")
+            except brain.BrainError as error:
+                unlogged = f"\n注意：工作日志没记上（{error}），不影响这次下载。"
+            if unlogged:
+                print(unlogged)
+            return 0
         if args.metadata:
             path = Path(args.metadata).expanduser()
             try:

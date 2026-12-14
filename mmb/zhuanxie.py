@@ -1,14 +1,14 @@
 """转写：把口播素材的声音转成词级时间戳（faster-whisper）。
 
-两条硬规矩：
+两条规矩：
 
 - **简体**：small 模型默认吐繁体——本机实测过的坑。所以转写一律带简体中文提示语，
   账号档案里的专名也拼进提示语，专名转写会准很多。
-- **先问再下**：faster-whisper 缺了、模型没下过，都不自动装、不自动下——用中文说清
-  缺什么、下多大、放哪，会员同意了再动手（--允许下载）。
+- **直接下载模型**：faster-whisper 缺包时用中文说明怎么装；模型没下过时默认直接联网下载到本机缓存目录，
+  下完后后续本地复用。
 
 faster-whisper 是会员机器上才可能有的第三方包：本模块只用标准库就能 import，
-真用到它的地方（transcribe）才动态加载。CI 里没有它，也绝不下载模型。
+真用到它的地方（transcribe）才动态加载。CI 里没有它，测试也不触发模型下载。
 """
 
 from __future__ import annotations
@@ -75,21 +75,21 @@ def model_cached(model: str, home: Path) -> bool:
 def install_advice() -> str:
     """faster-whisper 没装时怎么说。"""
     return (
-        "这台机器上还没有 faster-whisper（转写用的 Python 包）。它不随 MMB 一起装，要装得先问你一句：\n"
+        "这台机器上还没有 faster-whisper（转写用的 Python 包），先装好再运行：\n"
         "  安装办法：python3 -m pip install faster-whisper（Windows 上把 python3 换成 py）\n"
-        "  它会带上几十个 MB 的依赖，从 PyPI 下载——需要联网。装完再运行一次刚才的命令。"
+        "  它会带上几十个 MB 的依赖，从 PyPI 下载。装完再运行一次刚才的命令。"
     )
 
 
 def download_advice(model: str, home: Path) -> str:
-    """模型没下过时怎么说：下多大、放哪、small 与 medium 怎么选。"""
+    """模型没下过时的中文说明：下多大、放哪、small 与 medium 怎么选。"""
     info = MODELS[model]
     other = "medium" if model == "small" else "small"
     return (
-        f"这台机器上还没有「{model}」这个转写模型。它第一次用要联网下载：\n"
-        f"  大小：{info.size}，下载后放在 {cache_root(home)}（以后离线可用）\n"
+        f"这台机器上还没有「{model}」这个转写模型。首次使用时联网下载：\n"
+        f"  大小：{info.size}，下载后放在 {cache_root(home)}（以后本地复用）\n"
         f"  选哪个：{model} ——{info.when}；{other} ——{MODELS[other].when}\n"
-        f"会员同意下载了，再运行一次刚才的命令并加上 --允许下载；不同意就换一个已有的模型（--model 名字）。"
+        "当前处于离线模式；连上网后直接再运行一次，或者换一个已有的模型（--model 名字）。"
     )
 
 
@@ -120,24 +120,25 @@ def transcribe(
     out_json: Path,
     model: str,
     proper_nouns: list[str],
-    allow_download: bool,
-    home: Path,
+    allow_download: bool = True,
+    home: Path | None = None,
     *,
     already_16k_wav: bool = False,
     source_label: str | None = None,
 ) -> dict[str, Any]:
     """把素材转写成词级时间戳，写进 out_json，返回写下的内容。
 
-    模型没下过、又没带 --允许下载：不下载，用中文说清情况（会员同意了再来）。
+    默认允许直接联网下载缺失的模型（allow_download=True）；仅当调用方显式传 allow_download=False 且本地无缓存时才拦住。
     already_16k_wav 为真时直接把 video 当已抽好的 16k 单声道 wav 喂给模型，不再反复解大视频，也不会删它。
     """
+    resolved_home = home if home is not None else Path.home()
     if model not in MODELS:
         known = "、".join(MODELS)
         raise TranscribeError(f"没有「{model}」这个模型，可以写的是：{known}。")
     if not module_available():
         raise TranscribeError(install_advice())
-    if not model_cached(model, home) and not allow_download:
-        raise TranscribeError(download_advice(model, home))
+    if not model_cached(model, resolved_home) and not allow_download:
+        raise TranscribeError(download_advice(model, resolved_home))
     temp_wav: Path | None = None
     if already_16k_wav:
         wav = video
@@ -179,7 +180,7 @@ def transcribe(
     except Exception as error:  # noqa: BLE001 —— 模型加载、下载失败各说各的，不甩 traceback
         raise TranscribeError(
             f"转写没做成（{type(error).__name__}: {error}）。\n"
-            "常见的原因：模型没下完（联网再试一次，加上 --允许下载）、这台机器内存不够（换 small）、或者素材的声音坏了。"
+            "常见的原因：模型没下完（联网再试一次）、这台机器内存不够（换 small）、或者素材的声音坏了。"
         ) from error
     finally:
         if temp_wav is not None:

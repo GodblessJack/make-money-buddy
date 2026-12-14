@@ -9,7 +9,7 @@
 
 提词器页只在工作台里用：本地语音（Vosk）是几十 MB 的 WASM / 模型文件，
 不复制进每一份交付物，而是由工作台的 ``/assets/mmb-ticiqi/`` 从 skill 目录端出来；麦克风
-也要求 127.0.0.1 这个安全上下文。页面运行时零联网：语音只在本机处理，不上传、不录制。
+也要求 127.0.0.1 这个安全上下文。语音在本机处理。
 
 只用 Python 标准库，提示全部是中文。
 """
@@ -27,6 +27,7 @@ from pathlib import Path
 
 from . import brain, deliverable, zhuizigao
 from .links import show
+from .usage import entry_command
 
 # 这个 skill 的名字；交付物按它分目录，工作台按它端运行资产。
 SKILL = "mmb-ticiqi"
@@ -34,7 +35,7 @@ SKILL = "mmb-ticiqi"
 # 交付物的类型：工作台左菜单里的分组名。
 KIND = "提词器页"
 
-# 运行资产由工作台从 skill 目录端出来，页面按这个前缀引用；只指向 127.0.0.1，不联网。
+# 运行资产由工作台从 skill 目录端出来，页面按这个前缀引用。
 RUNTIME_PREFIX = f"/assets/{SKILL}/"
 
 # 运行资产的全部文件：脚本与语音模型。清单的「运行资产」照着它写，交付物判定照它放行。
@@ -129,7 +130,7 @@ def choose(all_versions: Sequence[Source], asked: str) -> Source:
 def body_at(path: Path) -> str:
     """一页逐字稿里的正文：``## 正文`` 这一节；``### 小节名`` 变成一行小标题，其余原样。"""
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError as error:
         raise TiciqiError(f"逐字稿页面 {show(path)} 读不出来（{error.strerror or error}）。") from error
     span = brain.section_span(lines, "## 正文")
@@ -178,10 +179,10 @@ def megabytes(size: int) -> str:
 def asset_lines(skill: Path) -> list[str]:
     """运行资产的状态：齐不齐、一共多大、缺了哪个。"""
     missing = missing_runtime(skill)
-    lines = [f"提词器的运行资产：{len(RUNTIME_FILES) - len(missing)}/{len(RUNTIME_FILES)} 个，共 {megabytes(runtime_size(skill))}（随 MMB 发布包，运行时零联网）。"]
+    lines = [f"提词器的运行资产：{len(RUNTIME_FILES) - len(missing)}/{len(RUNTIME_FILES)} 个，共 {megabytes(runtime_size(skill))}（随 MMB 发布包，本地运行）。"]
     if missing:
         lines.append(f"  缺了：{'、'.join(missing)}。语音会不可用，页面仍能匀速滚动。")
-    lines.append("  语音：Vosk 中文 small 0.22。出处与许可见 skill 的 NOTICE.md。")
+    lines.append("  语音：Vosk 中文 small 0.22。")
     return lines
 
 
@@ -232,7 +233,7 @@ def script_tags(skill: Path) -> str:
 
 
 def boot_script(source: Source, page_version: int, skill: Path) -> str:
-    """把导入的这一版稿子交给页面里的 app.js：页面不自己去读大脑，也不联网。"""
+    """把导入的这一版稿子交给页面里的 app.js。"""
     missing = missing_runtime(skill)
     data = {
         "id": f"{source.serial}-v{page_version}",
@@ -303,7 +304,7 @@ def import_script(home: Path, skill: Path, asked: str) -> str:
         f"  页面：{show(placed / 'index.html')}",
         f"  来源：{show(source.path)}",
         "",
-        "打开它：在 MMB 的目录里运行 python3 install.py workbench，在工作台左边点「提词器页」。",
+        f"打开它：在 MMB 的目录里运行 {entry_command('workbench')}，在工作台左边点「提词器页」。",
         "  提词器页只在工作台里用：本地语音资产由工作台从 127.0.0.1 端出来，麦克风也需要这个安全上下文；直接双击网页文件打不开语音。",
     ]
     if missing:
@@ -342,7 +343,7 @@ def brief(home: Path, skill: Path) -> str:
         "",
         "接下来（照 SKILL.md 做）：",
         "- 会员说了用哪一稿（稿号），运行本脚本 --import <稿号>；没说就运行 --import，默认优先已定稿，没有定稿再取最新的一版。",
-        "- 生成以后让会员运行 python3 install.py workbench，在工作台左边点「提词器页」。",
+        f"- 生成以后让会员运行 {entry_command('workbench')}，在工作台左边点「提词器页」。",
         "- 会员要改稿：不在这里改，回到 /mmb-zhuizigao 改出下一版，再回来 --import。",
     ]
     return "\n".join(parts)
@@ -365,7 +366,7 @@ USAGE = (
     "      python3 ticiqi.py --import 稿号    导入指定稿号的最新一版（例如 001）\n"
     "      python3 ticiqi.py --assets         只检查本地语音资产，不生成页面\n"
     "\n"
-    "提词器页只在工作台里用：运行 python3 install.py workbench 打开。\n"
+    f"提词器页只在工作台里用：运行 {entry_command('workbench')} 打开。\n"
     "\n"
     "选项：\n"
     "  -h, --help            看这份用法说明\n"

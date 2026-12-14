@@ -23,6 +23,7 @@ from . import harnesses as harness_table
 from .links import reason, show
 from .manifest import read_version
 from .redact import redact, scrub
+from .usage import entry_command
 
 # 配置随包分发：收件箱的投递地址（多维表格自动化流程的 webhook 地址）。地址可以公开，不是钥匙。
 CONFIG_FILE = Path("mmb") / "feedback.json"
@@ -420,7 +421,12 @@ def post(address: str, conclusion: Conclusion) -> Reply:
 
 
 WHERE_KEPT = "先存在本机"
-RETRY = "之后运行 python3 install.py feedback 会再试"
+
+
+def retry() -> str:
+    """没发出去时，告诉会员以后怎么再试（按这台电脑的系统写命令）。"""
+    return f"之后运行 {entry_command('feedback')} 会再试"
+
 
 # 飞书对同一条流程每秒只收一条（不开凭证校验时）。攒着的结论连着发，中间缓一下，免得第二条就被拒；
 # 离上一次投递太近、被退回来的那一份，也缓一下再投一次——上一次投递可能是上一次运行的最后一份。
@@ -465,7 +471,7 @@ def deliver(home: Path, address: str) -> int:
     if sent:
         print(f"这次发出去了 {sent} 份。")
     unit = "这份结论" if len(left) == 1 else f"{len(left)} 份结论"
-    print(f"{unit}{WHERE_KEPT}（{show(home / OUTBOX)}），{RETRY}。")
+    print(f"{unit}{WHERE_KEPT}（{show(home / OUTBOX)}），{retry()}。")
     tell(unreadable_note(unreadable))
     return 1
 
@@ -526,26 +532,26 @@ def run(repo: Path, home: Path, given: str | None, install: bool = False) -> int
             return 1
     if given is not None:
         try:
-            conclusion = conclusion_from(read_given(Path(given)), read_version(repo))
+            conclusion = conclusion_from(read_given(Path(given).expanduser()), read_version(repo))
         except FeedbackError as error:
             print(f"问题：{error}")
             print("修复方法：按诊断 skill 的格式把结论写全，再运行一次。")
             return 1
         if not keep(home, conclusion):
             return 1
-        take_given(Path(given))  # 收下了就只留待发处那一份
+        take_given(Path(given).expanduser())  # 收下了就只留待发处那一份
     try:
         address = read_config(repo)
     except FeedbackError as error:
         print(f"问题：{error}")
-        print(f"修复方法：结论{WHERE_KEPT}（{show(home / OUTBOX)}）；修好了{RETRY}。")
+        print(f"修复方法：结论{WHERE_KEPT}（{show(home / OUTBOX)}）；修好了{retry()}。")
         return 1
     if not address:
         pending, unreadable = load_pending(home)
         if pending:
             print(
                 f"团队还没放收件箱：结论{WHERE_KEPT}（{show(home / OUTBOX)}），"
-                "等以后的版本带来收件箱的地址，再运行 python3 install.py feedback 发出去。"
+                f"等以后的版本带来收件箱的地址，再运行 {entry_command('feedback')} 发出去。"
             )
         else:
             print("没有等着发送的结论。")

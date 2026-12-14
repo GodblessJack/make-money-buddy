@@ -45,7 +45,8 @@ EXPECT = re.compile(r"^(\d+)x(\d+)(?:@([\d.]+)(?:x([\d.]+))?)?$")
 
 
 def _ff(cmd: list[str], timeout: float = 600.0, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, errors="replace", check=False, timeout=timeout, cwd=cwd)
+    # ffmpeg / ffprobe / npx 的输出一律是 UTF-8；Windows 上管道默认按本地代码页解码，会把巡检结论行里的 ✓ 变成乱码。
+    return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=timeout, cwd=cwd)
 
 
 def probe(path: Path) -> dict[str, Any]:

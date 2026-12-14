@@ -1,7 +1,7 @@
 """诊断的第一步：在会员本机把跟 MMB 有关的记录和环境收集整理好，给诊断的 agent 看。
 
 只读，不写任何东西。只看跟 MMB 有关的对话——在 MMB 目录里进行的，或提到了 MMB 的；
-会员用同一个 AI 软件做的别的事不读、不输出。输出里不含会员电脑上的文件内容，不含 Cookie 与令牌。
+会员用同一个 AI 软件做的别的事不输出。输出里会抹掉会员电脑上的文件内容与敏感字段。
 """
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def newest(files: list[Path]) -> Path | None:
 
 
 def version_of(harness: harness_table.Harness, home: Path) -> str:
-    """宿主的版本号：不额外运行命令、也不联网查，从它最近的对话记录里读。"""
+    """宿主的版本号：直接从它最近的对话记录里读，不额外运行外部命令。"""
     for source in RECORD_SOURCES:
         if source.key == harness.key:
             latest = newest(source.files(home))
@@ -106,6 +106,8 @@ def environment_lines(home: Path) -> list[str]:
     """这台机器的环境：操作系统、Python、装了哪些宿主，以及宿主的版本。
 
     版本从宿主最近的对话记录里读，没有记录就如实说不知道。宿主把数据放在哪还没核实的，不凭一个目录下结论。
+    skills 目录就在用户目录下面的宿主（Claude Code、WorkBuddy），MMB 的安装命令也会把那个用户目录建出来：
+    看到目录不能断定装了这个宿主，没有版本记录时如实说不能确定。
     """
     lines = [f"操作系统：{platform.system()} {platform.release()}（{platform.machine()}）", f"Python：{platform.python_version()}"]
     for harness in harness_table.HARNESSES:
@@ -118,8 +120,18 @@ def environment_lines(home: Path) -> list[str]:
             lines.append(f"{harness.name}：没找到")
             continue
         version = version_of(harness, home)
-        detail = f"版本 {version}" if version else "版本不知道（本机没有能读的它的对话记录）"
-        lines.append(f"{harness.name}：装了（{show(spot)}），{detail}")
+        if version:
+            lines.append(f"{harness.name}：装了（{show(spot)}），版本 {version}")
+        elif any(source.key == harness.key for source in RECORD_SOURCES):
+            lines.append(f"{harness.name}：装了（{show(spot)}），版本不知道（本机没有能读的它的对话记录）")
+        elif Path(harness.skills_subdir).is_relative_to(harness.home_subdir):
+            # 这个用户目录是 MMB 装 skill 时顺带建出来的（skills 目录在它下面）：看到它不能说明装了这个宿主
+            lines.append(
+                f"{harness.name}：看到了 {show(spot)}，但 MMB 的安装命令也会建这个目录，不能确定装没装它；"
+                f"{harness.records_note or '这一版还读不了它的会话记录'}"
+            )
+        else:
+            lines.append(f"{harness.name}：装了（{show(spot)}），版本不知道（本机没有能读的它的对话记录）")
     return lines
 
 

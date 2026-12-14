@@ -32,6 +32,8 @@ python3 <本skill目录>/scripts/preflight_openfilm.py
 
 它会顺手查一次 MMB 更新，检查本机的 Node.js、FFmpeg/ffprobe、OpenFilm（看得到、不联网）与中文字体，并读出大脑里的账号档案（品牌名、口吻、专名表、禁用词）、最近逐字稿与近期日志。
 
+- 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的问题解决，收尾时再问一句要不要现在升级；会员同意，在他的 MMB 目录里运行 `python3 install.py update`，把结果转告他。
+
 任何一项为「缺」：先照它给的修法处理（OpenFilm 没装就用 `npx -y openfilm@latest` 在终端里装一次，需要联网；装好后回到本流程）。**不要用别的方式强行渲染。**
 
 ## 第二步：OpenFilm 版选单页（挑风格，写入工作台）
@@ -117,6 +119,7 @@ python3 <本skill目录>/scripts/final_check.py \
 ## 第六步：交付并回写大脑
 
 - 成片、`qa/report.txt`、分镜拼图放在工程目录里交付；写一句说明：片长、画幅、风格、字幕行数、响度实测值。
+- 成片出来后顺口问一句：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书 `/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
 - 回写一条工作日志（会把「动画·OpenFilm 版」标在前头）：
 
 ```bash

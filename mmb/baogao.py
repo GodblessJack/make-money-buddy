@@ -2,9 +2,9 @@
 
 别的 skill（复盘、拆解……）写好主稿后照 SKILL.md 的说法散文调用（「运行 /mmb-baogao」），
 agent 运行的是 skill 目录里的启动脚本，真正的逻辑在这里。格式的约定（指标卡片、提示引用、图表）
-见 skill 目录里的 references/format.md；出处与许可见 NOTICE.md。
+见 skill 目录里的 references/format.md。
 
-只用 Python 标准库（会员的机器上不许先装东西），提示全部是中文；渲染只用主稿本身：不联网、不上传。
+只用 Python 标准库，提示全部是中文；渲染只用主稿本身。
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import brain, deliverable
 from .links import show
+from .usage import entry_command
 
 # 这个 skill 的名字；交付物按它分目录。
 SKILL = "mmb-baogao"
@@ -477,11 +478,35 @@ th{background:var(--soft)}
 .legend .key{margin-right:16px;white-space:nowrap}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
 .chart-note{font-size:13px;color:var(--muted)}
+.toolbar{display:flex;justify-content:flex-end;margin:0 0 8px}
+.print-btn{font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--accent);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}
+.print-btn:hover{background:var(--soft)}
 .toc{margin:10px 0 0;padding:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:10px;font-size:14px}
 .toc ul{margin:6px 0 0;padding-left:1.4em}
 .foot{margin:30px 0 0;font-size:13.5px;color:var(--muted)}
 @media (max-width:640px){.sheet{margin:0;padding:20px 16px;border:0;border-radius:0}h1{font-size:22px}}
+@media print{
+  :root{--paper:#ffffff;--ink:#000000;--soft:#ffffff}
+  html,body{background:#ffffff !important}
+  body{margin:0}
+  .toolbar,.print-btn{display:none !important}
+  .sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}
+  .metric,.chart,pre,.callout,table{box-shadow:none}
+  .metric,.chart,.callout,tr,figure{page-break-inside:avoid;break-inside:avoid}
+  h1,h2,h3{page-break-after:avoid;break-after:avoid}
+  .sheet,.metric,.chart,.callout,th,td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  a{color:var(--ink);text-decoration:none}
+}
 """
+
+# 顶部工具栏的「导出 PDF / 打印」按钮：脚本只写在 <script> 里、用 addEventListener 绑定，
+# 不用 onclick 属性、不向外发任何请求——这样过 deliverable.self_contained 的自包含判定。
+PRINT_SCRIPT = """<script>
+document.addEventListener('DOMContentLoaded',function(){
+  var button=document.getElementById('mmb-print');
+  if(button){button.addEventListener('click',function(){window.print();});}
+});
+</script>"""
 
 
 def render_blocks(blocks: list[Block], tables: dict[str, Block]) -> str:
@@ -566,8 +591,9 @@ def render(source: str, source_name: str) -> tuple[str, str]:
     ]
     body = render_blocks(blocks, tables)
     toc_html = f'<details class="toc"><summary>报告目录</summary><ul>{"".join(toc)}</ul></details>' if toc else ""
+    toolbar = '<div class="toolbar"><button type="button" class="print-btn" id="mmb-print">导出 PDF / 打印</button></div>'
     foot = (
-        f'<footer class="foot">这页报告由 <code>{escape(source_name)}</code> 渲染（{brain.today()}），存在你的电脑上，不上传。'
+        f'<footer class="foot">这页报告由 <code>{escape(source_name)}</code> 渲染（{brain.today()}），存在你的电脑上。'
         "要改就改主稿，再渲染一次；渲染出来是下一版，这一页不变。</footer>"
     )
     html = f"""<!DOCTYPE html>
@@ -580,10 +606,12 @@ def render(source: str, source_name: str) -> tuple[str, str]:
 </head>
 <body>
 <main class="sheet">
+{toolbar}
 {toc_html}
 {body}
 {foot}
 </main>
+{PRINT_SCRIPT}
 </body>
 </html>
 """
@@ -729,7 +757,7 @@ def run(repo: Path, home: Path, argv: list[str]) -> int:
                 print(f"问题：编号要写成数字，例如 1 或 001（工作台的菜单里看得到每份报告的编号）。")
                 return 1
             serial = f"{int(digits):03d}"
-        placed, title, version = write(home, Path(str(args.source)), serial, [str(page) for page in args.pages])
+        placed, title, version = write(home, Path(str(args.source)).expanduser(), serial, [str(page) for page in args.pages])
     except ReportError as error:
         print(f"问题：{error}")
         return 1
@@ -742,8 +770,8 @@ def run(repo: Path, home: Path, argv: list[str]) -> int:
         print(f"问题：报告渲染出了没料到的错（{type(error).__name__}: {error}）。")
         return 1
     print(f"已生成报告：《{title}》第 {version} 版（{TYPE}）。")
-    print(f"  页面：{show(placed / 'index.html')}（用浏览器打开就能看，不联网、不上传）")
+    print(f"  页面：{show(placed / 'index.html')}（用浏览器打开就能看）")
     print()
     print("跟会员说一句（用大白话）：报告做好了，在工作台左边菜单的「报告」里；")
-    print("运行 python3 install.py workbench 打开工作台就能看到。想改就改主稿再渲染一次，是下一版，旧的都留着。")
+    print(f"运行 {entry_command('workbench')} 打开工作台就能看到。想改就改主稿再渲染一次，是下一版，旧的都留着。")
     return 0

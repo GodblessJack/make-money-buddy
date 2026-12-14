@@ -445,13 +445,16 @@ def smoke_page(page: str, name: str) -> list[str]:
         return []  # 页面里没有脚本：不是组装器生成的，静态那几项已经管着
     payload = json.dumps({"script": "".join(parser.script), "tree": parser.root}, ensure_ascii=False)
     try:
-        done = subprocess.run([node, str(PAGE_SMOKE)], input=payload, capture_output=True, text=True, errors="replace", check=False, timeout=30)
+        # 页面脚本里有中文：显式按 UTF-8 喂给 node，Windows 上才不会按本地代码页写坏。
+        done = subprocess.run([node, str(PAGE_SMOKE)], input=payload.encode("utf-8"), capture_output=True, check=False, timeout=30)
     except (OSError, subprocess.TimeoutExpired) as error:
         return [f"页面 {name} 的脚本冒烟没跑起来：{error}"]
+    stdout = done.stdout.decode("utf-8", errors="replace")
+    stderr = done.stderr.decode("utf-8", errors="replace")
     try:
-        result = json.loads(done.stdout or "{}")
+        result = json.loads(stdout or "{}")
     except json.JSONDecodeError:
-        return [f"页面 {name} 的脚本冒烟没给出结果：{(done.stderr or done.stdout or '').strip()[-200:]}"]
+        return [f"页面 {name} 的脚本冒烟没给出结果：{(stderr or stdout).strip()[-200:]}"]
     if not result.get("ok"):
         return [f"页面 {name} 在浏览器语义下跑不起来：{result.get('error', '未知错误')}——这是静态检查看不出的脚本错，先修它再看帧。"]
     return []

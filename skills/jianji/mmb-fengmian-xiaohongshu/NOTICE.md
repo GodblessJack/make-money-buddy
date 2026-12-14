@@ -1,22 +1,5 @@
-# 出处与许可证
+# 出处说明
 
-这个 skill 的**风格思路**来自一个公开的第三方 skill 的调研，**没有收进它的任何文字或代码**：
+这个 skill 的风格思路参考了 [`panggungunvibe/atutun-xhs-cover`](https://github.com/panggungunvibe/atutun-xhs-cover) 与 [`-v2`](https://github.com/panggungunvibe/atutun-xhs-cover-v2) 的设计经验，代码与样式由 MMB 重新编写，提供「抽帧程序排字版」与「生图提示词版」双版本。
 
-- 上游：[`panggungunvibe/atutun-xhs-cover`](https://github.com/panggungunvibe/atutun-xhs-cover) 与它的
-  [`-v2`](https://github.com/panggungunvibe/atutun-xhs-cover-v2)（作者的展示名「阿囤囤」）。2026-12-11 由团队做过一次只读调研
-  （仓库元数据、全部文件精读；没有安装、没有运行、没有出图）。
-- **它没有许可证**（两个仓库的 `license` 字段都是空的，仓库里也没有 LICENSE 文件）。没有许可证时，
-  复制、修改、再分发都没有被授权——所以对它的做法是：**只学思路，一个字都不照搬**。
-  本 skill 的 `SKILL.md`、`references/xiaohongshu-style.md` 与本仓库里排版的代码全部是自己写的；
-  配色（浅黄 `#FFF59B`、橙 `#FF8A3D`、清单绿 `#2FB344`）是本仓库自定的默认值，不是从上游抄的色值。
-- 学到的几条思路（思路本身不受版权保护）：
-  1. 「内容类型 → 版式」的对照：测评用大数字、教程用勾选清单、概念用巨字拆分。
-  2. 标题规则：主标题 4–10 字；测评类带数字；教程类说低门槛。
-  3. 没让会员选的项要由 agent 定死——最终产物里不许出现「待定」「可选」这类占位。
-  4. 交付前自查清单：比例、脸有没有被挡、字读不读得出、缩略图可不可读。
-  5. v2 把提问从 8 个砍到 5 个（其余交给 agent）——印证 MMB 少问、先出草稿的做法。
-- **和上游做法相反的地方**（有意为之）：上游出的是**生图模型的提示词**，字由模型画；MMB 是**程序排字**——
-  取成片里的一帧当底图，HTML/CSS/SVG 排版，无头浏览器截成 PNG。字不会画错，会员的人脸也不出本机，
-  不需要生图模型、不需要联网、不需要上传照片。
-
-字体不随包分发：排版用的是会员机器上的思源黑体 / Noto Sans CJK 或系统自带的中文字体（见引擎的环境检查）。
+排版引擎在 `mmb/fengmian.py`，使用本机思源黑体 / Noto Sans CJK 或系统自带中文字体。

@@ -37,4 +37,3 @@
 
 - 提词器页只在工作台（`127.0.0.1`）里用；iframe 显式 `allow="microphone; fullscreen"`。
 - 运行资产（脚本、WASM、模型）由工作台 `/assets/mmb-ticiqi/` 从 skill 目录端出来，支持 Range；不复制进每份交付物。
-- 页面运行时零联网；`netguard.js` 在 Vosk 之前装好，外部请求一律拒绝。

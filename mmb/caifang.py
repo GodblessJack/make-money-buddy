@@ -1,7 +1,9 @@
 """采访：会员装好 MMB 后第一次运行，走初始化（账号在哪、你是谁、素材在哪）；问完看一眼电脑上已有的素材，产出写进大脑。
 
-之后再运行是普通采访——把一个模糊的想法问清楚，不再初始化。会员说的话不离开他的电脑：
-不联网、不上传；扫描只看文件夹名和文件类型，不读文件内容。
+之后再运行是普通采访——把一个模糊的想法问清楚，不再初始化。会员给了文件夹、文档、飞书链接、视频或主页，就等于同意读取内容，
+不再单独问「同不同意读内容」——能看出的先写进大脑对应页并标「待确认」，看不出的列成「还缺 N 样」缺口清单。
+会员的回答里带着飞书文档链接时，`feishu` 子命令经飞书官方的 lark CLI 把文档读进大脑（那是 lark CLI 在联网，
+读的是会员自己发来的文档；见 mmb/feishu.py）。
 
 一次只问一个问题；每题带推荐答案，会员说「就按推荐」就记推荐答案；答不上来的可以跳过。
 中途停下、回头再运行，接着上次问到的地方继续——进度记在家目录的 `~/.mmb/caifang.json`。
@@ -17,10 +19,69 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brain, scan
+from . import brain, feishu, scan
 from .links import show
 from .manifest import published
 from .text import flatten
+
+# 本体两页的字段表：材料里能看出的先写进对应页、标「待确认」，看不出的列成缺口（票 39）。
+# 每栏一个（缺口名字，进哪一页，AI 猜的答案长什么样）。
+GAP_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("卖什么", "shengyi", "口播剪辑代做或自己的课程，先按「内容服务」猜"),
+    ("卖给谁", "shengyi", "刚开始做口播、没时间剪的小老板"),
+    ("凭什么由你讲", "shengyi", "做过的案例和会员自己的经历"),
+    ("对标账号", "shengyi", "找 3 个同赛道、粉丝量差不多的账号"),
+    ("报价", "shengyi", "先按一条 300–500 起猜，会员自己改"),
+    ("平台上的红线", "shengyi", "不碰医疗、金融承诺类的话"),
+    ("语气", "pinwei", "像跟朋友聊天一样说大白话"),
+    ("套话黑名单", "pinwei", "赋能、抓手、闭环、家人们、宝子们"),
+)
+
+# 读材料时认得的字段名 → 进大脑的哪一页哪一栏。
+MATERIAL_KEYS: dict[str, tuple[str, str]] = {
+    "卖什么": ("shengyi", "卖什么"),
+    "产品": ("shengyi", "卖什么"),
+    "服务": ("shengyi", "卖什么"),
+    "怎么交付": ("shengyi", "怎么交付"),
+    "交付": ("shengyi", "怎么交付"),
+    "卖给谁": ("shengyi", "卖给谁"),
+    "目标用户": ("shengyi", "卖给谁"),
+    "客户": ("shengyi", "卖给谁"),
+    "凭什么": ("shengyi", "凭什么由你讲"),
+    "凭什么由你讲": ("shengyi", "凭什么由你讲"),
+    "最想让观众做的动作": ("shengyi", "最想让观众做的动作"),
+    "明确不做": ("shengyi", "明确不做"),
+    "红线": ("shengyi", "平台上的红线"),
+    "平台上的红线": ("shengyi", "平台上的红线"),
+    "每周能投入的时间": ("shengyi", "每周能投入的时间"),
+    "对标账号": ("shengyi", "对标账号"),
+    "报价": ("shengyi", "报价"),
+    "语气": ("pinwei", "语气"),
+    "口头禅": ("pinwei", "口头禅"),
+    "套话黑名单": ("pinwei", "套话黑名单"),
+    "题材禁区": ("pinwei", "题材禁区"),
+    "允许 AI 补什么": ("pinwei", "允许 AI 补什么"),
+    "允许AI补什么": ("pinwei", "允许 AI 补什么"),
+    "不想显得像谁": ("pinwei", "不想显得像谁"),
+}
+
+# 纠偏命令认得的页面别名（英文域名、中文页名都认）。
+DOMAIN_ALIASES: dict[str, str] = {
+    "shengyi": "shengyi",
+    "我的生意": "shengyi",
+    "生意": "shengyi",
+    "pinwei": "pinwei",
+    "我的品味": "pinwei",
+    "品味": "pinwei",
+    "zhanghao": "zhanghao",
+    "账号档案": "zhanghao",
+    "账号": "zhanghao",
+    "user": "user",
+    "画像": "user",
+}
+
+# 会员说「以后/永远/都这样/固定」时，自动升级为长期规则写入对应本体页。
+LONG_TERM_PATTERN = re.compile(r"以后|永远|都这样|固定|一直这样|长期")
 
 # 初始化的题目与推荐答案：skill 目录里的 questions.md（产品负责人过目的那份清单）。
 QUESTIONS_FILE = "questions.md"
@@ -91,7 +152,7 @@ def load_questions(skill: Path) -> list[Question]:
     path = skill / QUESTIONS_FILE
     shown = f"{skill.name}/{QUESTIONS_FILE}"
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
     except OSError as error:
         raise InterviewError(f"初始化的题目文件 {shown} 读不出来（{error.strerror or error}）。") from error
     blocks: list[tuple[str, list[str]]] = []
@@ -227,7 +288,10 @@ def start(home: Path, questions: list[Question]) -> str:
             f"{len(questions)} 问，一次只问一个，每题都带推荐答案。\n"
             f"{note}\n"
             f"开场先跟会员说清楚（用自己的话）：接下来会一次问一个问题，一共 {len(questions)} 问；每题有推荐答案，"
-            "没想法就说「就按推荐」，答不上来就说「跳过」。他说的都只存在他自己电脑上，不会发出去。\n\n"
+            "没想法就说「就按推荐」，答不上来就说「跳过」。他说的都只存在他自己电脑上，不会发出去。\n"
+            "会员手里已经有材料（文档、文件夹、飞书链接、历史视频）：给了就等于同意读，不用再问——先读进来再问。\n"
+            "  文档或文件夹：运行本脚本 --read-material \"<路径>\"；飞书链接：运行本脚本 feishu \"<会员的原话>\"；\n"
+            "  历史视频：运行 python3 -m mmb.sucai import \"<视频或文件夹>\"（转写存进大脑的素材库，以后共用）。\n\n"
             + question_block(questions, progress)
         )
     if progress.next_up(questions) is None:
@@ -238,8 +302,8 @@ def start(home: Path, questions: list[Question]) -> str:
 def wrap_up_block() -> str:
     """初始化问完之后的两条路：看一眼素材再收尾，或直接收尾。"""
     return (
-        "跟会员说一声：「接下来我看一眼你电脑上桌面、文稿、下载这几个常见文件夹的名字和文件类型"
-        "（只看名字，不读任何文件的内容，也不往外传），好告诉你这个包能帮你做什么。」\n"
+        "跟会员说一声：「接下来我看一眼你电脑上桌面、文稿、下载这几个常见文件夹（看看里面有什么素材，"
+        "不会往外传），好告诉你这个包能帮你做什么。」\n"
         "会员没有异议：运行本脚本 --scan，看完自动收尾。\n"
         "会员不愿意：运行本脚本 --finish，不看直接收尾。"
     )
@@ -248,14 +312,31 @@ def wrap_up_block() -> str:
 def normal(home: Path) -> str:
     """已经初始化过了：普通采访，把一个模糊的想法问清楚，不再初始化。"""
     root = brain.folder(home)
-    return (
-        "MMB 采访：这位会员已经做过首次初始化，这次是普通采访——把一个模糊的想法问清楚，不再初始化。\n"
-        f"大脑：{show(root)}。\n\n"
-        f"画像（{show(root / 'USER.md')}）：\n\n{brain.current_truth(root / 'USER.md', 1500)}\n\n"
-        f"账号档案（{show(root / brain.ACCOUNT_PAGE)}）：\n\n{brain.current_truth(root / brain.ACCOUNT_PAGE, 1000)}\n\n"
-        "接下来（照 SKILL.md「普通采访」一节）：一次只问一个问题，问到能动手为止。\n"
-        "会员说清了一件关于他自己的事（偏好、习惯、禁忌、想先解决的事）：运行本脚本 --learn \"<一句话>\"，记进画像。"
-    )
+    parts = [
+        "MMB 采访：这位会员已经做过首次初始化，这次是普通采访——把一个模糊的想法问清楚，不再初始化。",
+        f"大脑：{show(root)}。",
+        "",
+        f"画像（{show(root / 'USER.md')}）：",
+        "",
+        brain.current_truth(root / "USER.md", 1500),
+        "",
+        f"账号档案（{show(root / brain.ACCOUNT_PAGE)}）：",
+        "",
+        brain.current_truth(root / brain.ACCOUNT_PAGE, 1000),
+    ]
+    shengyi = root / brain.SHENGYI_PAGE
+    if shengyi.is_file():
+        parts += ["", f"我的生意（{show(shengyi)}）：", "", brain.current_truth(shengyi, 800)]
+    pinwei = root / brain.PINWEI_PAGE
+    if pinwei.is_file():
+        parts += ["", f"我的品味（{show(pinwei)}）：", "", brain.current_truth(pinwei, 800)]
+    parts += [
+        "",
+        "接下来（照 SKILL.md「普通采访」一节）：一次只问一个问题，问到能动手为止。",
+        "会员说清了一件关于他自己的事（偏好、习惯、禁忌、想先解决的事）：运行本脚本 --learn \"<一句话>\"，记进画像。",
+        "会员当场纠偏（要改生意/品味/账号档案里的某一项）：运行本脚本 --correct <域.字段> \"<新值>\"（加 --long-term 升级为长期规则），立刻写回不反问。",
+    ]
+    return "\n".join(parts)
 
 
 def record_answer(home: Path, questions: list[Question], text: str, skipped: bool) -> str:
@@ -303,7 +384,7 @@ def need_complete(home: Path, questions: list[Question]) -> Progress:
 def preserve_existing(path: Path, text: str) -> str:
     """这一页原先就有内容：新写的放上面，原先的原样留在下面，一个字不丢。初始化建的占位页（frontmatter 写着 占位: 是）不算。"""
     try:
-        old = path.read_text(encoding="utf-8", errors="replace")
+        old = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return text
     if not old.strip() or brain.read_field(path, "占位") == "是":
@@ -352,9 +433,9 @@ def compile_brain(
         fields["定位"] = intro
         bullets.append(f"定位：{intro}（从自我介绍里来）")
 
-    # 没问的默认值：倍速固定 1.1（口播账号常用的紧凑节奏），以后会员要改再说。
-    fields["默认倍速"] = "1.1"
-    bullets.append("默认倍速：1.1（默认值，初始化时没问）")
+    # 没问的默认值：倍速保持原速——倍速不进纯剪默认（ADR-0003），会员没说要加快就不替他加快。
+    fields["默认倍速"] = "保持原速"
+    bullets.append("默认倍速：保持原速（默认值，初始化时没问）")
     fields["更新"] = today
 
     unanswered = [
@@ -395,7 +476,7 @@ def compile_brain(
     profile_text = brain.page(
         {"页面": "画像", "初始化": "已完成", "更新": today},
         "画像",
-        "MMB 对这位会员的了解：采访问出来的、平时纠正出来的，都记在这里，会员随时可以改。SOUL.md 是会员自己写的，MMB 只读、不改。",
+        "MMB 对这位会员的了解：采访问出来的、平时纠正出来的，都记在这里，会员随时可以改。SOUL.md 由会员维护，也可按会员指令更新。",
         sections,
         timeline,
     )
@@ -500,7 +581,7 @@ def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str]
     """看一眼素材，返回（说给 agent 的话，写进画像的素材小节与时间线）。"""
     found = scan.look(home, cwd, repo)
     lines = [
-        "MMB 采访：看了一眼常见的几个文件夹（只看了文件夹名和文件类型，没有读任何文件的内容，也没有把任何东西发出去）。",
+        "MMB 采访：看了一眼常见的几个文件夹（看看里面有什么素材，没有把任何东西发出去）。",
         "",
         f"看过的地方：{'、'.join(found.places) if found.places else '（常见的地方一个都没找到）'}",
     ]
@@ -517,7 +598,7 @@ def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str]
     lines += examples(found, repo)
     lines.append("")
 
-    material = [f"看过：{'、'.join(found.places) if found.places else '（常见的地方一个都没找到）'}（只看了文件夹名和文件类型，没读内容）"]
+    material = [f"看过：{'、'.join(found.places) if found.places else '（常见的地方一个都没找到）'}（看了文件夹和文件类型）"]
     if summary:
         material.append(summary)
     material += [f"{where}（{scan.count_text(counts)}）" for where, counts in found.notable[:8]]
@@ -526,9 +607,10 @@ def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str]
 
 
 def finish(home: Path, questions: list[Question], material: tuple[list[str], str] | None = None) -> str:
-    """初始化收尾：画像与账号档案写进大脑，工作日志留一条，清掉进度，把结果说给 agent。"""
+    """初始化收尾：画像与账号档案写进大脑，本体两页顺手读材料、列缺口，工作日志留一条，清掉进度，把结果说给 agent。"""
     progress = need_complete(home, questions)
     profile, account = compile_brain(home, questions, progress, material)
+    ontology = read_given_material(home, questions, progress)
     unlogged = ""
     try:
         brain.log(home, "采访", "完成初始化，建好了画像和账号档案")
@@ -538,15 +620,84 @@ def finish(home: Path, questions: list[Question], material: tuple[list[str], str
     clear_progress(home)
     skipped = [str(questions.index(question) + 1) for question in questions if progress.answers[question.title].how == "没答"]
     missing = f"第 {'、'.join(skipped)} 问跳过了，档案里如实写了「没答」，以后随时可以再补。" if skipped else ""
+    root = brain.folder(home)
     return (
         "已收尾，画像和账号档案写好了：\n"
         f"  画像：{show(profile)}\n"
         f"  账号档案：{show(account)}\n"
         f"{missing}\n"
         f"{unlogged}"
-        "收尾时跟会员说一句（能当场验证的）：以后随时可以问「我的账号定位是什么」，MMB 会照着大脑里记的回答。\n"
+        "本体两页也建好了（会员本体的档案，从材料里看出来的先填上、标「待确认」）：\n"
+        f"  我的生意：{show(root / brain.SHENGYI_PAGE)}\n"
+        f"  我的品味：{show(root / brain.PINWEI_PAGE)}\n"
+        f"{ontology}"
+        f"{gap_report(home)}\n"
+        "收尾时跟会员说一句（能当场验证的）：以后随时可以问「我的账号定位是什么」「我卖什么」，MMB 会照着大脑里记的回答。\n"
+        "会员当场纠正任何一项：运行本脚本 --correct <域.字段> \"<新值>\" 立刻写回，不反问。\n"
         "以后再说「运行 /mmb-caifang」就是普通采访——把模糊的想法问清楚，不再初始化。"
     )
+
+
+# 会员一句话里像是路径的说法：绝对路径、家目录开头的 ~/、Windows 的盘符路径。
+PATH_TOKEN = re.compile(r"(?:[A-Za-z]:[\\/]|~/|/)(?:[^\s，。；、\"'「」（）()]+)")
+
+
+def given_paths(text: str, home: Path) -> list[Path]:
+    """从会员的一句话里挑出他给的路径（存在的才算，同一条只算一次）；家目录下的中文名也认（如「桌面的口播素材」）。"""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for token in PATH_TOKEN.findall(text):
+        candidate = Path(token.rstrip("，。；、:：,.!！?？") + "").expanduser()
+        if candidate.exists() and candidate.resolve() not in seen:
+            seen.add(candidate.resolve())
+            found.append(candidate)
+    # 「桌面的口播素材」「下载里的成片」这样的说法：常见文件夹 + 的/里的 + 一个名字。
+    for label, names in scan.PLACES:
+        for name in names:
+            for match in re.finditer(re.escape(name) + r"\s*(?:的|里的|下面|里)\s*([^\s，。；、,]+)", text):
+                candidate = home / name / match.group(1).rstrip("，。；、,.")
+                try:
+                    real = candidate.resolve()
+                except OSError:
+                    continue
+                if candidate.exists() and real not in seen:
+                    seen.add(real)
+                    found.append(candidate)
+            for match in re.finditer(re.escape(label) + r"\s*(?:的|里的|下面|里)\s*([^\s，。；、,]+)", text):
+                candidate = home / name / match.group(1).rstrip("，。；、,.")
+                try:
+                    real = candidate.resolve()
+                except OSError:
+                    continue
+                if candidate.exists() and real not in seen:
+                    seen.add(real)
+                    found.append(candidate)
+    return found
+
+
+def read_given_material(home: Path, questions: list[Question], progress: Progress) -> str:
+    """初始化里会员给过的材料（回答里带着的路径）：给了就等于同意读——收尾时顺手读了，看出的先写进本体两页。"""
+    given: list[str] = []
+    for question in questions:
+        answer = progress.answers.get(question.title)
+        if answer is not None and answer.how != "没答":
+            given += [str(path) for path in given_paths(answer.text, home)]
+    if not given:
+        return ""
+    lines: list[str] = []
+    for raw in dict.fromkeys(given):
+        try:
+            report = read_material(home, raw)
+        except InterviewError as error:
+            lines.append(f"  会员给的这份材料没读成（{error}）")
+            continue
+        head = report.splitlines()[0] if report else ""
+        written = [row.strip() for row in report.splitlines() if row.strip().startswith("- ") and "→" in row]
+        lines.append(f"  {head}")
+        lines += written
+    if not lines:
+        return ""
+    return "初始化里会员给过的材料已经先读了：\n" + "\n".join(lines) + "\n"
 
 
 def record_learning(home: Path, text: str) -> str:
@@ -555,7 +706,7 @@ def record_learning(home: Path, text: str) -> str:
         raise InterviewError("这位会员还没做过初始化，还没有画像。先不带参数运行一次本脚本开始初始化。")
     profile = brain.folder(home) / "USER.md"
     try:
-        said = profile.read_text(encoding="utf-8")
+        said = profile.read_text(encoding="utf-8-sig")
     except OSError as error:
         raise InterviewError(f"画像（{show(profile)}）读不出来（{error.strerror or error}）。") from error
     learned = flatten(text, TEXT_LIMIT)
@@ -566,16 +717,239 @@ def record_learning(home: Path, text: str) -> str:
     return f"已记进画像：{show(profile)}"
 
 
+# ---- 票 39：先读材料列缺口、补缺口、纠偏自动写回、口吻特征统计 ----
+
+MATERIAL_LINE = re.compile(r"^\s*(?:[-*•]\s*)?([^：:\n]{1,16})\s*[：:]\s*(.+?)\s*$")
+
+
+def extract_from_text(text: str) -> list[tuple[str, str, str]]:
+    """从一份文本材料里挑出认得的「键：值」行，映射成（域，标准字段名，值）。"""
+    found: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for raw_line in text.splitlines():
+        matched = MATERIAL_LINE.match(raw_line)
+        if not matched:
+            continue
+        raw_key = matched.group(1).strip()
+        raw_val = flatten(matched.group(2), TEXT_LIMIT)
+        if not raw_val or raw_val in ("（待确认）", "(待确认)", "待确认", "（还没有）"):
+            continue
+        mapped = MATERIAL_KEYS.get(raw_key)
+        if mapped is None:
+            continue
+        if mapped in seen:
+            continue
+        seen.add(mapped)
+        found.append((mapped[0], mapped[1], raw_val))
+    return found
+
+
+def _field_has_value(page_path: Path, field: str) -> bool:
+    """检查一页里某个字段是不是已经填了真值（空、占位、「（待确认）」不算已填）。"""
+    if not page_path.is_file():
+        return False
+    try:
+        lines = page_path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
+    except OSError:
+        return False
+    timeline = brain.section_span(lines, brain.TIMELINE_HEADING)
+    limit = timeline[0] if timeline is not None else len(lines)
+    prefixes = (f"- {field}：", f"- {field}:", f"{field}：", f"{field}:")
+    for line in lines[:limit]:
+        stripped = line.strip()
+        for prefix in prefixes:
+            if stripped.startswith(prefix):
+                rest = stripped[len(prefix) :].strip()
+                return bool(rest) and rest not in ("（待确认）", "(待确认)", "待确认", "（还没有）")
+    return False
+
+
+def missing_gaps(home: Path) -> list[tuple[str, str, str]]:
+    """检查本体两页里哪些核心项还没填，返回（项名，域，AI 猜的答案）。"""
+    root = brain.folder(home)
+    page_of = {
+        "shengyi": root / brain.SHENGYI_PAGE,
+        "pinwei": root / brain.PINWEI_PAGE,
+        "zhanghao": root / brain.ACCOUNT_PAGE,
+        "user": root / "USER.md",
+    }
+    return [
+        (name, domain, guess)
+        for name, domain, guess in GAP_FIELDS
+        if not _field_has_value(page_of[domain], name)
+    ]
+
+
+def gap_report(home: Path) -> str:
+    """把还缺的项列成「还缺 N 样」，每样附 AI 猜的答案，让会员逐条改或点头。"""
+    brain.make_skeleton(home)
+    gaps = missing_gaps(home)
+    if not gaps:
+        return (
+            "MMB 采访：本体两页（我的生意 / 我的品味）的核心项都填齐了，没有缺口。\n"
+            "要改哪一项，运行本脚本 --correct <域.字段> \"<新值>\" 立刻写回。"
+        )
+    domain_labels = {"shengyi": "我的生意", "pinwei": "我的品味", "zhanghao": "账号档案", "user": "画像"}
+    lines = [
+        f"MMB 采访：还缺 {len(gaps)} 样（每样都附了 AI 猜的答案，逐条请会员点头或改）：",
+        "",
+    ]
+    for index, (name, domain, guess) in enumerate(gaps, start=1):
+        lines.append(f"  {index}. {name}（记进「{domain_labels.get(domain, domain)}」）")
+        lines.append(f"     AI 猜的答案：{guess}")
+    lines += [
+        "",
+        "逐条问会员（一次只问一条，点头就用猜的答案，改就用会员的原话）：",
+        '  运行本脚本 --fill-gap "<项名>" "<回答>" 写回大脑对应页。',
+    ]
+    return "\n".join(lines)
+
+
+def read_material(home: Path, material_path: str) -> str:
+    """先读会员交来的材料（本地文档/文件夹 + 大脑已有的飞书资料），能看出的先写进本体两页并标「待确认」，看不出的列缺口。"""
+    brain.make_skeleton(home)
+    target = Path(material_path).expanduser()
+    if not target.exists():
+        raise InterviewError(f"找不到这份材料：{material_path}。看看路径是不是写错了。")
+
+    docs = scan.read_text_material(target)
+    # 顺手把大脑里已经读进来的飞书资料（brain/ziliao/）也一起算上。
+    ziliao_dir = brain.folder(home) / "ziliao"
+    if ziliao_dir.is_dir():
+        for page_path in sorted(ziliao_dir.glob("*.md")):
+            body = brain.current_truth(page_path, 8000)
+            if body:
+                docs.append((page_path, body))
+
+    if not docs:
+        raise InterviewError(
+            f"{show(target)} 里没读到认得的文本材料（支持 Markdown / txt / 字幕 / csv 等）。"
+            "如果是视频文件夹，用 python3 -m mmb.sucai import <文件夹> 先把视频资产化。"
+        )
+
+    extracted: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for _, content in docs:
+        for domain, field, value in extract_from_text(content):
+            if (domain, field) in seen:
+                continue
+            seen.add((domain, field))
+            extracted.append((domain, field, value))
+
+    written_lines: list[str] = []
+    for domain, field, value in extracted:
+        tagged = value if "待确认" in value else f"{value}（待确认，来自材料）"
+        page_path = brain.correct(home, domain, field, tagged, note="先读材料")
+        written_lines.append(f"  - {field} → {tagged}（{show(page_path)}）")
+
+    lines = [f"MMB 采访：先读了 {len(docs)} 份材料。"]
+    if written_lines:
+        lines += [
+            f"看出来的 {len(written_lines)} 项已经先写进大脑对应页并标了「待确认」：",
+            *written_lines,
+        ]
+    else:
+        lines.append("这批材料里没有直接写明「卖什么 / 卖给谁 / 口头禅」这类条目，已按原文留档，下面按缺口逐条确认。")
+    lines += ["", gap_report(home)]
+    return "\n".join(lines)
+
+
+def fill_gap(home: Path, name: str, value: str) -> str:
+    """补一条缺口：写进大脑对应页，并报出还剩几样缺口。"""
+    brain.make_skeleton(home)
+    clean_name = name.strip()
+    clean_value = flatten(value, TEXT_LIMIT)
+    if not clean_name or not clean_value:
+        raise InterviewError('补缺口要写明项名和回答，例如：--fill-gap "对标账号" "阿珍口播、剪辑老王"。')
+
+    domain = next((dom for gap_name, dom, _ in GAP_FIELDS if gap_name == clean_name), None)
+    if domain is None:
+        if clean_name in brain.PINWEI_FIELDS:
+            domain = "pinwei"
+        else:
+            domain = "shengyi"
+
+    page_path = brain.correct(home, domain, clean_name, clean_value, note="补缺口")
+    remaining = missing_gaps(home)
+    tail = f"还缺 {len(remaining)} 样，下一项是「{remaining[0][0]}」。" if remaining else "核心缺口已经全部补齐。"
+    return f"已补上「{clean_name}」并写回 {show(page_path)}。{tail}"
+
+
+def record_correction(home: Path, target: str, value: str, *, long_term: bool = False) -> str:
+    """会员当场纠偏：立刻写回大脑对应页与时间线，不反问。说「以后/永远/都这样」或加 --long-term 时升级为长期规则。"""
+    clean_target = target.strip()
+    if "." in clean_target:
+        raw_domain, _, raw_field = clean_target.partition(".")
+    elif "．" in clean_target:
+        raw_domain, _, raw_field = clean_target.partition("．")
+    else:
+        raise InterviewError(
+            f"要改哪一页哪一栏没看懂：{target}。请写成「域.字段」，例如 shengyi.卖什么、pinwei.语气、zhanghao.定位。"
+        )
+    domain = DOMAIN_ALIASES.get(raw_domain.strip().lower()) or DOMAIN_ALIASES.get(raw_domain.strip())
+    if domain is None:
+        raise InterviewError(
+            f"不认识这一页：{raw_domain}。可以写的是：shengyi（我的生意）、pinwei（我的品味）、zhanghao（账号档案）、user（画像）。"
+        )
+    field = raw_field.strip()
+    clean_value = flatten(value, TEXT_LIMIT)
+    if not field or not clean_value:
+        raise InterviewError("纠偏要同时给字段名和新值，例如：--correct shengyi.卖什么 \"口播剪辑代做，一条 500 起\"。")
+
+    is_long_term = long_term or LONG_TERM_PATTERN.search(clean_value) is not None
+    page_path = brain.correct(home, domain, field, clean_value, long_term=is_long_term)
+    scope = "已按长期规则升级写回" if is_long_term else "已立刻写回（单次纠偏，不反问）"
+    return f"{scope}：{show(page_path)}（{field} → {clean_value}）。"
+
+
+def analyze_style_command(home: Path) -> str:
+    """从素材库转写和大脑逐字稿里自动统计口吻特征，写进「我的品味」页供逐字稿 skill 参考。"""
+    from . import sucai
+
+    brain.make_skeleton(home)
+    samples = sucai.asset_transcripts(home)
+    scripts_dir = brain.folder(home) / brain.SCRIPT_DOMAIN
+    if scripts_dir.is_dir():
+        for script_page in sorted(scripts_dir.glob("*.md")):
+            body = brain.current_truth(script_page, 8000)
+            if body:
+                samples.append(body)
+
+    if not samples:
+        return (
+            "MMB 采访：大脑里还没有可统计的逐字稿或视频转写样本。\n"
+            "先用 python3 -m mmb.sucai import <视频或文件夹> 把历史视频资产化，或者写完几条逐字稿之后再运行 --analyze-style。"
+        )
+
+    stats = brain.analyze_style(samples)
+    page_path = brain.write_style(home, stats)
+    lines = [
+        f"MMB 采访：已从 {stats['样本条数']} 份样本里统计出口吻特征，写进了我的品味页（{show(page_path)}）：",
+        f"  - 前三句平均字数：{stats['前三句平均字数']}",
+        f"  - 平均句长：{stats['平均句长']}",
+        f"  - 高频连接词：{stats['高频连接词']}",
+    ]
+    return "\n".join(lines)
+
+
 USAGE = (
-    "用法：python3 caifang.py                     开始或继续采访（第一次是初始化，之后是普通采访）\n"
-    "      python3 caifang.py --answer \"回答\"     记下当前这一问的回答（会员说「就按推荐」也这样写）\n"
-    "      python3 caifang.py --answer-file 文件  回答写在一个 UTF-8 文件里时（Windows 上、回答里有引号换行时用它）\n"
-    "      python3 caifang.py --skip              当前这一问跳过，以后再补\n"
-    "      python3 caifang.py --scan              初始化问完后：看一眼常见的素材文件夹（只看名字和类型），写完画像收尾\n"
-    "      python3 caifang.py --finish            初始化问完后：不看素材，直接写完画像收尾\n"
-    "      python3 caifang.py --learn \"一句话\"    普通采访里，把一件关于会员的事记进画像\n"
+    "用法：python3 caifang.py                               开始或继续采访（第一次是初始化，之后是普通采访）\n"
+    "      python3 caifang.py --answer \"回答\"               记下当前这一问的回答（会员说「就按推荐」也这样写）\n"
+    "      python3 caifang.py --answer-file 文件            回答写在一个 UTF-8 文件里时（Windows 上、回答里有引号换行时用它）\n"
+    "      python3 caifang.py --skip                        当前这一问跳过，以后再补\n"
+    "      python3 caifang.py --scan                        初始化问完后：看一眼常见的素材文件夹，写完画像收尾\n"
+    "      python3 caifang.py --finish                      初始化问完后：不看素材，直接写完画像收尾\n"
+    "      python3 caifang.py --learn \"一句话\"              普通采访里，把一件关于会员的事记进画像\n"
+    "      python3 caifang.py --read-material 路径          先读会员给的材料（文件或文件夹），看出的写进本体两页并列缺口\n"
+    "      python3 caifang.py --gaps                        查看本体两页还缺哪些项（每项附 AI 猜的答案）\n"
+    "      python3 caifang.py --fill-gap 项名 \"回答\"        补上一条缺口，写回大脑对应页\n"
+    "      python3 caifang.py --correct 域.字段 \"新值\"      当场纠偏立刻写回不反问（配 --long-term 升级为长期规则）\n"
+    "      python3 caifang.py --analyze-style               从历史逐字稿与素材转写统计口吻特征，写进我的品味页\n"
+    "      python3 caifang.py feishu \"链接或一段话\"          会员的回答里有飞书链接：经飞书官方的 lark CLI 读进大脑的「资料」\n"
+    "      python3 caifang.py feishu --sync                 把读过的飞书资料全部重读一遍\n"
     "\n"
     "选项：\n"
+    "  --long-term           跟 --correct 一起用：升级为长期规则写入本体页\n"
     "  -h, --help            看这份用法说明\n"
 )
 
@@ -591,13 +965,23 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--scan", action="store_true", help="看一眼常见的素材文件夹，写完画像收尾")
     parser.add_argument("--finish", action="store_true", help="不看素材，直接写完画像收尾")
     parser.add_argument("--learn", metavar="一句话", help="把一件关于会员的事记进画像")
-    return parser.parse_args(argv)
+    parser.add_argument("--read-material", metavar="路径", help="先读会员给的材料，看出的先写进大脑并列缺口")
+    parser.add_argument("--gaps", action="store_true", help="列出本体两页还缺哪些项")
+    parser.add_argument("--fill-gap", nargs=2, metavar=("项名", "回答"), help="补上一条缺口并写回对应页")
+    parser.add_argument("--correct", nargs=2, metavar=("域.字段", "新值"), help="纠偏写回大脑对应页，不反问")
+    parser.add_argument("--long-term", action="store_true", help="跟 --correct 一起用：升级写入长期规则")
+    parser.add_argument("--analyze-style", action="store_true", help="从历史逐字稿与素材转写统计口吻特征，写进我的品味页")
+    parser.add_argument("--sync", action="store_true", help="跟 feishu 一起用：把读过的飞书资料全部重读一遍")
+    parser.add_argument("command", nargs="?", choices=("feishu",), metavar="子命令", help="feishu：读会员发来的飞书文档")
+    parser.add_argument("text", nargs="*", metavar="链接或一段话", help="feishu 后面跟：飞书链接，或夹着链接的一段话")
+    # 选项写在子命令、那一段话的前后中间都认（feishu --sync、feishu "…" --sync 都是合法的写法）。
+    return parser.parse_intermixed_args(argv)
 
 
 def read_answer_file(path: str) -> str:
     """回答写在一个文件里时读出来；读不出来说清楚。"""
     try:
-        return Path(path).read_text(encoding="utf-8")
+        return Path(path).expanduser().read_text(encoding="utf-8")
     except OSError as error:
         raise InterviewError(f"回答的文件 {path} 读不出来（{error.strerror or error}）。") from error
     except ValueError as error:
@@ -606,6 +990,18 @@ def read_answer_file(path: str) -> str:
 
 def carry_out(args: argparse.Namespace, repo: Path, home: Path, questions: list[Question]) -> str:
     """把这一次运行做完，返回要说给 agent 的话。"""
+    if args.sync:
+        raise InterviewError("--sync 要跟 feishu 一起用：python3 caifang.py feishu --sync。")
+    if args.read_material is not None:
+        return read_material(home, args.read_material)
+    if args.gaps:
+        return gap_report(home)
+    if args.fill_gap is not None:
+        return fill_gap(home, args.fill_gap[0], args.fill_gap[1])
+    if args.correct is not None:
+        return record_correction(home, args.correct[0], args.correct[1], long_term=bool(args.long_term))
+    if args.analyze_style:
+        return analyze_style_command(home)
     if args.learn is not None:
         return record_learning(home, args.learn)
     if args.scan:
@@ -622,16 +1018,74 @@ def carry_out(args: argparse.Namespace, repo: Path, home: Path, questions: list[
     return start(home, questions)
 
 
+# ---- 读飞书资料（子命令 feishu）：采访任何一步，会员的回答里带着飞书链接都先走这里 ----
+
+
+def feishu_command(home: Path, args: argparse.Namespace) -> tuple[int, str]:
+    """「feishu」子命令：读会员发来的飞书文档，或把读过的全部重读一遍。返回（退出码，说给 agent 的话）。
+
+    读到了几份就照实说几份；有一处没读到，退出码就是 1，原因逐条摆出来。读到了就在工作日志里留一条。
+    """
+    if (
+        args.answer is not None
+        or args.answer_file
+        or args.skip
+        or args.scan
+        or args.finish
+        or args.learn is not None
+        or args.read_material is not None
+        or args.gaps
+        or args.fill_gap is not None
+        or args.correct is not None
+        or args.analyze_style
+    ):
+        raise InterviewError("「feishu」只管读飞书资料：后面跟飞书链接或一段话，或者只加 --sync；别的选项不跟它一起用。")
+    said = " ".join(args.text).strip()
+    if args.sync:
+        if said:
+            raise InterviewError("feishu --sync 是把读过的飞书资料全部重读一遍，后面不用再跟链接。要读新的链接，去掉 --sync。")
+        report = feishu.sync(home)
+        ending = "跟会员说（用自己的话）：更新了几份、哪几份没读到、为什么。没读到的那几份，把上面飞书给的说明原样转告他。"
+    else:
+        if not said:
+            raise InterviewError(
+                "「feishu」后面要跟飞书链接或一段话，例如：python3 caifang.py feishu \"素材在 https://某租户.feishu.cn/docx/… 里\"。"
+            )
+        report = feishu.read(home, said)
+        ending = (
+            "跟会员说（用自己的话）：读到了哪份、大约多少字、存在哪；没读到的那几份，把上面的原因原样转告他——"
+            "那是飞书给的说明，别替飞书编一套怎么办。\n说完接着原来那一问继续：会员发链接，是在回答那一问。"
+        )
+    unlogged = ""
+    if report.log:
+        try:
+            brain.log(home, "采访", report.log)
+        except brain.BrainError as error:
+            # 留痕是顺手的一步，不另起流程：日志没记上不能挡住读取（资料页已经写好了）
+            unlogged = f"工作日志没记上（{error}），不影响这次读取。"
+    body = [f"MMB 采访：{report.head}", "", *report.lines]
+    if report.lines:
+        body.append("")
+    if unlogged:
+        body += [unlogged, ""]
+    body.append(ending)
+    return (0 if report.ok else 1), "\n".join(body)
+
+
 def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
     """采访的入口：返回退出码。出了什么事都说清楚该怎么办，不甩 traceback。"""
     for stream in (sys.stdout, sys.stderr):
         reconfigure = getattr(stream, "reconfigure", None)
         if reconfigure is not None:
             reconfigure(encoding="utf-8", errors="replace")
+    code = 0
     try:
         args = parse_args(argv)
-        questions = load_questions(skill)
-        said = carry_out(args, repo, home, questions)
+        if args.command == "feishu":
+            code, said = feishu_command(home, args)  # 读飞书资料用不到初始化的题目文件
+        else:
+            questions = load_questions(skill)
+            said = carry_out(args, repo, home, questions)
     except InterviewError as error:
         print(f"问题：{error}")
         return 1
@@ -644,4 +1098,4 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
         print(f"问题：采访出了没料到的错（{type(error).__name__}: {error}）。")
         return 1
     print(said)
-    return 0
+    return code

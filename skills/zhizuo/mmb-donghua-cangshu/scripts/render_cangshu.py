@@ -52,7 +52,7 @@ TONES: dict[str, str] = {
 
 
 def run_cmd(cmd: list[str], desc: str) -> subprocess.CompletedProcess[str]:
-    done = subprocess.run(cmd, capture_output=True, text=True)
+    done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace")
     if done.returncode != 0:
         raise RuntimeError(f"{desc}失败（退出码 {done.returncode}）：\n{done.stderr[-1000:]}")
     return done
@@ -94,7 +94,7 @@ def screenshot_html(chrome: str, html_text: str, out_png: Path, transparent: boo
     if transparent:
         cmd.append("--default-background-color=00000000")
     cmd.append(html_file.resolve().as_uri())
-    done = subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=30)
+    done = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", env=env, timeout=30)
     if done.returncode != 0 or not out_png.is_file():
         raise RuntimeError(f"无头浏览器渲染 {out_png.name} 失败：{done.stderr[-600:]}")
 
@@ -345,7 +345,8 @@ def measure_lufs(video: Path) -> str:
     done = subprocess.run(
         ["ffmpeg", "-nostats", "-i", str(video), "-filter_complex", "ebur128=framelog=quiet", "-f", "null", "-"],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     m = re.findall(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS", done.stderr)
     return f"{m[-1]} LUFS" if m else "无音频/未测出"

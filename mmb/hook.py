@@ -14,6 +14,7 @@ from pathlib import Path
 from . import REPO
 from .links import reason, show
 from .report import Report
+from .usage import entry_command
 
 # git pull 之后自动同步用的钩子。靠 MARKER 认出「这是 MMB 写的」，别人的钩子不碰。
 HOOK_NAME = "post-merge"
@@ -76,7 +77,7 @@ def hook_text(command: str) -> str:
         f"{HOOK_MARKER} —— Make Money Buddy 自动同步：git pull 之后，把新增、下架、改名的 skill 同步到各宿主。\n"
         "# 由 install.py 写入。运行 install.py unlink 会连同链接一起移除它；手工删掉本文件只是关闭自动同步。\n"
         f'{command} || echo "Make Money Buddy：git pull 之后没能自动同步 skill 链接。'
-        '请到仓库目录手动运行：python3 install.py"\n'
+        f'请到仓库目录手动运行：{entry_command()}"\n'
     )
 
 

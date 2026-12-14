@@ -155,11 +155,15 @@ def check_library(skill_dir: Path) -> dict[str, Any]:
     recs = [json.loads(line) for line in idx.read_text(encoding="utf-8").splitlines() if line.strip()]
     official = sum(1 for r in recs if "HyperFrames" in str(r.get("source", "")))
     usable = sum(1 for r in recs if r.get("usable") is True)
+    prompt_tpl = len(recs) - official - usable
     thumbs = len(list(thumbs_dir.glob("*.*"))) if thumbs_dir.is_dir() else 0
     return {
         "ok": True,
         "status": "可用",
-        "detail": f"共 {len(recs)} 条模板（官方 {official} 条、源码直用 {usable} 条），随包缩略图 {thumbs} 张",
+        "detail": (
+            f"共 {len(recs)} 条模板（{official + usable} 条现成工程模板：官方 {official} 条 + 源码直用 {usable} 条，"
+            f"{prompt_tpl} 条提示词模板），随包缩略图 {thumbs} 张"
+        ),
         "fix": "",
     }
 

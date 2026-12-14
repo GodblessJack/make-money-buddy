@@ -8,7 +8,7 @@
 - ``--save 文案文件``：核对之后生成「文案页」交付物（两版分块、每块都能一键复制），
   更新内容记录的「文案」（合并、不倒退），在工作日志留一条。
 
-会员的文案只存在他自己的电脑上：不联网、不上传。标签是否真的跟内容相关，由 agent 判断，脚本不联网查。
+会员的文案保存在他自己的电脑上；标签是否真的跟内容相关，由 agent 照定位判断。
 只用 Python 标准库，提示全部是中文。
 """
 
@@ -26,6 +26,7 @@ from pathlib import Path
 from . import brain, deliverable, shipin, zhuizigao
 from .links import show
 from .text import flatten
+from .usage import entry_command
 
 # 这个 skill 的名字；交付物按它分目录。
 SKILL = "mmb-fabuwenan"
@@ -85,7 +86,7 @@ class CopyError(Exception):
 # ---- 平台：各平台的标题、正文、标签与首句的口径 ----
 #
 # 数字来自 social-account-doctor 的平台手册（2026-04 的行业经验值，不是平台官方公布），
-# 复核口径见本 skill 的 references/ 与 NOTICE.md。
+# 复核口径见本 skill 的 references/。
 
 
 @dataclass(frozen=True)
@@ -304,7 +305,7 @@ def _record(value: object, where: str) -> str:
 def read_copy(given: str) -> Copy:
     """读 agent 交来的文案文件（UTF-8 的 JSON；开头带不带 BOM 都认——Windows 上的记事本存出来常带）。"""
     try:
-        text = Path(given).read_text(encoding="utf-8-sig")
+        text = Path(given).expanduser().read_text(encoding="utf-8-sig")
     except FileNotFoundError as error:
         raise CopyError(f"找不到文案文件 {given}。先照 SKILL.md 把两版文案写成一个 JSON 文件。") from error
     except UnicodeDecodeError as error:
@@ -374,7 +375,7 @@ def tag_discipline(root: Path) -> TagDiscipline:
 # ---- 核对：违禁词、专名、标签、CTA、字数 ----
 #
 # 这些是提示，不是平台审核结论：命中不等于违规，没命中也不等于安全。标签是否真的跟内容相关、
-# CTA 是否跟成片一致，是 agent 照参考资料判断的，脚本不联网查。
+# CTA 是否跟成片一致，是 agent 照参考资料判断的。
 
 
 @dataclass(frozen=True)
@@ -740,7 +741,7 @@ def report(copy: Copy, reviewed: Reviewed) -> list[str]:
     if reviewed.names:
         blocks.append("专名提示：\n" + "\n".join(f"  - {hint.line()}" for hint in reviewed.names))
     if reviewed.tags:
-        blocks.append("标签提示（是否真实相关由你照定位判断，脚本不联网查）：\n" + "\n".join(f"  - {hint.line()}" for hint in reviewed.tags))
+        blocks.append("标签提示（是否真实相关由你照定位判断）：\n" + "\n".join(f"  - {hint.line()}" for hint in reviewed.tags))
     if reviewed.lengths:
         blocks.append("字数提示：\n" + "\n".join(f"  - {hint.line()}" for hint in reviewed.lengths))
     if reviewed.cta:
@@ -938,13 +939,13 @@ def render(copy: Copy, reviewed: Reviewed) -> str:
     else:
         out.append('<p class="none">脚本没查到违禁词、写错的专名、标签、字数或 CTA 上的问题——这不等于文案没问题。</p>')
     out.append(
-        '<p class="meta">这里只是提示，不是平台审核结论。标签是否真实相关、CTA 是否与成片一致，由 AI 照参考资料判断，脚本不联网查。</p>'
+        '<p class="meta">这里只是提示，不是平台审核结论。标签是否真实相关、CTA 是否与成片一致，由 AI 照参考资料判断。</p>'
     )
     out.append("</section>")
     record_line = f"内容记录：brain/shipin/{reviewed.record}.md（已经更新「文案」，阶段没动）" if reviewed.record else "这次没有关联内容记录。"
     out += [
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{reviewed.number}-v{reviewed.version}/</code>，不上传。",
+        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{reviewed.number}-v{reviewed.version}/</code>。",
         escape(record_line),
         "想改就回到对话里说，改出来是下一版，这一页不变。各版都在工作台左边菜单的「文案页」里（同一个编号下，新的在前）。",
         "</footer>",
@@ -1012,7 +1013,7 @@ def save(home: Path, skill: Path, copy: Copy, asked_record: str) -> str:
 
     head = [
         f"已保存：《{copy.title}》的小红书与抖音两版发布文案（文案页第 {reviewed.version} 版）。",
-        f"  文案页：{show(placed)}（运行 python3 install.py workbench 打开工作台，左边菜单的「文案页」里就是）",
+        f"  文案页：{show(placed)}（运行 {entry_command('workbench')} 打开工作台，左边菜单的「文案页」里就是）",
         record_note,
     ]
     tail = [

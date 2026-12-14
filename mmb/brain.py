@@ -21,9 +21,12 @@ from .links import show
 # 大脑在会员家目录下的位置。不放公开仓库的克隆目录里：那是个 git 仓库，升级时不能跟会员自己的数据搅在一起。
 BRAIN = Path(".mmb") / "brain"
 
-# 常驻三页（小预算）与业务知识库的目录（大容量，按需读写）。SOUL.md 是会员写、agent 只读。
+# 常驻三页（小预算）与业务知识库的目录（大容量，按需读写）。SOUL.md 平时由会员维护，也可按会员指令更新。
 # 逐字稿的目录叫 zhuizigao（逐 = zhui，跟 skill 名 mmb-zhuizigao 一致）；ticket 02 的清单里笔误成了 zhuzigao，见下方 TYPO_DOMAIN。
-DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "log")
+# ziliao 是「资料」：会员交来、读进大脑备查的原文件（目前是飞书文档），写它的是 mmb/feishu.py。
+# shengyi 是「我的生意」、pinwei 是「我的品味」：会员本体的两页档案，连同画像/人设/账号档案一起构成会员本体（票 39）。
+# sucai 是「素材库」：会员的历史视频资产化之后的家（每条一个资产目录 + 转写与抽出的声音，外加处理队列 queue.json）。
+DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log")
 
 # 逐字稿目录曾经的笔误（zhuzigao）。按它建过的大脑，建目录时顺手改回正确的名字。
 TYPO_DOMAIN = "zhuzigao"
@@ -31,6 +34,37 @@ SCRIPT_DOMAIN = "zhuizigao"
 
 # 账号档案的那一页：v1 是单账号模型，一账号一文件的结构预留着。采访写、问问读，都认这一页。
 ACCOUNT_PAGE = Path("zhanghao") / "main.md"
+
+# 本体两页（票 39）：连同画像/人设/账号档案一起构成会员本体。
+# 我的生意——卖什么、怎么交付、卖给谁、凭什么由你讲、最想让观众做什么、明确不做、平台上的红线、产能。
+# 我的品味——语气、口头禅、套话黑名单、题材禁区、允许 AI 补什么、不想显得像谁、口吻特征（从逐字稿统计）。
+SHENGYI_PAGE = Path("shengyi") / "main.md"
+PINWEI_PAGE = Path("pinwei") / "main.md"
+
+# 「我的生意」页的栏目：能看出的先写进这里、标「待确认」，看不出来的进缺口清单。
+SHENGYI_FIELDS: tuple[str, ...] = (
+    "卖什么",
+    "怎么交付",
+    "卖给谁",
+    "凭什么由你讲",
+    "最想让观众做的动作",
+    "明确不做",
+    "平台上的红线",
+    "每周能投入的时间",
+)
+
+# 「我的品味」页的栏目：口吻相关的判断，加上「允许 AI 补什么」与逐字稿统计出来的口吻特征。
+PINWEI_FIELDS: tuple[str, ...] = (
+    "语气",
+    "口头禅",
+    "套话黑名单",
+    "题材禁区",
+    "允许 AI 补什么",
+    "不想显得像谁",
+)
+
+# 口吻特征统计放进品味页的哪一个小节。
+STYLE_SECTION = "口吻特征"
 
 SOUL_TEMPLATE = """# SOUL
 
@@ -53,6 +87,60 @@ USER_TEMPLATE = """---
 
 （还没有：采访第一次运行时，初始化的产出会写进这一页。）
 """
+
+# 「我的生意」页的骨架：一栏一个字段，都标「待确认」——采访从材料里猜出来之后，会员逐条确认或改。
+SHENGYI_INTRO = (
+    "会员的生意是什么：卖什么、怎么交付、卖给谁、凭什么由他讲。采访从会员给的材料里看出来什么就先填上、"
+    "标「待确认」让会员确认；看不出来的进缺口清单，一样一样问。"
+)
+
+# 「我的品味」页的骨架：口吻、禁区、「允许 AI 补什么」、逐字稿统计出来的口吻特征。
+PINWEI_INTRO = (
+    "会员说话写字的样子：语气、口头禅、禁用的套话、不碰的题材，以及「允许 AI 补什么」。"
+    "口吻特征是从会员的历史逐字稿里统计出来的，供逐字稿 skill 参考；会员随时改。"
+)
+
+# 纠偏时认得的域：域名字 →（页面相对路径，页面标题，默认放哪一个小节）
+CORRECTABLE_DOMAINS: dict[str, tuple[Path, str, str]] = {
+    "shengyi": (SHENGYI_PAGE, "我的生意", "基本情况"),
+    "pinwei": (PINWEI_PAGE, "我的品味", "口吻与红线"),
+    "zhanghao": (ACCOUNT_PAGE, "账号档案", "档案"),
+    "user": (Path("USER.md"), "画像", "采访沉淀"),
+}
+
+# 口播常见连接词与口头禅（长词在前，避免把「所以说」拆成「所以」）。
+STYLE_CONNECTORS: tuple[str, ...] = (
+    "也就是说",
+    "说白了",
+    "所以说",
+    "其实就是",
+    "换句话说",
+    "然后呢",
+    "就是说",
+    "事实上",
+    "实际上",
+    "你看啊",
+    "对不对",
+    "是不是",
+    "然后",
+    "就是",
+    "所以",
+    "其实",
+    "但是",
+    "不过",
+    "而且",
+    "因为",
+    "比如",
+    "那么",
+    "反正",
+    "总之",
+    "你看",
+    "对吧",
+    "真的",
+)
+
+SENTENCE_SPLIT = re.compile(r"[。！？!?；;\n]+")
+NON_CHAR = re.compile(r"[\s，,、：:「」『』“”\"'（）()【】\[\]—…·~～\-]+")
 
 TIMELINE_HEADING = "## 时间线"
 
@@ -96,7 +184,7 @@ def frontmatter_span(lines: Sequence[str]) -> int | None:
 def read_field(path: Path, key: str) -> str | None:
     """读一页 frontmatter 里的一个字段；读不到返回 None。只认我们自己写的那种「键: 值」，手改成别的样子就读不到。"""
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return None
     closing = frontmatter_span(lines)
@@ -153,7 +241,7 @@ def current_truth(path: Path, limit: int) -> str:
     摆给 agent 的是当前的结论；时间线是历史，不每次复述。
     """
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
         return "（这一页读不出来）"
     closing = frontmatter_span(lines)
@@ -188,6 +276,15 @@ def make_skeleton(home: Path) -> list[str]:
             if not page.exists():
                 write(page, template)
                 created.append(name)
+        pages = {
+            SHENGYI_PAGE: domain_page("shengyi", {}, [f"{today()} 初始化骨架：各项待确认。"], placeholder=True),
+            PINWEI_PAGE: domain_page("pinwei", {}, [f"{today()} 初始化骨架：各项待确认。"], placeholder=True),
+        }
+        for relative, template in pages.items():
+            page_path = root / relative
+            if not page_path.exists():
+                write(page_path, template)
+                created.append(relative.as_posix())
     except OSError as error:
         raise BrainError(f"大脑的目录 {root} 建不出来（{error.strerror or error}）。看看家目录是不是没有写入权限。") from error
     return created
@@ -284,7 +381,7 @@ def log(home: Path, who: str, did: str) -> Path:
     entry = f"{today()} {who}：{did}"
     if path.is_file():
         try:
-            old = path.read_text(encoding="utf-8", errors="replace")
+            old = path.read_text(encoding="utf-8-sig", errors="replace")
         except OSError as error:
             raise BrainError(f"工作日志 {show(path)} 读不出来（{error.strerror or error}）。") from error
         text = append_timeline(old, entry)
@@ -308,7 +405,7 @@ def recent_log_entries(home: Path, limit: int = 10) -> list[str]:
     entries: list[str] = []
     for path in sorted(root.glob("*.md"), reverse=True):  # 文件名是月份，字典序就是时间序
         try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
         except OSError:
             continue
         span = section_span(lines, TIMELINE_HEADING)
@@ -320,3 +417,195 @@ def recent_log_entries(home: Path, limit: int = 10) -> list[str]:
         if len(entries) >= limit:
             break
     return entries[:limit]
+
+
+# ---- 本体两页（我的生意 / 我的品味）、纠偏写回与口吻特征统计（票 39） ----
+
+
+def domain_page(
+    domain: str,
+    values: Mapping[str, str],
+    timeline: Sequence[str],
+    *,
+    placeholder: bool = False,
+) -> str:
+    """按域生成本体页（shengyi / pinwei 等）：frontmatter + 骨架栏目 + 只追加时间线。"""
+    now = today()
+    meta: dict[str, str] = {"页面": domain, "更新": now}
+    if placeholder:
+        meta["占位"] = "是"
+    entries = list(timeline) or [f"{now} 建立页面。"]
+
+    if domain == "shengyi":
+        meta["页面"] = "我的生意"
+        bullets = [f"{key}：{values.get(key) or '（待确认）'}" for key in SHENGYI_FIELDS]
+        extra = [f"{key}：{value}" for key, value in values.items() if key not in SHENGYI_FIELDS and value]
+        return page(meta, "我的生意", SHENGYI_INTRO, [("基本情况", [*bullets, *extra])], entries)
+
+    if domain == "pinwei":
+        meta["页面"] = "我的品味"
+        bullets = [f"{key}：{values.get(key) or '（待确认）'}" for key in PINWEI_FIELDS]
+        extra = [f"{key}：{value}" for key, value in values.items() if key not in PINWEI_FIELDS and value]
+        style_bullets = ["（还没有：运行采访 --analyze-style 从历史逐字稿自动统计，或由会员补充。）"]
+        return page(
+            meta,
+            "我的品味",
+            PINWEI_INTRO,
+            [("口吻与红线", [*bullets, *extra]), (STYLE_SECTION, style_bullets)],
+            entries,
+        )
+
+    bullets = [f"{key}：{value}" for key, value in values.items()]
+    return page(meta, domain, f"{domain} 页面。", [("内容", bullets)], entries)
+
+
+def replace_section(text: str, section: str, bullets: Sequence[str]) -> str:
+    """把 text 里的某个小节内容整块换成新的条目列表；小节不存在就插在时间线前。"""
+    heading = f"## {section}"
+    lines = text.splitlines()
+    rendered = [f"- {item}" for item in bullets] or ["（还没有）"]
+    span = section_span(lines, heading)
+    if span is None:
+        block = [heading, "", *rendered, ""]
+        timeline = section_span(lines, TIMELINE_HEADING)
+        at = timeline[0] if timeline is not None else len(lines)
+        return "\n".join([*lines[:at], *block, *lines[at:]]).rstrip() + "\n"
+    index, end = span
+    return "\n".join([*lines[: index + 1], "", *rendered, "", *lines[end:]]).rstrip() + "\n"
+
+
+def _replace_field_line(text: str, field: str, value: str) -> tuple[str, bool]:
+    """在正文（时间线之前）里找 `- {field}：...` 或 `- {field}: ...` 并原地替换；返回（新文本，是否找到）。"""
+    lines = text.splitlines()
+    timeline = section_span(lines, TIMELINE_HEADING)
+    limit = timeline[0] if timeline is not None else len(lines)
+    prefixes = (f"- {field}：", f"- {field}:", f"{field}：", f"{field}:")
+    for idx in range(limit):
+        stripped = lines[idx].strip()
+        if any(stripped.startswith(prefix) for prefix in prefixes):
+            lines[idx] = f"- {field}：{value}"
+            return "\n".join(lines).rstrip() + "\n", True
+    return text, False
+
+
+def correct(
+    home: Path,
+    domain: str,
+    field: str,
+    value: str,
+    *,
+    long_term: bool = False,
+    note: str = "",
+) -> Path:
+    """纠偏写回：把会员纠偏后的新值立刻写回大脑对应页正文，并只追加到时间线，不反问。
+
+    long_term 为真时，表示会员说了「以后/永远/都这样」，在时间线里标出长期规则。
+    """
+    key = domain.strip().lower()
+    if key not in CORRECTABLE_DOMAINS:
+        known = "、".join(CORRECTABLE_DOMAINS)
+        raise BrainError(f"不认识这个域：{domain}。可以写的是：{known}。")
+    relative, _, default_section = CORRECTABLE_DOMAINS[key]
+    clean_field = field.strip()
+    clean_value = " ".join(value.split())
+    if not clean_field:
+        raise BrainError("要改哪一栏没写。请写明字段名，例如「卖什么」「语气」。")
+
+    root = folder(home)
+    target = root / relative
+    if not target.is_file():
+        make_skeleton(home)
+    if not target.is_file():
+        write(target, domain_page(key, {}, [f"{today()} 建立页面。"]))
+
+    try:
+        old = target.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as error:
+        raise BrainError(f"{show(target)} 读不出来（{error.strerror or error}）。") from error
+
+    updated = set_field(old, "更新", today())
+    if read_field(target, "占位") == "是":
+        updated = set_field(updated, "占位", "否")
+
+    display_value = f"{clean_value}（长期规则）" if long_term and "长期" not in clean_value and "以后" not in clean_value else clean_value
+    replaced, found = _replace_field_line(updated, clean_field, display_value)
+    if not found:
+        replaced = add_bullet(updated, default_section, f"{clean_field}：{display_value}")
+    # 这一栏在 frontmatter 里也有（账号档案的 平台 / 品牌名 / 定位 这类，别的 skill 认它）：一并改成新值，别留旧的。
+    if read_field(target, clean_field) is not None:
+        replaced = set_field(replaced, clean_field, clean_value)
+
+    tag = "纠偏（长期规则）" if long_term else "纠偏"
+    entry = f"{today()} {tag}：{clean_field} → {clean_value}"
+    if note.strip():
+        entry += f"（{note.strip()}）"
+    final = append_timeline(replaced, entry)
+    write(target, final)
+    return target
+
+
+def write_style(home: Path, stats: Mapping[str, str]) -> Path:
+    """把从逐字稿统计出来的口吻特征写进品味页的「口吻特征」小节。"""
+    root = folder(home)
+    target = root / PINWEI_PAGE
+    if not target.is_file():
+        make_skeleton(home)
+    try:
+        old = target.read_text(encoding="utf-8-sig", errors="replace")
+    except OSError as error:
+        raise BrainError(f"{show(target)} 读不出来（{error.strerror or error}）。") from error
+
+    updated = set_field(old, "更新", today())
+    if read_field(target, "占位") == "是":
+        updated = set_field(updated, "占位", "否")
+    bullets = [f"{key}：{value}" for key, value in stats.items() if str(value).strip()]
+    replaced = replace_section(updated, STYLE_SECTION, bullets)
+    summary = "、".join(bullets[:4])
+    final = append_timeline(replaced, f"{today()} 统计口吻特征：{summary or '已更新'}。")
+    write(target, final)
+    return target
+
+
+def analyze_style(transcripts: Sequence[str]) -> dict[str, str]:
+    """从一组历史逐字稿正文里自动统计口吻特征：前 3 句平均字数、平均句长、高频连接词/口头禅。"""
+    valid = [text.strip() for text in transcripts if text and text.strip()]
+    if not valid:
+        return {
+            "样本条数": "0",
+            "前三句平均字数": "0.0",
+            "平均句长": "0.0",
+            "高频连接词": "（还没有逐字稿样本）",
+        }
+
+    first_three_lengths: list[int] = []
+    all_lengths: list[int] = []
+    connector_counts: dict[str, int] = {}
+
+    for text in valid:
+        sentences = [NON_CHAR.sub("", part) for part in SENTENCE_SPLIT.split(text)]
+        sentences = [sent for sent in sentences if sent]
+        for sentence in sentences:
+            all_lengths.append(len(sentence))
+        for sentence in sentences[:3]:
+            first_three_lengths.append(len(sentence))
+
+        # 长词优先统计，把已经数过的片段抹成空格，避免「所以说」重复算进「所以」。
+        remaining = text
+        for word in STYLE_CONNECTORS:
+            hits = remaining.count(word)
+            if hits:
+                connector_counts[word] = connector_counts.get(word, 0) + hits
+                remaining = remaining.replace(word, " ")
+
+    first_three_avg = sum(first_three_lengths) / len(first_three_lengths) if first_three_lengths else 0.0
+    overall_avg = sum(all_lengths) / len(all_lengths) if all_lengths else 0.0
+    ranked = sorted(connector_counts.items(), key=lambda item: (-item[1], -len(item[0]), item[0]))
+    top_words = "、".join(word for word, _ in ranked[:6]) if ranked else "（样本里没看到明显的重复连接词）"
+
+    return {
+        "样本条数": str(len(valid)),
+        "前三句平均字数": f"{first_three_avg:.1f}",
+        "平均句长": f"{overall_avg:.1f}",
+        "高频连接词": top_words,
+    }
+

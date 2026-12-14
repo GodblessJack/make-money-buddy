@@ -1,7 +1,7 @@
 """问问：会员问「我接下来该干什么」时，把大脑里的处境摆出来，agent 照路由表指路。
 
 读画像、账号档案、内容记录的阶段、近期日志；大脑还没建（或还没初始化完）时如实说
-「还没初始化」，请会员先运行 /mmb-caifang。只读大脑，一个字不改；不联网、不上传。
+「还没初始化」，请会员先运行 /mmb-caifang。只读大脑，不改任何文件。
 
 指路本身不是这个脚本做的——它只把处境与「现在真的能用的 skill」摆出来；agent 照
 SKILL.md 与路由表（skill 目录里的 routes.md）去指。还没做出来的 skill 如实说还没上线，
@@ -20,9 +20,12 @@ from . import brain
 from .links import show
 from .manifest import published
 
-# 内容记录住的目录：大脑里除账号档案（单独摆）与工作日志（单独摆）之外的各目录。以后大脑加了新目录，自动算进来。
+# 内容记录住的目录：大脑里除账号档案（单独摆）、工作日志（单独摆）与资料（从飞书读进来的原文件，
+# 没有「阶段」，不是内容记录——见 CONTEXT.md）之外的各目录。以后大脑加了新的内容记录目录，自动算进来。
 # 逐字稿目录的笔误旧名（zhuzigao，还没改名的时候）也读：改名是采访建目录、逐字稿保存或定稿时做的事，问问自己不动大脑。
-RECORD_DOMAINS = tuple(domain for domain in (*brain.DOMAINS, brain.TYPO_DOMAIN) if domain not in ("zhanghao", "log"))
+RECORD_DOMAINS = tuple(
+    domain for domain in (*brain.DOMAINS, brain.TYPO_DOMAIN) if domain not in ("zhanghao", "log", "ziliao")
+)
 
 # 近期日志摆这么几条，新的在前。
 LOG_LIMIT = 10
@@ -114,6 +117,9 @@ def situation(home: Path, repo: Path) -> str:
         "接下来（照 SKILL.md 做）：",
         "- 指路之前，先读本 skill 目录里的 routes.md（路由表）：每个 skill 管什么、什么时候用。",
         "- 会员的想法还没定（不知道拍什么、要不要做）：不硬指路，交回采访——让他运行 /mmb-caifang。",
+        "- 会员的需求还不清楚、或一句话里想同时做好几件事：先照本 skill 目录里 references/funnel.md 的"
+        "「五问澄清漏斗」问清再指——五问是整件事的提问预算，不是问卷；上面摆出的大脑状态与素材里已有的答案"
+        "绝不重问；一次只问一个，每题带推荐答案；最多五问；绝不向会员暴露内部引擎名（苍述、OpenFilm、HyperFrames）。",
         "- 会员问自己数据的事（「我赞藏比最高的是哪条」）：不用指给别人，翻大脑里上面这些页面照实回答；"
         "大脑里没有的，如实说还没有记录。",
     ]

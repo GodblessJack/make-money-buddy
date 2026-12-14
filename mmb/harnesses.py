@@ -59,21 +59,27 @@ HARNESSES: tuple[Harness, ...] = (
         name="DeepSeek Harness",
         skills_subdir=".agents/skills",
         verified=True,
-        basis="官方文档与源码：默认读 ~/.agents/skills，发现 skill 时跟随符号链接",
+        basis=(
+            "官方文档与源码：默认读 ~/.agents/skills，发现 skill 时跟随符号链接；"
+            "dsh 也读 ~/.dsh/skills（优先级更高），MMB 用 ~/.agents/skills 是为了和 Codex 共用一条链接"
+        ),
         home_subdir=".dsh",
-        home_verified=False,
-        home_basis="未核实：没找到官方文档说它把数据放在哪",
-        records_note="它的会话记录是带版本号的专有格式，还没核实怎么读",
+        home_verified=True,
+        home_basis="官方源码（packages/util/home-paths）：$DSH_HOME 默认 ~/.dsh，sessions/、profiles/、skills/ 都在其下",
+        records_note="它的会话记录是带版本号的专有格式，还没核实怎么读；会话日志是 Zstandard 压缩的专有格式，钩子脚本读不了",
     ),
     Harness(
         key="workbuddy",
         name="WorkBuddy",
         skills_subdir=".workbuddy/skills",
-        verified=False,
-        basis="官方文档只说保存在用户配置目录；这个位置来自社区文章，未核实",
+        verified=True,
+        basis=(
+            "官方 FAQ（迁移说明）：自定义技能放在 ~/.workbuddy/skills/，格式是 SKILL.md；"
+            "项目级技能在项目内的 .workbuddy 目录；官方文档没写是否跟随符号链接"
+        ),
         home_subdir=".workbuddy",
-        home_verified=False,
-        home_basis="未核实：来自社区文章",
+        home_verified=True,
+        home_basis="官方 FAQ：用户配置目录是 ~/.workbuddy",
         records_note="它的会话记录存在哪里还没核实",
     ),
 )

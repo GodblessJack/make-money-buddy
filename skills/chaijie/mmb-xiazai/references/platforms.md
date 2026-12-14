@@ -1,86 +1,53 @@
 # 平台能力矩阵与外部工具
 
-本 skill 只有一个入口，内部按平台适配。平台差异是**数据**（`mmb/xiazai.py` 里的 `PLATFORMS`）：
-每个平台记着认哪些域名、完整链接长什么样、解析与下载各是什么状态、用什么外部工具、不可用时怎么说。
+本 skill 只有一个入口，内部按平台适配。三平台下载逻辑收编在 `mmb/xiazai_platforms.py`，跨
+Linux/macOS/Windows 纯 Python：抖音默认优先走免登录 SSR 分享页无水印直下（失败自动退回 Playwright
+访客浏览器直抓与 `yt-dlp`）、小红书免登录纯标准库直下、视频号走 Playwright 专用浏览器窗口、B站/其他平台走
+`yt-dlp`。解析公开链接、校验媒体、整理统一元数据全部离线可测。
 
 ## 矩阵
 
-| 平台 | 完整公开链接（离线解析） | 下载 | 外部工具 | 说明 |
+| 平台 | 完整公开链接（离线解析） | 下载 | 用什么 | 说明 |
 | --- | --- | --- | --- | --- |
-| 抖音 `douyin` | 可用 | 需外部工具 | yt-dlp | `www.douyin.com/video/<ID>`、`iesdouyin.com/share/video/<ID>`；短链不展开 |
-| 小红书 `xiaohongshu` | 可用 | 需外部工具 | XHS-Downloader | `www.xiaohongshu.com/explore/<ID>`、`/discovery/item/<ID>`；短链不展开；带 token 的查询参数不落进输出 |
-| 视频号 `shipinhao` | 可用 | 暂不支持 | — | `weixin.qq.com/sph/<ID>`；下载需要真实微信登录态，v1 不做自动化 |
-| 其他 `other` | 可用 | 需外部工具 | yt-dlp | 其他 http(s) 链接；首页/搜索/推荐流不接 |
+| 抖音 `douyin` | 可用 | 可用（纯 Python 免登录 SSR 无水印直下，失败自动退回 Playwright / yt-dlp） | 标准库 `urllib`（可选 Playwright / yt-dlp 兜底） | 支持 `v.douyin.com` 短链、完整链接、`modal_id` 与纯数字 ID；默认 `1080p` 无水印（可选 `default`/`720p`），无水印失败自动回退水印版；SSR 失败依次退回访客浏览器直抓（`douyinvod.com` 直链或最高码率分离流经 `ffmpeg` 合并）与 `yt-dlp`（支持 `--cookies-from-browser`） |
+| 小红书 `xiaohongshu` | 可用 | 可用（纯 Python，免登录） | 标准库 `urllib` | `www.xiaohongshu.com/explore/<ID>`；短链 `xhslink.com` 自动跳转一次；`download.json` 不写入多余查询参数 |
+| 视频号 `shipinhao` | 可用 | 需外部工具（Playwright + 浏览器） | Playwright 驱动专用浏览器窗口 | `weixin.qq.com/sph/<ID>`；首次可加 `--login` 扫码登录，互动量拿不到时 `metrics` 兜底为空字典 |
+| 其他 `other` | 可用 | 需外部工具（yt-dlp / 视频直链原生可下） | 本机 `yt-dlp`（支持 `--cookies-from-browser`） | 其他 http(s) 链接（如 B站）；一眼就是 `.mp4/.mov/.webm` 直链时无 `yt-dlp` 也能直接下；首页/搜索/推荐流不接 |
 
-三种路线：
+三条路线：
 
-1. **可用**——本包自己做的部分：解析公开链接、校验媒体、整理统一元数据。全部离线、可测试。
-2. **需外部工具**——会员自己安装、自己运行；本包只负责检测与说明，**不复制第三方源码**，也不替会员安装。
-   工具能不能下、要不要登录，取决于平台与工具本身；平台挡着时一律不绕过。
-3. **暂不支持**——需要真实登录态、验证码或反爬的能力，v1 不做，也不假装能做。降级为「会员自己保存到本地，
-   再从本地文件继续」。
+1. **本包原生可用**——解析公开链接、校验媒体、整理统一元数据，以及抖音免登录 SSR 无水印直下、小红书免登录直下、纯视频直链下载。零外部依赖、跨三系统。
+2. **本机外部程序兜底**——Playwright、yt-dlp、ffmpeg/ffprobe：按本机已装程序检测与调用，缺了给清晰中文安装指引。
+3. **本地文件兜底**——当所有自动通道都拿不到视频时，用中文大白话说明原因，请会员在 App 里保存到本地再继续。
 
 ## 分享链接的识别边界
 
-- **只认完整公开链接**。短链（`v.douyin.com`、`xhslink.com`）要联网跳一次才知道作品 ID；这一步不发请求，
-  请会员用 App 的「复制链接」拿完整链接。
+- **离线解析只认完整公开链接**。短链（`v.douyin.com`、`xhslink.com`）离线解析这一步不发请求；`download` 命令会自动跟随跳转认出作品 ID。
 - **推荐流 / 首页 / 搜索页不接**：这些页面里的视频经常不是会员以为的那一条。
 - **带账号口令的链接拒绝**：例如 `https://账号:密码@host/...`，不读、不用。
-- **查询参数一律剥掉**：`xsec_token`、签名、来源标记都不进公开链接、元数据、日志或对话。
-- **内容 ID**：抖音是数字 ID，小红书是笔记 ID，视频号是分享 ID；其他平台取路径最后一段。对不上就拒绝。
+- **元数据保持干净**：无关的查询参数与临时播放直链只留在内存里用于本次下载，不写进 `download.json` 或日志。
+- **内容 ID**：抖音是数字 `aweme_id`，小红书是笔记 ID，视频号是分享 ID；其他平台取路径最后一段。对不上就拒绝。
 
-## 外部工具：来源与边界
+## 外部工具说明
 
-| 工具 | 用来做什么 | 来源 | 许可与边界 |
+| 工具 | 用来做什么 | 来源 | 说明 |
 | --- | --- | --- | --- |
-| ffmpeg / ffprobe | 校验媒体（时长、编码、尺寸）、后续拆解 | https://ffmpeg.org/download.html | LGPL/GPL 依编译选项；作为系统外部程序使用，不随包分发、不复制源码 |
-| yt-dlp | 抖音与其他平台的下载 | https://github.com/yt-dlp/yt-dlp | Unlicense（公共领域）；会员自装、自己运行；本包不带 |
-| XHS-Downloader | 小红书视频/图文下载 | https://github.com/JoeanAmier/XHS-Downloader | **GPL-3.0**，上游声明未经书面授权不得用于商业宣传、推广或再授权；**本包不带、不复制任何代码**，只作为会员自装的外部程序 |
+| ffmpeg / ffprobe | 校验媒体（时长、编码、尺寸）、抖音分离音视频流合并与后续拆解 | https://ffmpeg.org/download.html | 作为本机外部程序调用，不随包分发 |
+| yt-dlp | B站与其他平台下载，以及抖音第三层兜底 | https://github.com/yt-dlp/yt-dlp | 本机自装；需要时可显式传 `--cookies-from-browser` |
+| Playwright | 视频号下载，以及抖音第二层访客浏览器兜底 | https://playwright.dev/python/ | `pip install playwright` + `playwright install chromium` |
 
-本包不会：
-
-- 自动克隆、安装、升级这些工具；
-- 读取会员浏览器的 Cookie、会话或令牌；
-- 把带 token 的链接或临时播放直链写进输出、日志或元数据；
-- 绕过验证码、登录墙、反爬、付费墙或 DRM。
-
-## 调用约定（会员自己运行）
-
-MMB 只告诉会员「用哪个工具、从哪装、下完回来校验」，命令由会员在自己的终端里运行。约定：
-
-- **yt-dlp**：从 https://github.com/yt-dlp/yt-dlp 安装后，例如
-  `yt-dlp -f "bv*+ba/b" -o "%(id)s.%(ext)s" "<去掉查询参数的公开链接>"`。
-  **不要加 `--cookies-from-browser`**，不要读会员的浏览器 Cookie；平台要登录或验证码时，按降级话术改为本地保存。
-- **XHS-Downloader**：从 https://github.com/JoeanAmier/XHS-Downloader 自己安装，照它的 README 用命令行下载。
-  小红书视频通常需要 App 复制的完整链接（带 token）；**把链接直接粘给会员自己的 XHS-Downloader，不要粘到对话里让 MMB 保存**。
-- **ffmpeg / ffprobe**：从 https://ffmpeg.org/download.html 安装；MMB 只用 ffprobe 读媒体信息，不替会员转码。
-- 下载完统一回来运行 `--probe <本地视频> --link "<原链接>"`；通过了才交给拆解。
-- 外部工具如果留下 `<视频名>.download.json`（至少 `content_id`，有 `author`、`metrics` 更好），MMB 会读它核对作品 ID
-  并补齐作者与互动数据；没有就加 `--content-id <作品ID>` 直接给。两边都没有时只校验媒体本身，并明确说作品 ID 没核对。
-
-## 降级话术（照脚本原话）
-
-- **抖音**：「抖音的下载需要你先自装 yt-dlp（开源，来源 https://github.com/yt-dlp/yt-dlp）。平台可能要求登录或弹验证码——
-  那种情况我们不会帮你绕过；可以在抖音 App 里把视频保存到本地，再从本地文件继续。没有工具就到 yt-dlp 的页面获取，
-  别在这里反复试。」
-- **小红书**：「小红书的下载需要你先自装 XHS-Downloader（GPL-3.0，开源，来源 https://github.com/JoeanAmier/XHS-Downloader）。
-  本包不带它、也不复制它的代码；没有它就在小红书 App 里点「保存到相册」，再把文件拿到这里。平台要登录或验证码时
-  我们不绕过，别在这里反复试。」
-- **视频号**：「视频号的下载暂不支持：它需要真实微信登录态，v1 不做自动化，也不绕过登录。请在微信里把视频保存到本地，
-  再从本地文件继续拆解。」
-- **其他平台**：「这个平台的下载需要你先自装 yt-dlp（开源，来源 https://github.com/yt-dlp/yt-dlp）。没有它就到
-  yt-dlp 的页面获取，别在这里反复试；平台要登录或验证码时我们不绕过。」
+元数据纪律：`download.json` 落盘前统一清理无关查询串并过 `mmb/redact.py`，避免把临时直链或冗余参数带进后续拆解。
 
 ## 媒体校验规则
 
 下载回来的文件先过校验，任何一条不过就拒绝，并逐条说清：
 
 - **占位动画**：文件名是 `uuu_265.mp4`（平台没下发视频时的常见占位）或时长不足 1 秒。
-- **空文件 / 错误页**：大小小于 64 KB。
+- **空文件 / 错误页**：大小小于 64 KB（抖音 SSR 无水印版本若小于 100 KB 会先自动回退水印版再校验）。
 - **时长异常**：超过 3 小时，不像要拆解的单条短视频。
 - **编码异常**：不是 H.264 / H.265 / AV1 / VP9 / VP8 / MPEG-4 中的一种，或读不出编码。
 - **尺寸异常**：宽或高小于 240、大于 7680、是奇数，或画幅比例不在 0.2–5 之间。
 - **作品对不上**：媒体元数据里的作品 ID 与链接里的不一致——可能是推荐流页或下错了作品。
 
 数字是保守的「像不像一条能拆解的作品」，不是平台规则。要调整就改 `mmb/xiazai.py` 里的常量，
-并同步 `tests/test_xiazai.py`。
+并同步 `tests/test_xiazai.py` 与 `tests/test_xiazai_platforms.py`。

@@ -4,7 +4,7 @@
 再加权混合，生成中间帧。两段各让出几帧给过渡，过渡帧数等于让出的总数，所以成片时长不变、声音不变。
 
 只用 opencv（`opencv-python-headless`）与它带的 numpy；没装就返回不可用，剪辑那边自动退回硬切。
-本模块不联网、不读会员的别的东西，只读两帧 PNG、写过渡帧。
+本模块只读两帧 PNG、写过渡帧。
 """
 
 from __future__ import annotations
@@ -26,13 +26,39 @@ def available() -> bool:
         return False
 
 
+def _read_frame(path: Path) -> Any:
+    """读一张 PNG。不用 cv2.imread：Windows 上它认不了中文路径，会悄悄返回 None（会员看到的就是「没做成」）。"""
+    import cv2
+    import numpy as np
+
+    try:
+        data = np.fromfile(str(path), dtype=np.uint8)
+        return cv2.imdecode(data, cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
+        return None
+
+
+def _write_frame(path: Path, frame: Any) -> bool:
+    """写一张 PNG（同理绕开 cv2.imwrite）。写不成返回 False。"""
+    import cv2
+
+    try:
+        ok, encoded = cv2.imencode(path.suffix or ".png", frame)
+        if not ok:
+            return False
+        encoded.tofile(str(path))
+    except (OSError, cv2.error):
+        return False
+    return True
+
+
 def bridge(first: Path, last: Path, out_dir: Path, count: int = 8) -> list[Path]:
     """从前一帧到后一帧生成 count 张过渡帧（PNG），返回路径列表。"""
     import cv2
     import numpy as np
 
-    a = cv2.imread(str(first), cv2.IMREAD_COLOR)
-    b = cv2.imread(str(last), cv2.IMREAD_COLOR)
+    a = _read_frame(first)
+    b = _read_frame(last)
     if a is None or b is None:
         raise FusionError(f"过渡帧取不到：{first.name} 或 {last.name} 读不出来。")
     if a.shape != b.shape:
@@ -69,7 +95,7 @@ def bridge(first: Path, last: Path, out_dir: Path, count: int = 8) -> list[Path]
         )
         frame = cv2.addWeighted(warped_a, 1 - ratio, warped_b, ratio, 0)
         path = out_dir / f"frame{index:03d}.png"
-        if not cv2.imwrite(str(path), frame):
+        if not _write_frame(path, frame):
             raise FusionError(f"过渡帧写不进去：{path}。看看工程目录是不是有写入权限。")
         frames.append(path)
     return frames

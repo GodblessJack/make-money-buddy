@@ -3,7 +3,7 @@
 
 做法（与 2026-12-12 全量测试相同）：
 - awesome 且 usable：init 项目 → 复制源码 → check（不自动修，报错即失败）→ snapshot
-- awesome 不 usable / 无源码：只核对 prompt.md 存在（SPEC 完整性）
+- awesome 不 usable / 无源码：只核对 prompt.md 存在（提示词完整性）
 - HyperFrames 官方：init → add → 按规范挂载 → check → snapshot
 - 三种典型需求各生成一次选单页
 
@@ -60,7 +60,7 @@ def test_awesome(rec: dict[str, Any], out: Path) -> None:
     tdir = Path(rec.get("path", ""))
     rec["spec_ok"] = bool((tdir / "prompt.md").exists())
     if not rec.get("usable"):
-        rec["status"] = "仅 SPEC/演示页（重建）"
+        rec["status"] = "提示词模板（仅提示词/演示页，照提示词重建）"
         return
     proj = out / rec["id"].replace("/", "-")
     if proj.exists():

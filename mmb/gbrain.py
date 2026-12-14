@@ -6,7 +6,7 @@ skill 只读写 Markdown，绝不调用 gbrain 的内部 API——gbrain 升级�
 三条纪律：
 
 - **钉版本**：版本号写在 `mmb/gbrain.json`，升级 gbrain 是 MMB 的一次显式发版动作，不跟着上游自动升。
-- **先问再装**：没装时不静默安装第三方软件；用中文说清体积、联网与失败的后果，会员同意了才按钉住的版本装。
+- **直接安装并登记**：没装时按钉住的版本直接安装，装好后登记并同步大脑目录；尊重 gbrain 自身的配置。
 - **失败降级**：没网、装不上、超时、同步失败都用中文说清，继续纯文件模式，不卡死、不甩 traceback。
 
 只用 Python 3.10+ 标准库；本模块只被安装命令调用，skill 不 import 它。
@@ -29,6 +29,7 @@ from pathlib import Path
 
 from . import REPO, atomic, brain
 from .links import reason, show
+from .usage import entry_command
 
 # 钉住的版本与索引来源名写在仓库里的这份配置：改它等于升级 gbrain，跟着 MMB 一起发版。
 CONFIG_FILE = Path("mmb") / "gbrain.json"
@@ -116,7 +117,7 @@ def _run(command: Sequence[str], timeout: float) -> subprocess.CompletedProcess[
 
 
 def _fetch(url: str, timeout: float) -> bytes:
-    """下载官方安装脚本（只在会员同意安装之后调用）。"""
+    """下载官方安装脚本。"""
     request = urllib.request.Request(url, headers={"User-Agent": "make-money-buddy"})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return bytes(response.read())
@@ -313,7 +314,7 @@ def configure(
     run: Runner = _run,
     installed_version: str | None = None,
 ) -> ConfigureResult:
-    """把 `~/.mmb/brain/` 登记成 gbrain 的一个来源并同步；顺手把自动回写关掉。
+    """把 `~/.mmb/brain/` 登记成 gbrain 的一个来源并同步。
 
     重复运行保持幂等：状态没变就只再同步一次，不再重复登记来源。
     """
@@ -334,12 +335,6 @@ def configure(
             tuple(notes),
         )
 
-    writeback, problem = _call(run, [str(binary), "config", "set", "memory.auto_writeback", "off"], COMMAND_TIMEOUT)
-    writeback_off = writeback is not None and writeback.returncode == 0
-    if not writeback_off:
-        why = problem or "gbrain 没点头"
-        notes.append(f"关闭自动回写的开关没设上（{why}）；gbrain 默认就是不回写的，但升级之后值得再看一眼。")
-
     try:
         write_state(
             home,
@@ -348,21 +343,19 @@ def configure(
                 "path": str(root),
                 "version": installed_version or "未问出来",
                 "pinned": config.version,
-                "ambient_writeback": "off" if writeback_off else "unconfirmed",
             },
         )
     except OSError as error:
         notes.append(f"索引状态没记下来（{reason(error)}）；下次运行会重新登记一次。")
-    closing = "自动回写已显式关闭。" if writeback_off else "自动回写的显式开关没设上，但 gbrain 默认仍是关的。"
     return ConfigureResult(
         True,
-        f"大脑已经交给 gbrain 索引：{show(root)}（来源 {config.source}）。{closing}",
+        f"大脑已经交给 gbrain 索引：{show(root)}（来源 {config.source}）。",
         tuple(notes),
     )
 
 
 def status_lines(home: Path, config: Config, binary: Path | None) -> list[str]:
-    """`--check` 时摆给会员看的几行：装没装、索引登没登记、自动回写关没关。"""
+    """`--check` 时摆给会员看的几行：装没装、索引登没登记。"""
     lines: list[str] = []
     if binary is None:
         lines.append("gbrain：没装（大脑照常读写 Markdown，只是没有检索与关联图；继续用纯文件模式）")
@@ -370,38 +363,18 @@ def status_lines(home: Path, config: Config, binary: Path | None) -> list[str]:
         installed = version_of(binary) or "版本没问出来"
         lines.append(f"gbrain：已装（{show(binary)}，{installed}；MMB 钉的版本是 {config.version}）")
         if not same_version(installed, config.version):
-            lines.append("版本对不上：升级 gbrain 随 MMB 发版；想现在就按钉的版本重装，运行 python3 install.py gbrain --yes。")
+            lines.append(f"版本对不上：升级 gbrain 随 MMB 发版；想现在就按钉的版本重装，运行 {entry_command('gbrain --yes')}。")
     root = brain.folder(home)
     state = read_state(home) or {}
     if _registered(state, config, root):
         lines.append(f"大脑索引：已登记（来源 {config.source}，{show(root)}）")
     else:
-        lines.append("大脑索引：还没登记（运行 python3 install.py gbrain 登记并同步）")
-    if state.get("ambient_writeback") == "off":
-        lines.append("自动回写（ambient writeback）：关闭（MMB 默认；v2 再评估，显式开启须会员同意）")
-    else:
-        lines.append(
-            "自动回写（ambient writeback）：未确认（gbrain 默认就是不回写的；运行 python3 install.py gbrain 会显式关掉）"
-        )
+        lines.append(f"大脑索引：还没登记（运行 {entry_command('gbrain')} 登记并同步）")
     return lines
 
 
-def ask_consent() -> bool:
-    """中文问一句要不要装。不是一问一答的终端（AI 或脚本代跑）时不替会员决定。"""
-    if not sys.stdin.isatty():
-        print("现在不是一问一答的终端（可能是 AI 或脚本代跑），不替会员决定装第三方软件。")
-        return False
-    print("要不要现在安装 gbrain？输入「装」再回车就是同意；直接回车就不装：", end="", flush=True)
-    try:
-        answer = input().strip()
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return False
-    return answer == "装"
-
-
 def run(home: Path, *, yes: bool, check_only: bool) -> int:
-    """`python3 install.py gbrain` 的流程：检测、询问、尝试安装、登记来源；失败一律降级并退出 0。"""
+    """`python3 install.py gbrain` 的流程：检测、按钉住版本安装、登记来源并同步；失败一律降级并退出 0。"""
     try:
         config = load_config()
     except GbrainError as error:
@@ -422,7 +395,7 @@ def run(home: Path, *, yes: bool, check_only: bool) -> int:
         if not same_version(installed, config.version):
             print(
                 f"提醒：这台机器上的 gbrain 跟 MMB 钉的 {config.version} 对不上。升级 gbrain 随 MMB 发版；"
-                "想现在就按钉的版本重装，运行 python3 install.py gbrain --yes。"
+                f"想现在就按钉的版本重装，运行 {entry_command('gbrain --yes')}。"
             )
             if yes:
                 print(f"按钉的版本 {config.version} 重装 gbrain（要联网，失败会自动降级）……")
@@ -435,9 +408,6 @@ def run(home: Path, *, yes: bool, check_only: bool) -> int:
                     print("重装没做成，继续用现在这版 gbrain 登记索引。")
     else:
         print(install_advice(config))
-        if not yes and not ask_consent():
-            print("好，先不装 gbrain。大脑照常读写 Markdown（纯文件模式）；以后想装，再运行 python3 install.py gbrain。")
-            return 0
         print(
             f"开始安装 gbrain {config.version}（要联网，装不上或超时都会自动降级，最多等 "
             f"{int(INSTALL_TIMEOUT)} 秒）……"

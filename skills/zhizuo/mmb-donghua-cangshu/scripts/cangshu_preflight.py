@@ -8,22 +8,24 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from collections.abc import Mapping
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 SKILL_LABEL = "动画·苍述版"
-CHROME_CANDIDATES = (
-    "google-chrome",
-    "google-chrome-stable",
-    "chromium",
-    "chromium-browser",
-    "msedge",
-    "microsoft-edge",
+BROWSER_COMMANDS = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "msedge", "microsoft-edge")
+MAC_BROWSER_PATHS = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+)
+# Windows 上 Edge 与 Chrome 一般不在 PATH 里，去这三处安装位置找（Chrome 先、Edge 后）。
+WINDOWS_BROWSER_PARTS = (
+    ("Google", "Chrome", "Application", "chrome.exe"),
+    ("Microsoft", "Edge", "Application", "msedge.exe"),
 )
 
 
@@ -42,9 +44,19 @@ def _run(cmd: list[str], timeout: float = 8.0) -> tuple[int, str]:
         return -1, str(err)
 
 
+def browser_candidates(platform: str, environ: Mapping[str, str]) -> tuple[str, ...]:
+    """这台机器上可能装着浏览器的位置，按顺序找。platform 是 "win32" 时再补 Windows 的三处安装位置。"""
+    base: tuple[str, ...] = (*BROWSER_COMMANDS, *MAC_BROWSER_PATHS)
+    if platform != "win32":
+        return base
+    roots = (environ.get("PROGRAMFILES"), environ.get("PROGRAMFILES(X86)"), environ.get("LOCALAPPDATA"))
+    windows = tuple(str(PureWindowsPath(root, *parts)) for parts in WINDOWS_BROWSER_PARTS for root in roots if root)
+    return (*base, *windows)
+
+
 def find_chrome() -> str | None:
-    for cand in CHROME_CANDIDATES:
-        if "/" in cand:
+    for cand in browser_candidates(sys.platform, os.environ):
+        if "/" in cand or "\\" in cand:
             if Path(cand).is_file():
                 return cand
         else:

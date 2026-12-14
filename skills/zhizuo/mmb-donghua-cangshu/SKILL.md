@@ -29,6 +29,8 @@ python3 <本skill目录>/scripts/cangshu_preflight.py
 
 它会顺手查一次 MMB 更新，检查本机 Python、FFmpeg/ffprobe、无头浏览器（Chrome/Chromium/Edge，渲染高清叠层与图形卡用）、中文字体，并读出大脑里的账号档案（品牌名、口吻、专名表、禁用词）、最近逐字稿与近期日志。
 
+- 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的问题解决，收尾时再问一句要不要现在升级；会员同意，在他的 MMB 目录里运行 `python3 install.py update`，把结果转告他。
+
 再核对输入素材：
 - **真人素材**（有就用）：优先用 `/mmb-jianji-koubo` 净剪完的口播成片，也可以直接拿原始视频（本脚本不替剪口播做口误删减；如果素材有大量口误和停顿，先建议走 `/mmb-jianji-koubo` 净剪，会员说直接用就照做）。
 - **没有真人素材时**：同样支持纯 3:4 图形知识卡模式（用配音或纯图文节奏出 1080×1440 成片）。
@@ -109,5 +111,6 @@ python3 <本skill目录>/scripts/render_cangshu.py <工程>/plan.json --out <工
 ## 收尾与边界
 
 - **工作日志**：渲染并质检通过后，运行 `python3 <本skill目录>/scripts/cangshu_preflight.py --log "<一句话记下主题、时长、成片路径与质检结论>"` 写进 `~/.mmb/brain/log/YYYY-MM.md`。
-- **不越界**：不做口播精剪（那是 `/mmb-jianji-koubo`）、不做封面图（那是三个封面 skill）、不联网抓图或未授权音乐、不绕过任何门禁。
+- **成片出来后顺口问一句**：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书 `/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
+- **不越界**：不做口播精剪（那是 `/mmb-jianji-koubo`）、不做封面图（那是三个封面 skill）。
 - `plan_check.py` 有「必须改」或 `qa/report.txt` 没过，不说「做好了」。
