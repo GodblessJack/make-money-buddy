@@ -8,6 +8,7 @@
   - 图形段默认 ≤ 16s（超 20s 必须改；16-20s 给建议）
   - 真人段 ≥ 2.2s（过短给建议，防止晃眼）
   - 字幕单行建议 ≤ 14 字，且时间落在全片范围内
+  - 画面文字里不允许出现内部字样（版本号、提示词原句、SOURCE / SAFE ZONE / YOUR BRIEF、「竖屏精编版」）
   - --extract-text：把全片大字、数据卡、图形段文案与字幕逐行抽出，方便敏感词与专名自查
 """
 
@@ -17,12 +18,39 @@ import argparse
 import json
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 VALID_STYLES = frozenset({"wall", "dark", "lux", "white", "chalk", "news", "blue", "neon", "water", "toon"})
 VALID_WORLDS = frozenset({"person", "graphic"})
 VALID_LAYOUTS = frozenset({"chain", "compare", "stat", "cards"})
+
+# 正式视频里绝不能出现的内部字样：内部版本号、提示词脚手架、做片子时用的英文占位标签。
+INTERNAL_TEXT: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?<![A-Za-z])SOURCE(?![A-Za-z])"), "SOURCE"),
+    (re.compile(r"SAFE\s*ZONE", re.IGNORECASE), "SAFE ZONE"),
+    (re.compile(r"YOUR\s+BRIEF", re.IGNORECASE), "YOUR BRIEF"),
+    (re.compile(r"竖屏精编版"), "竖屏精编版"),
+    (re.compile(r"版本号"), "版本号"),
+    (re.compile(r"(?<![A-Za-z0-9])v\d+(?:\.\d+)+(?![A-Za-z0-9])", re.IGNORECASE), "版本号"),
+    (re.compile(r"(?:提示词|PROMPT)\s*[:：]", re.IGNORECASE), "提示词原句"),
+)
+
+
+def internal_text_problems(texts: Iterable[str]) -> list[str]:
+    """扫一遍画面文本：出现内部字样就报出来。同一个字样只报一次，免得刷屏。"""
+    found: list[str] = []
+    for text in texts:
+        for pattern, label in INTERNAL_TEXT:
+            if pattern.search(text) and label not in found:
+                found.append(label)
+    if not found:
+        return []
+    return [
+        f"画面文字里出现了内部字样「{'、'.join(found)}」——版本号、提示词原句、SOURCE / SAFE ZONE / YOUR BRIEF、"
+        "「竖屏精编版」这类做片子时用的内部内容绝不能入画，删掉再渲染。"
+    ]
 
 
 def check_plan(plan: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
@@ -56,6 +84,7 @@ def check_plan(plan: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
     segments = plan.get("segments")
     if not isinstance(segments, list) or not segments:
         must_fix.append("segments 必须是非空数组。")
+        must_fix.extend(internal_text_problems(texts))
         return must_fix, suggest, texts
 
     prev_end = -1.0
@@ -133,6 +162,7 @@ def check_plan(plan: dict[str, Any]) -> tuple[list[str], list[str], list[str]]:
             suggest.append(f"字幕第 {idx} 条「{plain}」共 {len(plain)} 字（3:4 建议单行 ≤14 字）。")
         texts.append(f"[字幕{idx}] {plain}")
 
+    must_fix.extend(internal_text_problems(texts))
     return must_fix, suggest, texts
 
 

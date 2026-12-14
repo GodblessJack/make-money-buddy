@@ -7,10 +7,39 @@
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+
+# 正式视频里绝不能出现的内部字样：内部版本号、提示词脚手架、做片子时用的英文占位标签。
+# 这些都是「给做片子的人看的」，不是给观众看的；一旦进了渲染页面的文本节点，就会原样出现在成片里。
+INTERNAL_TEXT: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?<![A-Za-z])SOURCE(?![A-Za-z])"), "SOURCE"),
+    (re.compile(r"SAFE\s*ZONE", re.IGNORECASE), "SAFE ZONE"),
+    (re.compile(r"YOUR\s+BRIEF", re.IGNORECASE), "YOUR BRIEF"),
+    (re.compile(r"竖屏精编版"), "竖屏精编版"),
+    (re.compile(r"版本号"), "版本号"),
+    (re.compile(r"(?<![A-Za-z0-9])v\d+(?:\.\d+)+(?![A-Za-z0-9])", re.IGNORECASE), "版本号"),
+    (re.compile(r"(?:提示词|PROMPT)\s*[:：]", re.IGNORECASE), "提示词原句"),
+)
+
+
+def internal_text_problems(texts: Iterable[str]) -> list[str]:
+    """扫一遍画面文本：出现内部字样就报出来。同一个字样只报一次，免得刷屏。"""
+    found: list[str] = []
+    for text in texts:
+        for pattern, label in INTERNAL_TEXT:
+            if pattern.search(text) and label not in found:
+                found.append(label)
+    if not found:
+        return []
+    return [
+        f"画面文字里出现了内部字样「{'、'.join(found)}」——版本号、提示词原句、SOURCE / SAFE ZONE / YOUR BRIEF、"
+        "「竖屏精编版」这类做片子时用的内部内容绝不能入画，删掉再渲染。"
+    ]
 
 
 def find_repo(script: Path) -> Path | None:

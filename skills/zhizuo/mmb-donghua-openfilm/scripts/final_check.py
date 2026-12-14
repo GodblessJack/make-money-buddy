@@ -4,7 +4,7 @@
 量这些（任何一条不过都不算做完）：
   - 规格：宽高、帧率、时长与分镜稿对得上
   - 声音：有音频轨；整片响度落在交付范围（目标 -14 LUFS）；真峰值不超过 -1 dBTP
-  - 画面：没有近黑帧（片头 / 接缝 / 片尾的黑场一帧都算）
+  - 画面：没有近黑帧（片头 / 接缝 / 片尾的黑场一帧都算）；没有空白帧（近纯色、无主体），首帧必须有主体
   - 逐帧巡检的结论行：`film look --full` 查出问题时退出码也是 0，而且传错目录它会静默巡别的片——
     所以只认日志里的两样：巡的片长 = 这条片的片长，最后一行是 ✓ 结论行（--look-full / --judge-log）
 
@@ -36,6 +36,11 @@ DURATION_TOLERANCE = 0.1
 LUFS = re.compile(r"I:\s+(-?\d+(?:\.\d+)?)\s+LUFS")
 PEAK = re.compile(r"Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS")
 BLACK = re.compile(r"pblack:\d+")
+# 空白帧：缩到 64×36 灰度后，一帧里最亮与最暗只差几级灰度，就是一片纯色、没有主体。
+BLANK_W, BLANK_H = 64, 36
+BLANK_SPREAD = 12
+# 连续空白超过 0.5 秒就算「长时间画面空白」。
+BLANK_RUN_SECONDS = 0.5
 RATIO = re.compile(r"(\d+)\s*/\s*(\d+)")
 WATCHED = re.compile(r"watching every frame \(0s[–-]([\d.]+)s\)")
 PASSED = "every frame watched"
@@ -47,6 +52,41 @@ EXPECT = re.compile(r"^(\d+)x(\d+)(?:@([\d.]+)(?:x([\d.]+))?)?$")
 def _ff(cmd: list[str], timeout: float = 600.0, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     # ffmpeg / ffprobe / npx 的输出一律是 UTF-8；Windows 上管道默认按本地代码页解码，会把巡检结论行里的 ✓ 变成乱码。
     return subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", check=False, timeout=timeout, cwd=cwd)
+
+
+def _ff_bytes(cmd: list[str], timeout: float = 600.0) -> subprocess.CompletedProcess[bytes]:
+    """要读 ffmpeg 的二进制输出（rawvideo 灰度帧）时用它，不能按文本解码。"""
+    return subprocess.run(cmd, capture_output=True, check=False, timeout=timeout)
+
+
+def blank_frames(path: Path) -> list[int]:
+    """成片里哪些帧是空白的（近纯色、没有主体）。返回帧号，从 0 起。
+
+    缩到 64×36 转灰度，逐帧看最亮与最暗的灰度差：差不超过 BLANK_SPREAD 就是一片纯色。
+    渐变背景这类「没有主体但颜色有变化」的画面机械查不出，留给交付前的亲眼验收清单。
+    """
+    done = _ff_bytes(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-vf", f"scale={BLANK_W}:{BLANK_H},format=gray", "-f", "rawvideo", "-"]
+    )
+    size = BLANK_W * BLANK_H
+    raw = done.stdout or b""
+    blanks: list[int] = []
+    for index in range(len(raw) // size):
+        frame = raw[index * size : (index + 1) * size]
+        if max(frame) - min(frame) <= BLANK_SPREAD:
+            blanks.append(index)
+    return blanks
+
+
+def blank_run(blanks: list[int]) -> int:
+    """最长的一段连续空白有多少帧。"""
+    longest = run = 0
+    previous = None
+    for index in blanks:
+        run = run + 1 if previous is not None and index == previous + 1 else 1
+        longest = max(longest, run)
+        previous = index
+    return longest
 
 
 def probe(path: Path) -> dict[str, Any]:
@@ -82,6 +122,8 @@ def measure(path: Path, expect: tuple[int, int, float, float] | None = None) -> 
         "lufs": None,
         "true_peak": None,
         "black_frames": 0,
+        "blank_frames": 0,
+        "first_frame_blank": False,
         "problems": [],
     }
     if not path.is_file():
@@ -128,6 +170,19 @@ def measure(path: Path, expect: tuple[int, int, float, float] | None = None) -> 
     report["black_frames"] = len(BLACK.findall(done.stderr))
     if report["black_frames"]:
         problems.append(f"成片有 {report['black_frames']} 帧近黑画面——片头、接缝或片尾有黑场（0.01 秒的缝在 30fps 下就是一帧）。")
+
+    # 空白帧：每一帧都要有内容；首帧必须有主体，不能从一张空画面起。
+    blanks = blank_frames(path)
+    report["blank_frames"] = len(blanks)
+    report["first_frame_blank"] = 0 in blanks
+    if report["first_frame_blank"]:
+        problems.append("第一帧是空白（近纯色、没有主体）——开场第一帧就要有标题、人物或主体，不能从一张空画面起。")
+    if blanks and not report["first_frame_blank"]:
+        problems.append(f"成片有 {len(blanks)} 帧空白（近纯色、没有内容）——画面不允许出现空白。")
+    fps = float(info["fps"] or 30.0)
+    longest = blank_run(blanks)
+    if longest >= max(1, round(fps * BLANK_RUN_SECONDS)):
+        problems.append(f"有连续 {longest} 帧（约 {longest / fps:.1f} 秒）画面空白——长时间没有内容就是开场迟滞/空场，补上主体或缩短。")
 
     report["problems"] = problems
     report["ok"] = not problems
@@ -214,7 +269,7 @@ def project_report(project: Path, video: Path | None, fps: float, look: bool) ->
     )
     if report["lufs"] is not None:
         lines.append(f"整片响度：{report['lufs']:.1f} LUFS（交付范围 {LOUD_MIN} ~ {LOUD_MAX}）· 真峰值 {report['true_peak']:.1f} dBTP（上限 {PEAK_MAX:g}）")
-    lines.append(f"近黑帧：{report['black_frames']} 帧")
+    lines.append(f"近黑帧：{report['black_frames']} 帧 · 空白帧：{report['blank_frames']} 帧（首帧{'空白' if report['first_frame_blank'] else '有主体'}）")
     ok = bool(report["ok"])
     if look and total > 0:
         try:
@@ -293,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"终检：{report['file']}")
         print(
             f"  规格 {report['width']}×{report['height']} · {report['fps']:g} fps · {report['duration']:.2f}s · 音频{'有' if report['has_audio'] else '无'} · "
-            f"响度 {report['lufs']} LUFS · 真峰 {report['true_peak']} dBTP · 近黑帧 {report['black_frames']}"
+            f"响度 {report['lufs']} LUFS · 真峰 {report['true_peak']} dBTP · 近黑帧 {report['black_frames']} · 空白帧 {report['blank_frames']}"
         )
         for item in report["problems"]:
             print(f"  - {item}")

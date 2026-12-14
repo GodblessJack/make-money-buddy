@@ -16,10 +16,10 @@ description: 动画·OpenFilm 版——把逐字稿与配音做成一整条带�
 - `references/styles-and-layouts.md`：5 套风格、8 种版式、图标表与字幕列宽规则
 - `scripts/preflight_openfilm.py`：启动查更新、环境自检（Node / FFmpeg / OpenFilm / 中文字体）、读大脑、写工作日志
 - `scripts/build_picker_openfilm.py`：生成本版本自己的工作台「选单页」交付物（5 套风格 + 8 种版式预览）
-- `scripts/board_check.py`：分镜稿硬规则校验 + 抽出全部画面文字供专名与禁用词核对
+- `scripts/board_check.py`：分镜稿硬规则校验 + 抽出全部画面文字供专名与禁用词核对；扫画面文字里的内部字样（版本号、提示词原句、SOURCE / SAFE ZONE / YOUR BRIEF、「竖屏精编版」）
 - `scripts/build_film.py`：把 `board.json` 组装成 OpenFilm 工程（film.html、场景页、字幕轨、素材）
-- `scripts/film_check.py`：渲染前检查（结构、时间、同轨重叠、页面纯净性、字幕轨，外加页面脚本真跑的冒烟）
-- `scripts/final_check.py`：成片终检（规格、响度、峰值、近黑帧、逐帧巡检结论行）与 `qa/report.txt`
+- `scripts/film_check.py`：渲染前检查（结构、时间、同轨重叠、页面纯净性、字幕轨，外加页面脚本真跑的冒烟）；扫渲染页面文本节点里的内部字样与空白 body / 空 section
+- `scripts/final_check.py`：成片终检（规格、响度、峰值、近黑帧、空白帧与空白首帧、逐帧巡检结论行）与 `qa/report.txt`
 - `scripts/selftest.py`：一键自测（示例分镜稿 → 工程 → 看帧 → 渲染 → 终检），验证整条链路能真出片
 
 ## 第一步：环境自检与读大脑
@@ -115,6 +115,16 @@ python3 <本skill目录>/scripts/final_check.py \
 ```
 
 它核对规格（宽×高、帧率、时长）、响度（−15.5 ~ −12.5 LUFS）、峰值（≤ −1 dBFS）、近黑帧数量，并把 `qa/report.txt` 与一张分镜拼图写进工程。任何一项红：读报告里的话改工程，改完重新渲染，不要带病交付。
+
+## 交付前检查（动画铁律）
+
+门面 `mmb-donghua` 的「交付前检查」这一节对本版本同样适用；本版本的机械落实在：
+
+- **内部内容绝不入画**：`board_check.py` 扫分镜稿抽出的全部画面文字（片名、品牌、场景标题、每一拍、字幕），`film_check.py` 扫每个渲染页面的文本节点——出现版本号、提示词原句、`SOURCE` / `SAFE ZONE` / `YOUR BRIEF`、「竖屏精编版」都会报「必须改」。扫到就改 `board.json` 重新组装。
+- **文字合理性**：先用 `board_check.py --extract-text` 把全片画面字与字幕抽出来，逐条照大脑账号档案的**专名表**核对，防同音错字（如「大脑」写成「大佬」）、错别字、单字孤行、溢出与重叠；专名表没有的读给会员确认。
+- **每一帧都要有内容**：`film_check.py` 拦空白 body / 空 section；`final_check.py` 量空白帧、首帧空白与长时间空场。渐变背景这类机械查不出的空场，交付前必须看 `qa/storyboard.jpg` 与抽帧。
+- **音效只跟动作节点**：`board.json` 的 `sfx` 只挂在转场、数字落定、卡片弹出这些动作上，不整段铺底噪声；底乐压在人声下面。
+- 机械检查过了还要亲眼看：首帧有主体、没有空场、字不溢出/重叠/单字孤行、字幕与画面字没有同音错字。任何一条不对就改来源重出，不带病交付。
 
 ## 第六步：交付并回写大脑
 

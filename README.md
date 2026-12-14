@@ -2,7 +2,7 @@
 
 Make Money Buddy（MMB）是给会员（自媒体博主）用的 skill 集合，以单个包的形式分发：从选题、拆解、逐字稿、制作、剪辑到复盘，每个环节是一个 skill，由你正在用的宿主（Claude Code、Codex、WorkBuddy、DeepSeek Harness）来运行。
 
-**现状**：包的结构、安装命令与校验已经就位；skill 本身还在逐个制作，目前已发布 20 个——[采访](skills/rukou/mmb-caifang/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)、[动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md)和[动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md)。
+**现状**：包的结构、安装命令与校验已经就位；skill 本身还在逐个制作，目前已发布 23 个——[采访](skills/rukou/mmb-caifang/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)、[动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md)、[动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
 
 ## 安装
 
@@ -55,6 +55,8 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 | 拆一条对标视频：转写、关键帧、结构与钩子 | 在 AI 软件里说「拆解这条视频」：先经下载拿到本地视频，再转写、抽关键帧、做结构与开头 3 秒钩子分析；结论进大脑的对标档案，报告在工作台的「报告」里 |
 | 复盘一条自己发过的视频 | 在 AI 软件里说「复盘这条视频」，把平台后台的截图或导出的 CSV 交给它，或者直接从已登录的浏览器读取抖音/小红书/视频号后台数据（抖音也可选用官方 CLI）：它做首日/三日对比、人群、高频评论与下一条的调整建议；数据点记进那条视频的记录，报告在工作台的「报告」里 |
 | 给剪好的视频配发布文案 | 在 AI 软件里说「写发布文案」：小红书和抖音各一版标题、正文、标签、置顶评论，唯一一条与成片一致的 CTA；存在工作台的「文案页」里，每一块都能一键复制 |
+| 做活动海报或嘉宾海报 | 在 AI 软件里说「做张活动海报」「做嘉宾海报」：3:4 竖版 1080×1440，人物是主角、统一系列版式；照片可以从视频里挑一帧，也可以直接给一张；存进工作台的「海报页」里，改文案不用重做 |
+| 把成片发到平台 | 在 AI 软件里说「自动发布」「帮我发出去」：用你自己登录着的浏览器打开抖音/小红书/视频号创作者后台，自动填好标题、正文、标签和视频，停在发布前，由你亲手点「发布」；点完把链接发回来，阶段和链接写进这条视频的记录 |
 | 用得不顺：查清卡在哪 | 在 AI 软件里说「诊断一下」，或运行 `python3 install.py diagnose` |
 | 自检：看每个宿主的链接是否正常 | `python3 install.py check` |
 | 重新安装（比如把仓库目录挪了位置之后） | `python3 install.py` |
@@ -113,14 +115,17 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - [小红书封面](skills/jianji/mmb-fengmian-xiaohongshu/SKILL.md) — 给成片做小红书的封面，有两个版本：抽帧版（9:16 竖版大字报，超大标题、粗黑描边、绿色勾选清单，加一张 4:3 横版，取成片里的一帧，字由程序排）和生图版（按 8 种风格拼生图提示词，交给宿主的生图工具出图）；会员给了字就用会员的，想改字不用重做。在 AI 软件里说「做个小红书封面」就能用。
 - [视频号封面](skills/jianji/mmb-fengmian-shipinhao/SKILL.md) — 给成片做视频号的封面：9:16 竖版，默认「人物帧 → 黑色半透明蒙版 → 文字」三层，加一张 4:3 横版；三层结构按账号档案可以关。在 AI 软件里说「做个视频号封面」就能用。
 - [发布文案](skills/jianji/mmb-fabuwenan/SKILL.md) — 成片剪好后，给这条视频写小红书与抖音两版发布文案：标题/首句、正文、标签、置顶评论候选，和唯一一条与成片一致的 CTA；照你大脑里的定位与标签纪律写。都存在工作台的「文案页」里，每一块都能一键复制。在 AI 软件里说「写发布文案」就能用。
+- [自动发布](skills/jianji/mmb-fabu/SKILL.md) — 成片和发布文案都好了，把视频发到抖音、小红书、视频号：官方 CLI 现在只能读不能发，所以用你自己登录着的浏览器打开创作者后台上传页，自动填好标题、正文、标签并选好视频，停在发布前最后一步，由你亲手点「发布」；点完把链接发回来，阶段推进「已发布」、链接写进这条视频的记录，问问和复盘都看得到。在 AI 软件里说「自动发布」「帮我发出去」「传到抖音」就能用。
 - [提词器](skills/zhizuo/mmb-ticiqi/SKILL.md) — 把你写好的逐字稿变成工作台里的提词器页：点「开始跟读」、说「开始」，稿子跟着你的语速滚；短时没识别到也不停死。在 AI 软件里说「打开提词器」就能用。
 - [提示词](skills/zhizuo/mmb-tishici/SKILL.md) — 不出镜、用 AI 生成口播视频时，给一句话或视频类型就能拿到能直接用的 prompt：先找随包的精选模板全文（口播/访谈/跟拍），没有再查分类索引，都没有就用五段结构现场组装；配合音频驱动模型时删掉台词段，台词交给音频。在 AI 软件里说「写一条口播视频提示词」就能用。
+- [配音](skills/zhizuo/mmb-peiyin/SKILL.md) — 用你自己的声音把一版稿子读成配音：先给一段 10 秒以上原声克隆音色，长稿自动拆成 30–60 秒的段、逐段标情绪、重音、停顿、换气，你确认后才生成，最后拼接并统一响度，成品放进工作台。要一个火山方舟 ARK API key（存本机）。在 AI 软件里说「用我的声音生成配音」就能用。
 - [动画](skills/zhizuo/mmb-donghua/SKILL.md) — 想做个动画片子时的统一入口：宣传片、片头、动态文字、数据动画，或给已有视频加字幕，说一句就行。它先弄清你要什么，再挑一个合适的做法去做；你点名「用能把我拍进去的那个」或直接说引擎名，它就照你的来。在 AI 软件里说「帮我做个动画」就能用。
 - [动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md) — 用 HyperFrames 把你的内容做成动画视频：自带 37 条模板（14 条现成工程模板直接套用：官方整片模板与源码直用；23 条提示词模板照着提示词重建——提示词也是模板），先弹一页选单让你照着样子挑，挑完填上要讲的内容，它写成提示词、渲染出 MP4（竖屏短片、宣传片、片头、图表动画、字幕动画）。你拍的视频、录屏都可以当素材嵌进去。电脑上装不了 HyperFrames 时，照样把方向和提示词交给你。在 AI 软件里说「用 HyperFrames 那个版本给我做」就能用。
 - [动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md) — 把录好的口播素材（或讲解稿）做成 3:4（1080×1440）知识类真人↔图形穿插成片：自带 10 套苍述画风主题工作台选单页、毛玻璃数据卡、前景大字、品牌字墙、顶部进度条与重点词亮黄字幕，渲完自动出分镜拼图与响度质检报告。跨平台可跑，在 AI 软件里说「用苍述版给我做一条 3:4 片子」就能用。
 - [动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md) — 把逐字稿和配音做成一整条带配音、字幕的口播动效长片：先校验分镜稿（版式、时长、配音覆盖、字幕不越界），再生成自包含场景页、用 OpenFilm 看帧渲染，最后自动量响度、查黑场与跳变帧，出片连质检报告一起交付。需要本机装了 Node、FFmpeg 与 OpenFilm；在 AI 软件里说「用 OpenFilm 做一条分镜配音长片」就能用。
+- [海报](skills/yunying/mmb-haibao/SKILL.md) — 为活动与嘉宾做宣传海报：3:4 竖版 1080×1440，人物是主角、统一系列版式；嘉宾海报有姓名、角色抬头、2–3 项硬成绩和一句话观点，活动海报有标题、时间、地点与嘉宾阵容。照片可以从视频里挑一帧（眼睛睁开、脸和头部完整），也可以直接给一张；字由程序排、文字可编辑，改文案不用重新取帧；手机缩略图也读得清。在 AI 软件里说「做张活动海报」「做嘉宾海报」就能用。
 
-MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/brain/`，写好的逐字稿也存在那里；给工作台准备的页面（逐字稿、报告、审查页、封面页、文案页、提词器页、选题页、选单页）存在 `~/.mmb/deliverables/`——运行 `python3 install.py workbench` 打开工作台就能在左边菜单里看到它们。逐字稿、报告、文案页、选题页、选单页也可以直接用浏览器打开（选题页里点开拆解报告要在工作台里）；**提词器页要在工作台里打开**（语音要从本机 127.0.0.1 加载本地资产，麦克风也需要这个安全上下文）。卸载 MMB 不会动这些文件。
+MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/brain/`，写好的逐字稿也存在那里；给工作台准备的页面（逐字稿、报告、审查页、封面页、文案页、提词器页、选题页、选单页、海报页）存在 `~/.mmb/deliverables/`——运行 `python3 install.py workbench` 打开工作台就能在左边菜单里看到它们。逐字稿、报告、文案页、选题页、选单页、海报页也可以直接用浏览器打开（选题页里点开拆解报告要在工作台里）；**提词器页要在工作台里打开**（语音要从本机 127.0.0.1 加载本地资产，麦克风也需要这个安全上下文）。卸载 MMB 不会动这些文件。
 
 其余 skill 做完一个发布一个。v1 规划按职能分在下面八个桶里：
 
@@ -133,4 +138,4 @@ MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/b
 | 制作 | 从逐字稿到录制与 AI 生成 | 提词器、提示词 |
 | 剪辑 | 剪口播、封面、发布文案 | 剪口播、封面（按内容平台）、发布文案 |
 | 复盘 | 看数据，定下一条的调整 | 复盘、报告 |
-| 运营 | 内容产线之外，为课程与活动服务 | 海报、问卷、落地页 |
+| 运营 | 内容产线之外，为课程与活动服务 | 海报（已发布）、问卷、落地页 |

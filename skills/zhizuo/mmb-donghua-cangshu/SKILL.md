@@ -16,8 +16,8 @@ description: 动画·苍述版——把录好的中文口播素材（或纯讲�
 - `references/plan-schema.md`：`plan.json` 字段规范与样例
 - `scripts/cangshu_preflight.py`：启动查更新、环境自检、读大脑、写工作日志
 - `scripts/cangshu_build_picker.py`：生成本版本自己的工作台「选单页」交付物（10 套主题 + 3:4 构图预览）
-- `scripts/plan_check.py`：校验 `plan.json` 硬规则 + 抽出全部画面文字供敏感词与专名核对
-- `scripts/render_cangshu.py`：跨平台 3:4（1080×1440）动效合成器 + 自动产出分镜拼图与质检报告
+- `scripts/plan_check.py`：校验 `plan.json` 硬规则 + 抽出全部画面文字供敏感词与专名核对；扫画面文字里的内部字样（版本号、提示词原句、SOURCE / SAFE ZONE / YOUR BRIEF、「竖屏精编版」）
+- `scripts/render_cangshu.py`：跨平台 3:4（1080×1440）动效合成器 + 自动产出分镜拼图与质检报告，并拦下空白帧与空白首帧
 
 ## 第一步：环境自检与读大脑
 
@@ -107,6 +107,16 @@ python3 <本skill目录>/scripts/render_cangshu.py <工程>/plan.json --out <工
 ## 装不上依赖时的降级
 
 缺 Chrome/Chromium 时，合成器会自动降级提醒或使用纯计划交付；缺 FFmpeg 时明确给出中文安装命令，并把「选定的主题 + 完整分镜 `plan.json` + 画面文字自查清单」交付给会员。
+
+## 交付前检查（动画铁律）
+
+门面 `mmb-donghua` 的「交付前检查」这一节对本版本同样适用；本版本的机械落实在：
+
+- **内部内容绝不入画**：`plan_check.py` 扫 `plan.json` 抽出的全部画面文字（片名、品牌字、章节、数据卡、大字、信息框、便签、图形段标题与要素、字幕）——出现版本号、提示词原句、`SOURCE` / `SAFE ZONE` / `YOUR BRIEF`、「竖屏精编版」都会报「必须改」。
+- **文字合理性**：先跑 `plan_check.py --extract-text`，把全片画面字与字幕逐条照大脑账号档案的**专名表**核对，防同音错字（如「大脑」写成「大佬」）、错别字、单字孤行、溢出与重叠；专名表没有的读给会员确认。
+- **每一帧都要有内容**：`render_cangshu.py` 出片后在 `qa/report.txt` 里量空白帧与空白首帧，有空白就把质检结论写成「没过」并返回非零；渐变背景这类机械查不出的空场，交付前必须看 `qa/storyboard.jpg`。
+- **音效只跟动作节点**：音效对具体动作节点，不整段铺底噪声；BGM 压在人声下面。
+- 机械检查过了还要亲眼看：首帧有主体、没有空场、字不溢出/重叠/单字孤行、字幕与画面字没有同音错字。任何一条不对就改 `plan.json` 重渲，不带病交付。
 
 ## 收尾与边界
 

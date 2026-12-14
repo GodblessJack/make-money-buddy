@@ -1,10 +1,10 @@
 """内容记录：大脑里 `brain/shipin/` 下的「我的内容记录」——每条制作/发布的视频一文件。
 
 字段照设计稿的数据模型表（docs/design/2026-12-10-mmb-v1-total-review.md）：标题、平台、
-发布链接、日期、**阶段状态（六格）**、关联逐字稿/成片/封面/文案。剪辑创建，复盘追加数据；
-问问读 frontmatter 的「阶段」知道会员的每条视频走到了哪一格（mmb/wenwen.py 已经会读，
-schema 的「阶段」字段名跟它对齐）。页面沿用大脑的双层约定：frontmatter 放结构化字段，
-正文是当前的结论，底部是只追加的时间线。
+发布链接、日期、**阶段状态（主线六格，外加发布后的「已发布」）**、关联逐字稿/成片/封面/文案。
+剪辑创建，发布推进到「已发布」，复盘追加数据；问问读 frontmatter 的「阶段」知道会员的每条视频
+走到了哪一格（mmb/wenwen.py 已经会读，schema 的「阶段」字段名跟它对齐）。页面沿用大脑的双层约定：
+frontmatter 放结构化字段，正文是当前的结论，底部是只追加的时间线。
 
 只用 Python 标准库，提示全部是中文。
 """
@@ -18,8 +18,12 @@ from pathlib import Path
 from . import brain
 from .links import show
 
-# 阶段状态的六格：主线循环的六格，一条视频走到哪一格就标哪一格。
-STAGES = ("选题", "拆解", "逐字稿", "制作", "剪辑", "复盘")
+# 阶段状态：主线循环的六格，外加成片发出去之后的「已发布」（发布 skill 推进到它）。
+# 顺序就是一条视频往前走的方向；复盘仍排在最后，发布之后还能继续复盘。
+STAGES = ("选题", "拆解", "逐字稿", "制作", "剪辑", "已发布", "复盘")
+
+# 「发出去」这一格。发布 skill 用它，复盘用它判断阶段是否还要往前推。
+PUBLISHED = "已发布"
 
 # 数据点追加进内容记录时间线时，条目前面写「谁」。
 DATA_POINT_ACTOR = "复盘"
@@ -99,12 +103,14 @@ def create(
 ) -> Path:
     """给一条视频建内容记录（brain/shipin/<编号>.md），返回那一页的位置。
 
-    stage 是六格之一；video/script/cover/copy 是关联四件套（相对 ~/.mmb/ 的路径），
+    stage 是主线六格之一或「已发布」；video/script/cover/copy 是关联四件套（相对 ~/.mmb/ 的路径），
     还没有的留空；link 是发布链接，没发留空。timeline 是时间线的第一条（谁：做了什么）。
     已经存在同一编号的页面时不覆盖——那是另一条视频了，调用方该走 update。
     """
     if stage not in STAGES:
-        raise ShipinError(f"阶段要写六格之一（{'、'.join(STAGES)}），收到的是「{stage}」。")
+        raise ShipinError(
+            f"阶段要写六格之一或发布后的「已发布」（{'、'.join(STAGES)}），收到的是「{stage}」。"
+        )
     path = page_path(home, serial)
     if path.exists():
         raise ShipinError(f"内容记录 {show(path)} 已经在了——同一编号是另一条视频，要改它用 update。")

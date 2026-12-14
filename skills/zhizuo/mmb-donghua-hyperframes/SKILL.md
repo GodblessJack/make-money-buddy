@@ -159,6 +159,28 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 复跑用 `scripts/test_templates.py`。
 
+## 交付前检查（动画铁律）
+
+门面 `mmb-donghua` 的「交付前检查」这一节对本版本同样适用；本版本的机械落实在：
+
+- **内部内容绝不入画**：渲染前或出片前扫工程里的 HTML 文本节点，出现版本号、提示词原句、`SOURCE` / `SAFE ZONE` / `YOUR BRIEF`、「竖屏精编版」都算「必须改」：
+
+  ```bash
+  python3 <本skill目录>/scripts/preflight_hyperframes.py --scan <项目目录>
+  ```
+
+  它同时报空白 body 与空 `<section>`——第一帧就是空画面的工程在这里拦下。
+- **文字合理性**：把成片里所有画面字与字幕逐条照大脑账号档案的**专名表**核对，防同音错字（如「大脑」写成「大佬」）、错别字、单字孤行、溢出与重叠；专名表没有的读给会员确认。
+- **每一帧都要有内容**：出片后查空白帧与空白首帧（要 FFmpeg）：
+
+  ```bash
+  python3 <本skill目录>/scripts/preflight_hyperframes.py --check-video <成片.mp4>
+  ```
+
+  首帧必须有主体；长时间空场、首帧空白都算没过。渐变背景这类机械查不出的空场，交付前必须看 `snapshot --review` 抽出来的帧。
+- **音效只跟动作节点**：音效对具体动作节点，不整段铺底噪声；底乐压在人声下面。
+- 机械检查过了还要亲眼看：首帧有主体、没有空场、字不溢出/重叠/单字孤行、字幕与画面字没有同音错字。任何一条不对就改项目再 check + render，不带病交付。
+
 ## 收尾与边界
 
 - **工作日志**：渲染出片或完成降级交付后，运行 `python3 <本skill目录>/scripts/preflight_hyperframes.py --log "<一句话记下模板、画幅、时长与结果>"` 写入 `~/.mmb/brain/log/YYYY-MM.md`；会员说「以后都这样」才把偏好升级进画像/账号档案。

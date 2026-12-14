@@ -7,7 +7,7 @@
   3. 图形段按 10 套苍述主题 + 品牌字墙渲染高清 1080×1440 画面（chain/compare/stat/cards）
   4. 字幕带渲染 [重点词] 亮黄放大 1.32× 透明条并按精确起止时间叠合
   5. 全程保留原口播 48kHz 立体声音轨连续不断，可选混入低 12.5dB 的 BGM
-  6. 自动生成质检分镜拼图 qa/storyboard.jpg 与质检报告 qa/report.txt
+  6. 自动生成质检分镜拼图 qa/storyboard.jpg 与质检报告 qa/report.txt，并拦下空白帧与空白首帧
 """
 
 from __future__ import annotations
@@ -352,6 +352,40 @@ def measure_lufs(video: Path) -> str:
     return f"{m[-1]} LUFS" if m else "无音频/未测出"
 
 
+# 空白帧：缩到 64×36 灰度后，一帧里最亮与最暗只差几级灰度，就是一片纯色、没有主体。
+BLANK_W, BLANK_H = 64, 36
+BLANK_SPREAD = 12
+BLANK_RUN_SECONDS = 0.5
+
+
+def blank_frame_problems(video: Path, fps: float = 30.0) -> list[str]:
+    """成片里不允许空白帧：每一帧都要有内容，首帧必须有主体，不能长时间空场。"""
+    done = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(video), "-vf", f"scale={BLANK_W}:{BLANK_H},format=gray", "-f", "rawvideo", "-"],
+        capture_output=True,
+        check=False,
+    )
+    size = BLANK_W * BLANK_H
+    raw = done.stdout or b""
+    blanks = [index for index in range(len(raw) // size) if max(raw[index * size : (index + 1) * size]) - min(raw[index * size : (index + 1) * size]) <= BLANK_SPREAD]
+    if not blanks:
+        return []
+    problems: list[str] = []
+    if blanks[0] == 0:
+        problems.append("第一帧是空白（近纯色、没有主体）——开场第一帧就要有标题、人物或主体，不能从一张空画面起。")
+    longest = run = 0
+    previous = None
+    for index in blanks:
+        run = run + 1 if previous is not None and index == previous + 1 else 1
+        longest = max(longest, run)
+        previous = index
+    if longest >= max(1, round(fps * BLANK_RUN_SECONDS)):
+        problems.append(f"有连续 {longest} 帧（约 {longest / fps:.1f} 秒）画面空白——长时间没有内容就是开场迟滞/空场，补上主体或缩短。")
+    if not problems:
+        problems.append(f"成片有 {len(blanks)} 帧空白（近纯色、没有内容）——画面不允许出现空白。")
+    return problems
+
+
 def build_storyboard(video: Path, dur: float, out_jpg: Path) -> None:
     step = max(1.0, dur / 8.0)
     fps_expr = f"fps=1/{step:.2f}"
@@ -545,6 +579,7 @@ def render(args: argparse.Namespace) -> int:
     graphic_sec = sum(float(s["end"]) - float(s["start"]) for s in segments if s["world"] == "graphic")
     ratio_g = (graphic_sec / (person_sec + graphic_sec) * 100.0) if (person_sec + graphic_sec) > 0 else 0.0
 
+    blank_problems = blank_frame_problems(final_mp4, float(fps))
     report_lines = [
         "=== 动画·苍述版 3:4 质检报告 ===",
         f"成片文件：{final_mp4}",
@@ -554,12 +589,18 @@ def render(args: argparse.Namespace) -> int:
         f"世界占比：真人段 {person_sec:.1f}s / 图形段 {graphic_sec:.1f}s（图形占比 {ratio_g:.1f}%）",
         f"分镜拼图：{sb_jpg}",
         f"建议项数：{len(suggest)}",
-        "质检结论：规格通过（请目检 qa/storyboard.jpg 确认顶部进度条、安全区与字幕无遮挡）",
     ]
+    if blank_problems:
+        report_lines.append("空白帧：没过")
+        report_lines += [f"  - {item}" for item in blank_problems]
+        report_lines.append("质检结论：没过——每一帧都要有内容；补上主体或缩短空场后重渲。")
+    else:
+        report_lines.append("空白帧：0 帧（首帧有主体）")
+        report_lines.append("质检结论：规格通过（请目检 qa/storyboard.jpg 确认顶部进度条、安全区与字幕无遮挡）")
     report_txt = qa_dir / "report.txt"
     report_txt.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
     print("\n".join(report_lines))
-    return 0
+    return 1 if blank_problems else 0
 
 
 def main(argv: list[str] | None = None) -> int:

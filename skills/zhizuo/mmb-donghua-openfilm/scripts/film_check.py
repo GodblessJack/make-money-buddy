@@ -365,6 +365,12 @@ def check_pages(film: Film, root: Path, smoke: bool = True) -> list[str]:
                     out.append(f"{where} 引用了外部资源（{outside}）——页面要自包含，渲染时不联网。")
             if not page.lstrip().lower().startswith("<!doctype html>"):
                 out.append(f"{where} 的第一行不是 <!doctype html>。")
+            text, media, empty_sections = visible_text(page)
+            out.extend(kit.internal_text_problems([text]))
+            if not text.strip() and not media:
+                out.append(f"{where} 的 body 是空白的：没有文字，也没有图片/视频——第一帧就是空画面，开场没有主体。")
+            if empty_sections:
+                out.append(f"{where} 有 {empty_sections} 个空 <section>——空容器在时间线上就是一段空白，删掉或补上内容。")
             found = PAGE_DATA.search(page)
             if found:
                 try:
@@ -378,6 +384,70 @@ def check_pages(film: Film, root: Path, smoke: bool = True) -> list[str]:
             if smoke:
                 out.extend(smoke_page(page, name))
     return out
+
+
+class _VisibleText(HTMLParser):
+    """抽一页 body 里观众真会看到的文字，并看有没有图片/视频这类主体；顺带数空 <section>。"""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.text: list[str] = []
+        self.media = False
+        self.empty_sections = 0
+        self._in_body = False
+        self._skip = 0
+        self._sections: list[bool] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        if tag == "body":
+            self._in_body = True
+            return
+        if not self._in_body:
+            return
+        if tag in ("script", "style"):
+            self._skip += 1
+            return
+        if tag == "section":
+            self._sections.append(False)
+        if tag in ("img", "video", "audio", "svg", "canvas"):
+            self.media = True
+            self._mark()
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._in_body and tag.lower() in ("img", "video", "audio", "svg", "canvas"):
+            self.media = True
+            self._mark()
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in ("script", "style"):
+            self._skip = max(0, self._skip - 1)
+            return
+        if tag == "body":
+            self._in_body = False
+            return
+        if tag == "section" and self._sections:
+            if not self._sections.pop():
+                self.empty_sections += 1
+
+    def handle_data(self, data: str) -> None:
+        if self._in_body and not self._skip and data.strip():
+            self.text.append(data.strip())
+            self._mark()
+
+    def _mark(self) -> None:
+        """这一段/这个主体在哪个 section 里：把外面每一层 section 都记成「有内容」。"""
+        for index in range(len(self._sections)):
+            self._sections[index] = True
+
+
+def visible_text(page: str) -> tuple[str, bool, int]:
+    """（观众能看到的文字、有没有图片/视频/图标、有几个空 section）。"""
+    parser = _VisibleText()
+    parser.feed(page)
+    parser.close()
+    return "\n".join(parser.text), parser.media, parser.empty_sections
 
 
 class _PageParser(HTMLParser):
@@ -645,6 +715,14 @@ def bad_cases() -> list[Bad]:
         Bad("页面走墙钟", _two_scenes(), "performance.now", page=PAGE.replace("return t;", "return performance.now();")),
         Bad("页面没有 film", _two_scenes(), "window.film", page="<!doctype html><html><body>字</body></html>"),
         Bad("页面引外链", _two_scenes(), "外部资源", page=PAGE.replace("<head>", '<head><link rel="stylesheet" href="x.css">')),
+        Bad("页面有内部字样", _two_scenes(), "内部字样", page=PAGE.replace("字", "SOURCE · v1.2")),
+        Bad(
+            "页面 body 空白",
+            _two_scenes(),
+            "空白的",
+            page='<!doctype html><html><head><meta charset="utf-8"></head><body><script>window.film = { duration: 2, frame(t) { return t; } };</script></body></html>',
+        ),
+        Bad("页面有空 section", _two_scenes(), "空 <section>", page=PAGE.replace('<div class="a">字</div>', '<div class="a">字</div><section></section>')),
         Bad(
             "脚本引用了数据里没有的键",
             _two_scenes(),

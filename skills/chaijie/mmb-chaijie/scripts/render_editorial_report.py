@@ -520,6 +520,13 @@ def render_report(
 
 
 def main() -> None:
+    # Windows 的控制台/管道代码页是 GBK/cp1252，直接 print 中文会炸编码；统一按 UTF-8 出字，
+    # 调用方（mmb/chaijie.py 与测试）也按 UTF-8 读。
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, help="JSON report model")
     parser.add_argument("--output", type=Path, required=True)

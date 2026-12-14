@@ -197,6 +197,7 @@ def check_board(board: dict[str, Any], base: Path) -> tuple[list[str], list[str]
     scenes = board.get("scenes")
     if not isinstance(scenes, list) or not scenes:
         must.append("scenes 必须是非空数组。")
+        must.extend(kit.internal_text_problems(texts))
         return must, suggest, texts
 
     prev_end = -1.0
@@ -339,6 +340,9 @@ def check_board(board: dict[str, Any], base: Path) -> tuple[list[str], list[str]
     for nth, effect in enumerate(board.get("sfx") or [], 1):
         if not resolve(base, str(effect.get("src") or "")).is_file():
             must.append(f"音效第 {nth} 条找不到：{effect.get('src')}")
+
+    # 内部字样（版本号 / 提示词 / SOURCE / SAFE ZONE / YOUR BRIEF / 竖屏精编版…）一律不入画。
+    must.extend(kit.internal_text_problems(texts))
 
     return must, suggest, texts
 
