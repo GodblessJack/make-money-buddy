@@ -1659,7 +1659,7 @@ def _copy_options(parser: Any) -> None:
     parser.add_argument("--地点", default=None, help="地点（如 上海 · 静安）")
     parser.add_argument("--嘉宾名单", default=None, help="活动海报的嘉宾阵容，逗号隔开")
     parser.add_argument("--品牌", default=None, help="左上角品牌位，照账号档案的品牌名写")
-    parser.add_argument("--取景", default=None, help="照片在人物区里的位置，如 50% 0%")
+    parser.add_argument("--取景", default=None, help="照片在人物区里的位置，如 50%% 0%%")
     parser.add_argument("--版式", default=None, help="嘉宾：下图；活动：下图 / 纯字")
     parser.add_argument("--照写", action="store_true", help="专名、禁用词照会员给的写，不拦")
 
