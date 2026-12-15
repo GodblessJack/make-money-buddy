@@ -18,7 +18,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import brain
+from . import brain, theme
 
 # 重点打磨的两个域排在「大脑记录」最前面，其余域按中文名稳定排序。
 PRIORITY_DOMAINS: dict[str, int] = {"shipin": 0, "duibiao": 1}
@@ -59,6 +59,7 @@ DOMAIN_NAMES: dict[str, str] = {
     "zhuizigao": "逐字稿",
     "ziliao": "飞书资料",
     "sucai": "视频素材",
+    "dongcha": "我的洞察",
     "rizhi": "工作日志",
     "log": "工作日志",
     "fankui": "反馈记录",
@@ -84,6 +85,55 @@ SUMMARY_LIMIT = 80
 
 # 「第 2 版 · 草稿 · 2026-12-11 · ……」这样的元信息行：摘要不拿它凑数。
 META_LINE = re.compile(r"^第\s*\d+\s*版\s*[·•]")
+
+# 展示给会员时把内部叫法换成界面说法（只改显示，不改大脑里的原文）。
+DISPLAY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
+    ("SOUL.md", "人设"),
+    ("USER.md", "画像"),
+    ("MEMORY.md", "长期记忆"),
+    ("这一页", "这里"),
+    ("选题页", "选题表"),
+    ("逐字稿页", "逐字稿"),
+    ("封面页", "封面"),
+    ("文案页", "文案"),
+    ("审查页", "审阅记录"),
+    ("海报页", "海报"),
+    ("提词器页", "提词器"),
+    ("配音页", "配音"),
+    ("选单页", "动画选单"),
+    ("贴片页", "贴片"),
+    ("动画页", "动画"),
+    ("报告页", "报告"),
+    ("页面", "记录"),
+    ("主页", "账号地址"),
+    ("字段", "信息"),
+    ("占位", "未填"),
+    ("待补", "未完成"),
+    ("Markdown", "正文"),
+    ("gbrain", "记忆整理"),
+    ("本机", "这台电脑"),
+    ("离线", "没联网"),
+    ("文件路径", "保存位置"),
+    ("127.0.0.1", "工作台"),
+)
+
+# 路径里的文件后缀与项目编号：会员界面上不露出技术写法。
+FILE_EXTENSION = re.compile(r"\.(?:md|json)(?![A-Za-z0-9])", re.IGNORECASE)
+PROJECT_CODE = re.compile(r"(?<![A-Za-z0-9])p\d{3,}(?![A-Za-z0-9])", re.IGNORECASE)
+DOUBLE_SPACE = re.compile(r"[ \t]{2,}")
+
+# 详情页不摆给会员看的内部栏目：技术路径、归属与模板标记。
+HIDDEN_FIELD_KEYS: frozenset[str] = frozenset(("页面", "占位", "初始化", "项目", "关联", "参考对标", "关联报告", "关联选题", "选题"))
+
+
+def display_text(value: object) -> str:
+    """把一段要展示给会员的文字里的内部叫法、技术后缀与项目编号换成会员好懂的说法。"""
+    text = str(value)
+    for old, new in DISPLAY_REPLACEMENTS:
+        text = text.replace(old, new)
+    text = FILE_EXTENSION.sub("", text)
+    text = PROJECT_CODE.sub("", text)
+    return DOUBLE_SPACE.sub(" ", text).strip()
 
 
 class BrainViewError(Exception):
@@ -133,16 +183,16 @@ def check_domain(domain: str) -> str:
     只管安全（一段规矩的名字），不管长相：约定之外的目录（带空格、括号的都有）也照原样列出、点得开，不漏。
     """
     if bad_segment(domain) or len(domain) > DOMAIN_MAX_LENGTH:
-        raise BadName(f"「{domain}」不是大脑里的一个域。")
+        raise BadName("记录分类的名字不对。")
     return domain
 
 
 def check_relpath(relpath: str) -> str:
     """页面的相对路径合不合规矩（几段名字，以 .md 结尾）；不合就抛 Forbidden——它长得就像想往外跑。"""
     if not relpath or not relpath.endswith(PAGE_SUFFIX) or len(relpath) > 1024 or relpath.startswith("/"):
-        raise Forbidden("只能看大脑里的 Markdown 页面。")
+        raise Forbidden("只能查看大脑里的记录。")
     if any(bad_segment(part) for part in relpath.split("/")):
-        raise Forbidden("只能看大脑里的 Markdown 页面。")
+        raise Forbidden("只能查看大脑里的记录。")
     return relpath
 
 
@@ -263,7 +313,7 @@ def _page_record(folder: Path, domain: str, path: Path) -> dict[str, Any]:
     try:
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except OSError:
-        record.update({"标题": path.stem, "状态": "", "平台": "", "日期": "", "标签": "", "摘要": "（这一页读不出来）", "修改时间": 0.0})
+        record.update({"标题": path.stem, "状态": "", "平台": "", "日期": "", "标签": "", "摘要": "（这份记录读不出来）", "修改时间": 0.0})
         return record
     fields, start = _parse_frontmatter(lines)
     body, _ = _body_and_timeline(lines, start)
@@ -319,7 +369,7 @@ def list_pages(home: Path, domain: str) -> list[dict[str, Any]]:
     try:
         resolved_root = root.resolve()
     except (OSError, ValueError) as error:
-        raise Forbidden(f"大脑的目录看不了（{error}）。") from error
+        raise Forbidden("大脑暂时读不了。") from error
     pages = [_page_record(folder, domain, path) for path in _listed_files(folder, resolved_root)]
     pages.sort(key=lambda one: (-float(one.get("修改时间") or 0.0), str(one["文件"])))
     return pages
@@ -345,12 +395,12 @@ def _safe_page_path(home: Path, domain: str, relpath: str) -> Path:
         resolved_root = root.resolve()
         resolved = candidate.resolve()
     except (OSError, ValueError) as error:
-        raise Forbidden(f"这一页看不了（{getattr(error, 'strerror', None) or error}）。") from error
+        raise Forbidden("这份记录暂时打不开。") from error
     # resolve 之后必须还落在大脑目录里面：这一条把符号链接逃逸（指到目录外的文件）也一并挡掉
     if not _is_relative_to(resolved, resolved_root):
-        raise Forbidden("只能看大脑里的页面。")
+        raise Forbidden("只能查看大脑里的记录。")
     if not resolved.is_file() or resolved.suffix != PAGE_SUFFIX:
-        raise NotFound(f"大脑里找不到这一页：{domain}/{relpath}。")
+        raise NotFound("大脑里找不到这份记录。")
     return resolved
 
 
@@ -360,7 +410,7 @@ def read_page(home: Path, domain: str, relpath: str) -> dict[str, Any]:
     try:
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except (OSError, ValueError) as error:
-        raise Forbidden(f"这一页读不出来（{getattr(error, 'strerror', None) or error}）。") from error
+        raise Forbidden("这份记录暂时读不出来。") from error
     fields, start = _parse_frontmatter(lines)
     body, timeline = _body_and_timeline(lines, start)
     return {
@@ -379,18 +429,18 @@ def _safe_root_page_path(home: Path, relpath: str) -> Path:
     """把大脑根目录下的一页（如 USER.md）核成一个 .md 文件；只认根目录里的单个文件名。"""
     check_relpath(relpath)
     if "/" in relpath or "\\" in relpath:
-        raise Forbidden("只能看大脑里的 Markdown 页面。")
+        raise Forbidden("只能查看大脑里的记录。")
     root = brain_root(home)
     candidate = root / relpath
     try:
         resolved_root = root.resolve()
         resolved = candidate.resolve()
     except (OSError, ValueError) as error:
-        raise Forbidden(f"这一页看不了（{getattr(error, 'strerror', None) or error}）。") from error
+        raise Forbidden("这份记录暂时打不开。") from error
     if not _is_relative_to(resolved, resolved_root):
-        raise Forbidden("只能看大脑里的页面。")
+        raise Forbidden("只能查看大脑里的记录。")
     if not resolved.is_file() or resolved.suffix != PAGE_SUFFIX:
-        raise NotFound(f"大脑里找不到这一页：{relpath}。")
+        raise NotFound("大脑里找不到这份记录。")
     return resolved
 
 
@@ -400,7 +450,7 @@ def read_root_page(home: Path, relpath: str) -> dict[str, Any]:
     try:
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
     except (OSError, ValueError) as error:
-        raise Forbidden(f"这一页读不出来（{getattr(error, 'strerror', None) or error}）。") from error
+        raise Forbidden("这份记录暂时读不出来。") from error
     fields, start = _parse_frontmatter(lines)
     body, timeline = _body_and_timeline(lines, start)
     return {
@@ -417,48 +467,52 @@ def read_root_page(home: Path, relpath: str) -> dict[str, Any]:
 
 # ---- 渲染：本地 HTML（样式与脚本内联） ----
 
-STYLE = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--accent:#0969da;--button:#f6f8fa;--button-ink:#24292f}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409;--accent:#4493f8;--button:#21262d;--button-ink:#c9d1d9}}
+STYLE = """
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-.wrap{max-width:960px;margin:0 auto;padding:22px 18px 60px}
-.head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
-.head h1{margin:0;font-size:22px}
+body{margin:0;color:var(--ink);background-color:var(--paper);background-image:radial-gradient(circle at 10% -5%,rgba(232,176,46,.14),transparent 34rem),radial-gradient(circle at 96% 2%,rgba(78,106,28,.10),transparent 30rem);font:15.5px/1.72 var(--body)}
+.wrap{max-width:1160px;margin:0 auto;padding:30px 32px 64px}
+.head{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 16px;margin-bottom:18px}
+.head h1{margin:0;font-size:clamp(32px,3.6vw,44px);line-height:1.06}
 .head .crumb{color:var(--muted);font-size:13px}
-button,.btn{font:inherit;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:6px;background:var(--button);color:var(--button-ink);cursor:pointer;text-decoration:none;display:inline-block}
-button:hover,.btn:hover{border-color:var(--muted)}
-.tools{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 12px}
-.tools input,.tools select{font:inherit;font-size:14px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
-.tools input{flex:1;min-width:180px}
-table{width:100%;border-collapse:collapse;background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden}
-th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
-th{font-size:13px;color:var(--muted);white-space:nowrap;cursor:pointer;user-select:none}
-th .arrow{font-size:11px}
-tbody tr{cursor:pointer}
-tbody tr:hover{background:var(--soft)}
-td.title{font-weight:600}
-td .sum{display:block;font-weight:400;font-size:13px;color:var(--muted)}
-.stats{margin:0 0 12px;color:var(--muted);font-size:13px}
-.empty{padding:40px 0;text-align:center;color:var(--muted)}
-.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px 16px;margin:0 0 20px}
-.fields div{background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:8px 12px}
-.fields dt{font-size:12px;color:var(--muted)}
-.fields dd{margin:0;font-size:14px;word-break:break-word}
-article{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:20px 24px;margin-bottom:20px}
-article h1{font-size:22px;margin:.4em 0}
-article h2{font-size:18px;margin:1.2em 0 .5em;padding-top:.8em;border-top:1px solid var(--line)}
-article h3{font-size:16px;margin:1em 0 .4em}
-article p{margin:.5em 0}
+button,.btn{font:inherit;font-size:13px;padding:6px 13px;border:1.5px solid var(--line-strong);border-radius:11px;background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-flex;align-items:center;gap:6px;box-shadow:1.5px 1.5px 0 rgba(23,34,15,.10);transition:transform .14s ease,box-shadow .14s ease,background .14s ease}
+button:hover,.btn:hover{border-color:var(--ink);background:var(--faint);transform:translate(-1px,-1px);box-shadow:3px 3px 0 rgba(23,34,15,.14)}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 14px;margin:0 0 16px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard)}
+.tools input,.tools select{font:inherit;font-size:14px;padding:7px 11px;border:1.5px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink)}
+.tools input{flex:1;min-width:200px}
+.tools label{font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.table-wrap{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard);overflow:auto}
+table{width:100%;border-collapse:collapse;background:var(--card);font-size:14px}
+th,td{padding:11px 14px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);white-space:nowrap;cursor:pointer;user-select:none;border-bottom:1.5px solid var(--line-strong)}
+th .arrow{font-size:10px}
+tbody tr{transition:background .12s ease}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(232,176,46,.08)}
+td.title{font-weight:700}
+td .sum{display:block;font-weight:400;font-size:13px;color:var(--muted);margin-top:2px}
+.stats{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+.empty{padding:40px 24px;text-align:center;color:var(--muted);border:1.5px dashed var(--line-strong);border-radius:var(--radius);background:rgba(251,248,237,.55)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:0 0 20px}
+.fields div{background:var(--card);border:1.5px solid var(--line-strong);border-radius:14px;padding:10px 13px;box-shadow:var(--shadow-hard)}
+.fields dt{font-family:var(--mono);font-size:10.5px;letter-spacing:.04em;color:var(--muted)}
+.fields dd{margin:2px 0 0;font-size:14px;word-break:break-word}
+article{position:relative;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);padding:30px 34px;margin:0 0 20px;box-shadow:var(--shadow-hard-lg)}
+article::before{content:"";position:absolute;left:34px;right:34px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+article h1{font-size:clamp(26px,3vw,34px);line-height:1.15;margin:.4em 0}
+article h2{font-size:clamp(20px,2.2vw,26px);line-height:1.2;margin:1.1em 0 .5em;padding-top:.8em;border-top:1.5px dashed var(--line-strong)}
+article h3{font-size:18px;margin:1em 0 .4em}
+article p{margin:.55em 0}
 article ul,article ol{margin:.4em 0;padding-left:1.6em}
-article code{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
-article pre{background:var(--soft);border-radius:8px;padding:10px 14px;overflow-x:auto}
+article code{font:12.5px/1.6 var(--mono);background:var(--faint);padding:1px 6px;border-radius:6px}
+article pre{background:var(--paper);border:1.5px solid var(--line-strong);border-radius:12px;padding:12px 14px;overflow-x:auto}
 article pre code{background:none;padding:0}
-article blockquote{margin:.6em 0;padding:.2em 1em;border-left:3px solid var(--line);color:var(--muted)}
-.timeline{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:16px 24px}
-.timeline h2{font-size:16px;margin:0 0 10px}
+article blockquote{margin:.6em 0;padding:.3em 1em;border-left:3px solid var(--gold);color:var(--muted);background:rgba(232,176,46,.08);border-radius:0 8px 8px 0}
+.timeline{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:18px 22px;box-shadow:var(--shadow-hard)}
+.timeline h2{font-size:19px;margin:0 0 10px}
 .timeline ul{margin:0;padding-left:1.4em;color:var(--muted)}
-@media (max-width:640px){.wrap{padding:14px 10px 40px}article,.timeline{padding:14px 16px}}
+.timeline li{margin:.3em 0}
+@media (max-width:640px){.wrap{padding:20px 14px 44px}article,.timeline{padding:18px 16px}article::before{left:16px;right:16px}}
 """
 
 LIST_SCRIPT = """(function () {
@@ -529,7 +583,8 @@ def _shell(title: str, body_html: str, script: str = "") -> str:
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{html.escape(title)}</title>",
-        f"<style>{STYLE}</style>",
+        f'<link rel="icon" href="{theme.logo_data_uri()}">',
+        f"<style>{theme.css(False)}{STYLE}</style>",
         "</head>",
         "<body>",
         body_html,
@@ -548,50 +603,53 @@ def render_list(home: Path, domain: str) -> str:
     """
     check_domain(domain)
     if not (brain_root(home) / domain).is_dir():
-        raise NotFound(f"大脑里没有「{domain}」这个域。")
+        raise NotFound("大脑里还没有这类记录。")
     pages = list_pages(home, domain)
-    label = domain_label(domain)
+    label = display_text(domain_label(domain))
 
     def e(value: object) -> str:
         return html.escape(str(value), quote=True)
 
-    statuses = sorted({str(one["状态"]) for one in pages if one.get("状态")})
+    statuses = sorted({display_text(one["状态"]) for one in pages if one.get("状态")})
     options = ['<option value="">全部阶段/状态</option>'] + [f'<option value="{e(one)}">{e(one)}</option>' for one in statuses]
     rows: list[str] = []
     for one in pages:
+        shown_title = display_text(one.get("标题", ""))
+        shown_summary = display_text(one.get("摘要", ""))
+        shown_status = display_text(one.get("状态", ""))
+        shown_platform = display_text(one.get("平台", ""))
+        shown_date = display_text(one.get("日期", ""))
         text = " ".join(str(one.get(key, "")) for key in ("标题", "摘要", "平台", "标签", "文件")).lower()
         rows.append(
             f'<tr data-href="{e(one["地址"])}" data-status="{e(one.get("状态", ""))}" data-text="{e(text)}"'
             f' data-标题="{e(one.get("标题", ""))}" data-日期="{e(one.get("日期", ""))}"'
             f' data-状态="{e(one.get("状态", ""))}" data-平台="{e(one.get("平台", ""))}"'
             f' data-修改时间="{e(one.get("修改时间", 0))}">'
-            f'<td class="title">{e(one.get("标题", ""))}'
-            + (f'<span class="sum">{e(one["摘要"])}</span>' if one.get("摘要") else "")
+            f'<td class="title">{e(shown_title)}'
+            + (f'<span class="sum">{e(shown_summary)}</span>' if shown_summary else "")
             + "</td>"
-            f"<td>{e(one.get('状态', ''))}</td>"
-            f"<td>{e(one.get('平台', ''))}</td>"
-            f"<td>{e(one.get('日期', ''))}</td>"
-            f"<td>{e(one.get('文件', ''))}</td>"
+            f"<td>{e(shown_status)}</td>"
+            f"<td>{e(shown_platform)}</td>"
+            f"<td>{e(shown_date)}</td>"
             "</tr>"
         )
     if rows:
         table = (
-            '<table><thead><tr><th data-key="标题">标题<span class="arrow"></span></th>'
+            '<div class="table-wrap"><table><thead><tr><th data-key="标题">标题<span class="arrow"></span></th>'
             '<th data-key="状态">阶段/状态<span class="arrow"></span></th>'
             '<th data-key="平台">平台<span class="arrow"></span></th>'
-            '<th data-key="日期">日期<span class="arrow"></span></th>'
-            '<th>文件</th></tr></thead><tbody id="rows">'
+            '<th data-key="日期">日期<span class="arrow"></span></th></tr></thead><tbody id="rows">'
             + "".join(rows)
-            + "</tbody></table>"
+            + "</tbody></table></div>"
         )
         empty_style = ' style="display:none"'
-        empty_text = "这一页没有符合条件的记录。"
+        empty_text = "没有符合条件的记录。"
     else:
         table = ""
         empty_style = ""
         empty_text = f"「{e(label)}」里还没有记录。"
     body = (
-        f'<div class="wrap"><div class="head"><h1>{e(label)}</h1><span class="crumb">大脑记录 / {e(domain)}</span></div>'
+        f'<div class="wrap"><div class="head"><h1>{e(label)}</h1><span class="crumb">大脑记录</span></div>'
         f'<p class="stats">共 {len(pages)} 条记录。</p>'
         f'<div class="tools"><input id="q" type="search" placeholder="搜索标题、摘要、平台、标签……" aria-label="搜索">'
         f'<select id="stage" aria-label="按阶段或状态筛选">{"".join(options)}</select></div>'
@@ -667,23 +725,39 @@ def _render_document(page: dict[str, Any], back_href: str, back_label: str) -> s
         return html.escape(str(value), quote=True)
 
     fields = page["字段"]
-    shown = [(key, fields[key]) for key in FIELD_KEYS if fields.get(key)]
-    shown += [(key, value) for key, value in fields.items() if key not in FIELD_KEYS and key != "页面"]
+    shown: list[tuple[str, str]] = []
+    for key in FIELD_KEYS:
+        raw = fields.get(key)
+        if not raw:
+            continue
+        shown_value = display_text(raw)
+        if shown_value:
+            shown.append((display_text(key), shown_value))
+    for key, raw in fields.items():
+        if key in FIELD_KEYS or key in HIDDEN_FIELD_KEYS:
+            continue
+        shown_key = display_text(key)
+        shown_value = display_text(raw)
+        if shown_key and shown_value:
+            shown.append((shown_key, shown_value))
     cards = "".join(f"<div><dt>{e(key)}</dt><dd>{e(value)}</dd></div>" for key, value in shown)
     field_block = f'<dl class="fields">{cards}</dl>' if cards else ""
-    body = page["正文"]
-    article = f"<article>{markdown(body)}</article>" if body else '<article><p>（这一页没有正文。）</p></article>'
-    timeline = page["时间线"]
+    body = display_text(page["正文"])
+    article = f"<article>{markdown(body)}</article>" if body else '<article><p>（这份记录没有正文。）</p></article>'
+    timeline = [display_text(entry) for entry in page["时间线"]]
     timeline_block = ""
     if timeline:
         items = "".join(f"<li>{e(entry)}</li>" for entry in timeline)
         timeline_block = f'<section class="timeline"><h2>时间线</h2><ul>{items}</ul></section>'
+    title = display_text(page["标题"])
+    domain = display_text(page["域名"])
+    label = display_text(back_label)
     body_html = (
-        f'<div class="wrap"><div class="head"><h1>{e(page["标题"])}</h1>'
-        f'<span class="crumb"><a class="btn" href="{e(back_href)}">{e(back_label)}</a></span></div>'
+        f'<div class="wrap"><div class="head"><h1>{e(title)}</h1>'
+        f'<span class="crumb"><a class="btn" href="{e(back_href)}">{e(label)}</a></span></div>'
         f"{field_block}{article}{timeline_block}</div>"
     )
-    return _shell(f'{page["标题"]} · {page["域名"]}', body_html)
+    return _shell(f"{title} · {domain}", body_html)
 
 
 def render_page(home: Path, domain: str, relpath: str) -> str:
@@ -693,6 +767,6 @@ def render_page(home: Path, domain: str, relpath: str) -> str:
 
 
 def render_root_page(home: Path, relpath: str) -> str:
-    """大脑根目录下的一页（如 USER.md）的详情：与普通详情页一样，返回「关于我」。"""
+    """大脑根目录下的一页（如 USER.md）的详情：与普通详情页一样，返回「本体」。"""
     page = read_root_page(home, relpath)
-    return _render_document(page, "/about", "返回关于我")
+    return _render_document(page, "/about", "返回本体")

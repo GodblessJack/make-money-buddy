@@ -27,7 +27,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from . import brain, deliverable, xiangmu
+from . import brain, deliverable, theme, xiangmu
 from .links import show
 from .usage import Parser, entry_command
 
@@ -383,7 +383,7 @@ def _new_page(home: Path, serial: str, draft: Draft) -> Path:
     text = brain.page(
         fields,
         f"选题：{draft.title}",
-        "一条候选选题：角度、理由、参考的对标与当前状态都在下面。这个页面是它的当前结论，底部时间线只追加。",
+        "一条候选选题：角度、理由、参考的对标与当前状态都在下面。这里是它的当前结论，底部时间线只追加。",
         _page_sections(draft),
         [f"{brain.today()} {LOG_ACTOR}：列入选题《{draft.title}》，状态{draft.status}。"],
     )
@@ -652,60 +652,57 @@ def _report_url(rel: str) -> str:
 
 
 STYLE = """
-:root{--paper:#fff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--accent:#0969da;--warn:#9a6700;--ok:#1a7f37;--bad:#cf222e}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#161b22;--accent:#4493f8;--warn:#d29922;--ok:#3fb950;--bad:#f85149}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--soft);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-main{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+body{background-color:var(--paper);color:var(--ink);font:15px/1.7 var(--body)}
+main{max-width:1240px;margin:0 auto;padding:30px 28px 64px}
 header{margin-bottom:18px}
-.eyebrow{margin:0;color:var(--muted);font-size:13px;letter-spacing:.04em}
-h1{margin:4px 0 6px;font-size:26px}
-.sub{margin:0;color:var(--muted);max-width:60em}
-.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0 10px;padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
-.bar label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--muted)}
-input[type=search],select,textarea{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
-input[type=search]{min-width:240px}
-#count{margin-left:auto;color:var(--muted);font-size:13px}
-.table-wrap{overflow:auto;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.eyebrow{margin:0;color:var(--moss);font-family:var(--mono);font-size:11px;letter-spacing:.12em}
+h1{margin:6px 0 8px;font-size:clamp(32px,3.6vw,44px);line-height:1.08}
+.sub{margin:0;color:var(--muted);max-width:62em}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:18px 0 14px;padding:13px 15px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard)}
+.bar label{display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--muted);font-weight:600}
+input[type=search],select,textarea{font:inherit;font-size:14px;color:var(--ink);background:var(--paper);border:1.5px solid var(--line-strong);border-radius:10px;padding:7px 11px}
+input[type=search]{min-width:260px}
+input[type=search]:focus,select:focus,textarea:focus{outline:2px solid var(--jade);outline-offset:1px;border-color:transparent}
+#count{margin-left:auto;color:var(--muted);font-size:13px;font-family:var(--mono)}
+.table-wrap{overflow:auto;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard)}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-thead th{position:sticky;top:0;background:var(--soft);color:var(--muted);font-size:13px;white-space:nowrap;z-index:1}
+th,td{padding:11px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+thead th{position:sticky;top:0;background:var(--ink);color:var(--cream);font-family:var(--mono);font-size:11px;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap;z-index:1;border-bottom:2px solid var(--gold)}
 th[data-sort]{cursor:pointer;user-select:none}
-th[data-sort]::after{content:" ↕";color:var(--line)}
-th[data-sort][data-dir=asc]::after{content:" ↑";color:var(--accent)}
-th[data-sort][data-dir=desc]::after{content:" ↓";color:var(--accent)}
+th[data-sort]::after{content:" ↕";color:rgba(244,239,223,.5)}
+th[data-sort][data-dir=asc]::after{content:" ↑";color:var(--gold)}
+th[data-sort][data-dir=desc]::after{content:" ↓";color:var(--gold)}
 tbody tr{cursor:pointer}
-tbody tr:hover{background:var(--soft)}
-.pick{width:34px;text-align:center}
-.num{font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
-.title{font-weight:600}
+tbody tr:hover{background:rgba(232,176,46,.09)}
+tbody tr:last-child td{border-bottom:0}
+.pick{width:36px;text-align:center}
+.num{font-family:var(--mono);font-size:12.5px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.title{font-weight:700}
 .angle{font-size:13.5px}
-.reason{margin-top:2px;color:var(--muted);font-size:12.5px}
+.reason{margin-top:3px;color:var(--muted);font-size:12.5px}
 .src{margin:2px 0;font-size:13px}
-.src-file{display:block;color:var(--muted);font-size:12px;word-break:break-all}
-a.report{color:var(--accent);text-decoration:none;margin-left:6px;white-space:nowrap}
+a.report{color:var(--jade);text-decoration:none;margin-left:6px;white-space:nowrap;font-weight:600}
 a.report:hover{text-decoration:underline}
 a.report.disabled{color:var(--muted);pointer-events:none;text-decoration:none}
-.badge{display:inline-block;border:1px solid currentColor;border-radius:999px;padding:0 8px;font-size:12px;white-space:nowrap}
-.s-draft{color:var(--warn)}
-.s-adopt{color:var(--accent)}
-.s-shot{color:var(--ok)}
-.s-reject{color:var(--bad)}
-.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0;padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
+.badge{display:inline-block;border:1px solid currentColor;border-radius:999px;padding:1px 9px;font-family:var(--mono);font-size:11.5px;white-space:nowrap}
+.s-draft{color:#8A6500;background:rgba(232,176,46,.16)}
+.s-adopt{color:#1C5C56;background:rgba(43,122,114,.12)}
+.s-shot{color:var(--moss-deep);background:rgba(78,106,28,.12)}
+.s-reject{color:#963A16;background:rgba(212,90,44,.12)}
+.actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin:16px 0;padding:13px 15px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard)}
 .actions .picked{margin-right:auto;color:var(--muted);font-size:14px}
-button{font:inherit;font-size:13.5px;padding:4px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);cursor:pointer}
-button:hover{border-color:var(--muted)}
-button:disabled{opacity:.45;cursor:default}
-.out{margin:0 0 18px;padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:10px}
-.out textarea{width:100%;min-height:48px;resize:vertical}
-.out .line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
+.actions .picked b{font-family:var(--display);font-size:20px;color:var(--ink);margin:0 2px}
+button{font:inherit;font-size:13.5px;line-height:1.4;padding:7px 13px;border:1.5px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink);box-shadow:1.5px 1.5px 0 rgba(23,34,15,.14);cursor:pointer;transition:transform .14s ease,box-shadow .14s ease,background .14s ease}
+button:hover{border-color:var(--ink);background:var(--faint);transform:translate(-1px,-1px);box-shadow:3px 3px 0 rgba(23,34,15,.16)}
+button:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
+.out{margin:0 0 18px;padding:13px 15px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard)}
+.out textarea{width:100%;min-height:52px;resize:vertical;font-family:var(--mono);font-size:13px}
+.out .line{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:9px}
 .hint{color:var(--muted);font-size:13px}
-.empty{padding:26px;text-align:center;color:var(--muted)}
-.foot{margin-top:24px;color:var(--muted);font-size:12.5px}
-.foot code{word-break:break-all}
-@media (max-width:720px){.bar #count{margin-left:0}.angle{min-width:200px}}
+.empty{padding:30px;text-align:center;color:var(--muted);border:1.5px dashed var(--line-strong);border-radius:var(--radius);background:rgba(251,248,237,.55)}
+.foot{margin-top:26px;padding-top:13px;border-top:1.5px dashed var(--line-strong);color:var(--muted);font-size:12.5px}
+@media (max-width:760px){main{padding:20px 14px 48px}.bar #count{margin-left:0}input[type=search]{min-width:180px}.angle{min-width:190px}}
 """
-
 
 SCRIPT_JS = """
 (function () {
@@ -797,7 +794,7 @@ SCRIPT_JS = """
     instruction.disabled = false;
     instruction.value = "把 " + list.join("、") + " 设为" + state;
     out.hidden = false;
-    hint.textContent = "复制这句粘回对话，AI 会把状态写回大脑，再重新生成这一页。";
+    hint.textContent = "复制这句粘回对话，我会把状态写回大脑，再重新生成这一版。";
     copyInstruction();
   }
   function sortBy(head) {
@@ -852,7 +849,7 @@ SCRIPT_JS = """
     if (!row) { return; }
     var url = read(row, "data-report");
     if (!live) {
-      hint.textContent = "要打开拆解报告，请在工作台里点这一行；直接双击打开的页面打不开别的交付物。";
+      hint.textContent = "要打开拆解报告，请在工作台里点这一行；直接双击打开时打不开别的交付物。";
       out.hidden = false;
       return;
     }
@@ -879,10 +876,7 @@ def _source_markup(reference: Reference) -> str:
             f'<a class="report" href="{escape(url, quote=True)}" target="_blank" rel="noopener" '
             f'data-report="{escape(url, quote=True)}">拆解报告</a>'
         )
-    return (
-        f'<div class="src">{escape(_reference_label(reference))}'
-        f'<span class="src-file">{escape(reference.file_name)}</span>{link}</div>'
-    )
+    return f'<div class="src">{escape(_reference_label(reference))}{link}</div>'
 
 
 def render(topics: Sequence[Topic], version: int) -> str:
@@ -899,18 +893,25 @@ def render(topics: Sequence[Topic], version: int) -> str:
         "<head>",
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f'<link rel="icon" href="{theme.logo_data_uri()}">',
         f"<title>选题列表（第 {version} 版）</title>",
-        f"<style>{STYLE}</style>",
+        f"<style>{theme.css(True)}{STYLE}</style>",
         "</head>",
         "<body>",
+        '<header class="dlv-bar">'
+        f'<div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">'
+        "<b>Make Money Buddy</b><em>选题</em></div>"
+        '<div class="spacer"></div>'
+        f'<span class="meta">第 {version} 版 · {today}</span>'
+        "</header>",
         "<main>",
         "<header>",
-        f'<p class="eyebrow">选题页 · 第 {version} 版 · {today}</p>',
+        f'<p class="eyebrow">选题 · 第 {version} 版 · {today}</p>',
         "<h1>选题列表</h1>",
         f'<p class="sub">共 {len(topics)} 条：'
         + "、".join(f"{state} {counts[state]}" for state in STATES)
-        + "。点一行能打开关联的拆解报告（在新标签页里）；勾选几条后导出指令，粘回对话，AI 会把状态写回大脑再重新生成这一页。"
-        "这一页不记状态——状态只写在大脑的选题页面里。</p>",
+        + "。点一行能打开关联的拆解报告（在新标签里打开）；勾选几条后导出指令，粘回对话，我会把状态写回大脑，再重新生成这一版。"
+        "这里不记状态——状态只写在大脑里。</p>",
         "</header>",
         '<div class="bar">',
         '<label>状态 <select id="status-filter"><option value="">全部</option>'
@@ -982,9 +983,8 @@ def render(topics: Sequence[Topic], version: int) -> str:
         '<span class="hint" id="hint">例如：把 003 设为已拍 / 把 002 设为否决。</span></div>',
         "</div>",
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{SERIAL}-v{version}/</code>。"
-        f"大脑里的选题在 <code>~/.mmb/brain/{DOMAIN}/</code>；状态改完重开这一页就是最新的。"
-        "各版都在工作台左边菜单的「选题页」里（同一个编号下，新的在前）。",
+        "这一版已经存在你的电脑上。状态改完，重开这一版就是最新的；"
+        "各版都在工作台左边菜单的列表里（同一个编号下，新的在前）。",
         "</footer>",
         "</main>",
         f"<script>{SCRIPT_JS}</script>",

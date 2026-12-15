@@ -1,15 +1,17 @@
 """素材库：把会员的素材资产化，存进 `~/.mmb/brain/sucai/`（票 39、57）。
 
-支持四类素材：视频（mp4/mov/...）、图片（jpg/png/webp/heic/...）、音频（mp3/wav/m4a/flac/...）、
-文本（txt/md/srt/...）。每条素材一个资产目录（`sucai/<编号>/`）：
+支持五类素材：视频（mp4/mov/...）、图片（jpg/png/webp/heic/...）、音频（mp3/wav/m4a/flac/...）、
+文本（txt/md/srt/...）、文档（pdf/doc/docx）。每条素材一个资产目录（`sucai/<编号>/`）：
 - 视频：抽声音（`audio.wav`）、转写（`transcript.json`）、抽 3–5 帧（`frames/`）并拼联系单（`联系单.jpg`）；
 - 图片：记 EXIF（拍摄时间、厂商/型号、GPS、宽×高），出一张缩略图（`thumbnail.jpg`）；
 - 音频：抽声音、转写；
 - 文本：读入正文（`text.txt`），记字数与摘要；
+- 文档：识别 PDF / Word（doc、docx）并记原文件与基本属性；正文由 agent 读出来，经 describe 写进摘要、正文、描述与标签；
 - 每条都写资产页（`main.md`，大脑页面约定：frontmatter + 当前结论 + 只追加时间线）。
 
-agent 看完图/帧/转写后，用 `describe <编号> --描述 ... --标签 早餐,美食` 写回描述与标签；
-`search <词>` 在标签、描述、转写文字（以及文本正文）里匹配，返回素材编号与原文件路径。
+agent 看完图/帧/转写/文档后，用 `describe <编号> --描述 ... --标签 早餐,美食`（文档还可带
+`--摘要 ... --正文 ...`）写回描述、标签、摘要与正文；
+`search <词>` 在标签、描述、摘要、转写文字（以及正文）里匹配，返回素材编号与原文件路径。
 同一原文件重复扫描直接复用已有资产，不重复建档、不重复转写。
 素材很多时：先处理最近 N 条（默认 3 条），其余写进队列 `sucai/queue.json` 排队待处理，`queue` 子命令接着处理。
 
@@ -25,6 +27,7 @@ import math
 import re
 import subprocess
 import sys
+import zipfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -51,25 +54,32 @@ TEXT_NAME = "text.txt"
 FRAMES_DIR = "frames"
 SHEET_NAME = "联系单.jpg"
 
-# 四类素材的中文类型名。
+# 五类素材的中文类型名。
 KIND_VIDEO = "视频"
 KIND_IMAGE = "图片"
 KIND_AUDIO = "音频"
 KIND_TEXT = "文本"
+KIND_DOCUMENT = "文档"
 
 # 认得的扩展名（小写、不带点）。
 VIDEO_EXTENSIONS = frozenset({"mp4", "mov", "mkv", "avi", "flv", "webm", "m4v", "wmv", "3gp", "mts", "m2ts"})
 IMAGE_EXTENSIONS = frozenset({"jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif", "tif", "tiff"})
 AUDIO_EXTENSIONS = frozenset({"mp3", "wav", "m4a", "flac", "aac", "ogg", "wma", "opus"})
 TEXT_EXTENSIONS = frozenset({"txt", "md", "markdown", "srt", "vtt"})
-ALL_EXTENSIONS = VIDEO_EXTENSIONS | IMAGE_EXTENSIONS | AUDIO_EXTENSIONS | TEXT_EXTENSIONS
+DOCUMENT_EXTENSIONS = frozenset({"pdf", "doc", "docx"})
+ALL_EXTENSIONS = VIDEO_EXTENSIONS | IMAGE_EXTENSIONS | AUDIO_EXTENSIONS | TEXT_EXTENSIONS | DOCUMENT_EXTENSIONS
 
 EXTENSION_KIND: dict[str, str] = {
     **{extension: KIND_VIDEO for extension in VIDEO_EXTENSIONS},
     **{extension: KIND_IMAGE for extension in IMAGE_EXTENSIONS},
     **{extension: KIND_AUDIO for extension in AUDIO_EXTENSIONS},
     **{extension: KIND_TEXT for extension in TEXT_EXTENSIONS},
+    **{extension: KIND_DOCUMENT for extension in DOCUMENT_EXTENSIONS},
 }
+
+# 文档格式的中文名字（写进资产页，给会员和 agent 看）。
+DOCUMENT_FORMAT_LABEL = {"pdf": "PDF", "docx": "Word（docx）", "doc": "Word（doc）"}
+OLE_HEADER = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 
 # 一次批量导入，先处理最近这么几条；其余的进队列。
 DEFAULT_FIRST = 3
@@ -969,6 +979,50 @@ def count_text_chars(text: str) -> int:
     return len(re.sub(r"\s+", "", text))
 
 
+def _open_document_error(source: Path, label: str) -> SucaiError:
+    return SucaiError(
+        f"这份 {label} 文件打不开或坏了：{show(source)}。"
+        "先在电脑上确认它能正常打开，或者重新导出/另存一份后再试。"
+    )
+
+
+def inspect_document(source: Path) -> tuple[str, list[str]]:
+    """认一份 PDF / Word 文档：只检查文件是否正常、读出格式名，不依赖第三方解析库。
+
+    正文由 agent 读出来后经 describe 写入；老版 .doc 读不出正文，这里如实说清缺什么。
+    文件坏了或不是正常文档时抛 SucaiError，给出会员看得懂的中文原因。
+    """
+    extension = source.suffix.lower().lstrip(".")
+    label = DOCUMENT_FORMAT_LABEL.get(extension, "文档")
+    notes: list[str] = []
+    try:
+        if extension == "pdf":
+            with source.open("rb") as handle:
+                head = handle.read(8)
+            if not head.startswith(b"%PDF-"):
+                raise _open_document_error(source, "PDF")
+        elif extension == "docx":
+            try:
+                with zipfile.ZipFile(source) as archive:
+                    archive.getinfo("word/document.xml")
+                    archive.read("word/document.xml")[:1]
+            except (zipfile.BadZipFile, KeyError, OSError):
+                raise _open_document_error(source, "Word") from None
+        elif extension == "doc":
+            with source.open("rb") as handle:
+                head = handle.read(len(OLE_HEADER))
+            if head != OLE_HEADER:
+                raise _open_document_error(source, "Word")
+            notes.append("老版 Word（.doc）读不出正文；要按内容搜索，请会员另存为 .docx 或 PDF 后再导入一次。")
+    except SucaiError:
+        raise
+    except OSError as error:
+        raise SucaiError(
+            f"这份 {label} 文件读不出来：{show(source)}（{error.strerror or error}）。看看路径和权限。"
+        ) from error
+    return label, notes
+
+
 def summarize_text(text: str) -> str:
     """文本摘要：把空白压成一个空格，截到 SUMMARY_CHARS 个字。"""
     collapsed = " ".join(text.split())
@@ -1056,6 +1110,7 @@ def _page_label(kind: str) -> str:
         KIND_IMAGE: "图片资产",
         KIND_AUDIO: "音频资产",
         KIND_TEXT: "文本资产",
+        KIND_DOCUMENT: "文档资产",
     }.get(kind, "素材资产")
 
 
@@ -1076,6 +1131,7 @@ def _asset_page(
     char_count: int = 0,
     summary: str = "",
     placeholder: bool = False,
+    doc_format: str = "",
 ) -> str:
     """资产页的内容：frontmatter + 属性/描述/标签/画面描述/转写正文 + 只追加时间线。"""
     title = record.title or record.source.stem
@@ -1086,6 +1142,7 @@ def _asset_page(
         "编号": record.identifier,
         "标题": title,
         "类型": record.kind,
+        "格式": doc_format if record.kind == KIND_DOCUMENT else "",
         "原文件": str(record.source),
         "来源": str(record.source),
         "大小": f"{size} 字节",
@@ -1097,8 +1154,8 @@ def _asset_page(
         "时长": f"{record.duration:.1f} 秒" if record.duration > 0 else "",
         "时长秒": f"{record.duration:.3f}",
         "帧率": fps,
-        "字数": str(char_count) if record.kind == KIND_TEXT else "",
-        "摘要": summary if record.kind == KIND_TEXT else "",
+        "字数": str(char_count) if record.kind in (KIND_TEXT, KIND_DOCUMENT) and char_count > 0 else "",
+        "摘要": summary if record.kind in (KIND_TEXT, KIND_DOCUMENT) else "",
         "声音": AUDIO_NAME if record.audio.is_file() else "",
         "转写": TRANSCRIPT_NAME if record.transcript.is_file() else "",
         "缩略图": THUMBNAIL_NAME if record.thumbnail is not None and record.thumbnail.is_file() else "",
@@ -1116,6 +1173,8 @@ def _asset_page(
         f"原文件：{show(record.source)}",
         f"大小：{size} 字节；修改日期：{modified}",
     ]
+    if doc_format:
+        bullets.append(f"格式：{doc_format}")
     if shot_time:
         bullets.append(f"拍摄时间：{shot_time}")
     if device:
@@ -1131,6 +1190,11 @@ def _asset_page(
     if record.kind == KIND_TEXT:
         bullets.append(f"字数：{char_count}")
         bullets.append(f"摘要：{summary or '（空文件）'}")
+    elif record.kind == KIND_DOCUMENT:
+        if char_count > 0:
+            bullets.append(f"字数：{char_count}")
+        if summary:
+            bullets.append(f"摘要：{summary}")
     if record.kind in (KIND_VIDEO, KIND_AUDIO):
         if record.audio.is_file():
             bullets.append(f"抽出的声音：{AUDIO_NAME}（采访、写稿、剪辑、复盘、贴片共用这一份，不重复转写）")
@@ -1165,6 +1229,9 @@ def _asset_page(
     ]
     if record.kind == KIND_TEXT:
         sections.append(("正文", text_body.splitlines() if text_body.strip() else []))
+    elif record.kind == KIND_DOCUMENT:
+        sections.append(("摘要", [summary] if summary else []))
+        sections.append(("正文", text_body.splitlines() if text_body.strip() else []))
     elif record.kind in (KIND_VIDEO, KIND_AUDIO):
         text_body_text = transcript_text(dict(transcript)) if transcript is not None else ""
         lines = text_body_text.splitlines()
@@ -1185,6 +1252,10 @@ def _asset_page(
         parts.append("记下图片属性")
         if record.thumbnail is not None and record.thumbnail.is_file():
             parts.append("生成缩略图")
+    elif record.kind == KIND_DOCUMENT:
+        parts.append(f"记下文档属性（{doc_format or '文档'}）")
+        if text_body.strip():
+            parts.append(f"读入正文（{char_count} 字）")
     else:
         parts.append(f"读入正文（{char_count} 字）")
     if record.low_confidence:
@@ -1196,6 +1267,7 @@ def _asset_page(
         KIND_IMAGE: "这张图片素材资产化之后的档案。",
         KIND_AUDIO: "这条音频素材资产化之后的档案。",
         KIND_TEXT: "这份文本素材资产化之后的档案。",
+        KIND_DOCUMENT: "这份文档素材资产化之后的档案。",
     }
     return brain.page(
         fields,
@@ -1302,6 +1374,7 @@ def ingest(
     text_body = ""
     char_count = 0
     summary = ""
+    doc_format = ""
     notes: list[str] = []
     low_confidence = False
 
@@ -1317,6 +1390,9 @@ def ingest(
         char_count = count_text_chars(text_body)
         summary = summarize_text(text_body)
         _write_text(folder / TEXT_NAME, text_body)
+    elif kind == KIND_DOCUMENT:
+        doc_format, doc_notes = inspect_document(source)
+        notes.extend(doc_notes)
     else:
         info = probe(source)
         duration = info.duration
@@ -1363,7 +1439,7 @@ def ingest(
         thumbnail=thumbnail,
         sheet=sheet,
         frames=tuple(frame for frame, _ in frames_info),
-        text_content=folder / TEXT_NAME if kind == KIND_TEXT else None,
+        text_content=folder / TEXT_NAME if (folder / TEXT_NAME).is_file() else None,
     )
     dimensions = f"{width}×{height}" if width > 0 and height > 0 else ""
     page_text = _asset_page(
@@ -1381,6 +1457,7 @@ def ingest(
         text_body=text_body,
         char_count=char_count,
         summary=summary,
+        doc_format=doc_format,
     )
     _write_text(record.page, page_text)
     try:
@@ -1482,6 +1559,11 @@ def list_assets(home: Path) -> list[str]:
             dimensions = brain.read_field(page, "尺寸") or "尺寸未知"
             thumb = f"缩略图 {THUMBNAIL_NAME}" if (page.parent / THUMBNAIL_NAME).is_file() else "没缩略图"
             lines.append(f"{identifier}：《{title}》（{kind}，{dimensions}）{thumb}")
+        elif kind == KIND_DOCUMENT:
+            doc_format = brain.read_field(page, "格式") or "文档"
+            summary = brain.read_field(page, "摘要") or ""
+            suffix = f"：{summary}" if summary else ""
+            lines.append(f"{identifier}：《{title}》（{kind}，{doc_format}）{suffix}".rstrip())
         else:
             chars = brain.read_field(page, "字数") or "?"
             summary = brain.read_field(page, "摘要") or ""
@@ -1569,12 +1651,15 @@ def describe(
     description: str | None = None,
     tags: str | Sequence[str] | None = None,
     scene_description: str | None = None,
+    summary: str | None = None,
+    text_body: str | None = None,
 ) -> Path:
-    """agent 看完图/帧/转写后，把描述、标签（可带画面描述）写进资产页。返回资产页位置。"""
+    """agent 看完图/帧/转写/文档后，把描述、标签、摘要与正文写进资产页。返回资产页位置。"""
     key = identifier.strip()
     if not key:
         raise SucaiError("要改哪条素材？给一个素材编号（运行 python3 -m mmb.sucai list 能看到）。")
-    page = asset_folder(home, key) / PAGE_NAME
+    folder = asset_folder(home, key)
+    page = folder / PAGE_NAME
     if not page.is_file():
         raise SucaiError(f"素材库里没有编号「{key}」的素材。运行 python3 -m mmb.sucai list 看看有哪些编号。")
     try:
@@ -1584,6 +1669,30 @@ def describe(
     original = text
     changed = False
     changed_parts: list[str] = []
+
+    if text_body is not None:
+        normalized_body = text_body.replace("\r\n", "\n")
+        body_path = folder / TEXT_NAME
+        old_body = body_path.read_text(encoding="utf-8-sig", errors="replace") if body_path.is_file() else ""
+        if normalized_body != old_body:
+            _write_text(body_path, normalized_body)
+            text = brain.set_field(text, "字数", str(count_text_chars(normalized_body)) if normalized_body.strip() else "")
+            text = _replace_section(text, "## 正文", normalized_body.splitlines() if normalized_body.strip() else [])
+            changed = True
+            changed_parts.append("正文")
+        if summary is None and normalized_body.strip():
+            old_summary = brain.read_field(page, "摘要") or ""
+            if not old_summary:
+                summary = summarize_text(normalized_body)
+
+    if summary is not None:
+        new_summary = " ".join(summary.split())
+        old_summary = brain.read_field(page, "摘要") or ""
+        if new_summary != old_summary:
+            text = brain.set_field(text, "摘要", new_summary)
+            text = _replace_section(text, "## 摘要", [new_summary] if new_summary else [])
+            changed = True
+            changed_parts.append("摘要")
 
     if description is not None:
         new_description = " ".join(description.split())
@@ -1659,6 +1768,9 @@ def search(home: Path, query: str) -> list[Hit]:
         tags = normalize_tags(brain.read_field(page, "标签") or "")
         if any(needle_folded in tag.casefold() for tag in tags):
             matched.append("标签")
+        summary = brain.read_field(page, "摘要") or ""
+        if needle_folded in summary.casefold():
+            matched.append("摘要")
         if needle_folded in _read_transcript_at(page.parent).casefold():
             matched.append("转写")
         if needle_folded in _read_text_at(page.parent).casefold():
@@ -1682,15 +1794,15 @@ def search(home: Path, query: str) -> list[Hit]:
 USAGE = """用法：python3 -m mmb.sucai import <素材或文件夹> [--first N] [--separate]
       python3 -m mmb.sucai queue
       python3 -m mmb.sucai list
-      python3 -m mmb.sucai describe <编号> --描述 "..." --标签 早餐,美食
+      python3 -m mmb.sucai describe <编号> --描述 "..." --标签 早餐,美食 [--摘要 "..."] [--正文 "..."]
       python3 -m mmb.sucai search <词>
 
-把会员的素材（视频/图片/音频/文本）资产化，存进大脑的素材库（~/.mmb/brain/sucai/）。
+把会员的素材（视频/图片/音频/文本/文档：PDF 与 Word）资产化，存进大脑的素材库（~/.mmb/brain/sucai/）。
   import    一条素材：直接资产化；一个文件夹：先处理最近 N 条（默认 3 条），其余的进队列。
   queue     把队列里排着的素材接着资产化。
   list      看看素材库里已经有哪些。
-  describe  把描述、标签（可选画面描述）写进一条素材的资产页（agent 看完图/帧/转写后用）。
-  search    在标签、描述、转写文字（文本正文）里搜素材，返回编号与原文件路径。
+  describe  把描述、标签（文档还可写摘要与正文）写进一条素材的资产页（agent 看完内容后用）。
+  search    在标签、描述、摘要、转写文字（正文）里搜素材，返回编号与原文件路径。
 
 选项：
   --first N       批量导入时先处理最近 N 条（默认 3 条；0 表示全部排队）
@@ -1698,6 +1810,8 @@ USAGE = """用法：python3 -m mmb.sucai import <素材或文件夹> [--first N]
   --描述 文字     describe 用：一句话描述这条素材
   --标签 词,词    describe 用：标签，用逗号或顿号隔开
   --画面描述 文字 describe 用：画面描述（视频/图片）
+  --摘要 文字     describe 用：摘要（文档）
+  --正文 文字     describe 用：正文（文档，agent 从文档里读出来的文字）
   --home 目录     大脑的家（测试用；默认是会员的家目录）
 """
 
@@ -1753,6 +1867,8 @@ def main(argv: list[str] | None = None) -> int:
         description = _pop_option(rest, "--描述")
         tags_arg = _pop_option(rest, "--标签")
         scene_arg = _pop_option(rest, "--画面描述")
+        summary_arg = _pop_option(rest, "--摘要")
+        body_arg = _pop_option(rest, "--正文")
 
         command = args[0]
         if command == "import":
@@ -1779,6 +1895,8 @@ def main(argv: list[str] | None = None) -> int:
                         detail = f"（音频，{record.duration:.1f} 秒）\n  声音与转写：{show(asset_folder(home, record.identifier))}"
                     elif record.kind == KIND_IMAGE:
                         detail = f"（图片）\n  素材目录：{show(asset_folder(home, record.identifier))}"
+                    elif record.kind == KIND_DOCUMENT:
+                        detail = f"（文档）\n  素材目录：{show(asset_folder(home, record.identifier))}"
                     else:
                         detail = f"（文本）\n  素材目录：{show(asset_folder(home, record.identifier))}"
                     said = f"资产化完成：《{record.title or record.source.stem}》{detail}"
@@ -1805,8 +1923,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise SucaiError(
                     "describe 后面要跟一个素材编号，例如：describe sp-xxxxxxxx --描述 \"一句话描述\" --标签 早餐,美食"
                 )
-            if description is None and tags_arg is None and scene_arg is None:
-                raise SucaiError("describe 至少给一个 --描述 或 --标签（也可以给 --画面描述）。")
+            if description is None and tags_arg is None and scene_arg is None and summary_arg is None and body_arg is None:
+                raise SucaiError("describe 至少给一个 --描述、--标签、--摘要 或 --正文（也可以给 --画面描述）。")
             identifier = rest[0]
             page = describe(
                 home,
@@ -1814,6 +1932,8 @@ def main(argv: list[str] | None = None) -> int:
                 description=description,
                 tags=tags_arg,
                 scene_description=scene_arg,
+                summary=summary_arg,
+                text_body=body_arg,
             )
             changed_labels: list[str] = []
             if description is not None:
@@ -1822,6 +1942,10 @@ def main(argv: list[str] | None = None) -> int:
                 changed_labels.append("标签")
             if scene_arg is not None:
                 changed_labels.append("画面描述")
+            if summary_arg is not None:
+                changed_labels.append("摘要")
+            if body_arg is not None:
+                changed_labels.append("正文")
             said = f"已更新素材 {identifier} 的{'、'.join(changed_labels)}。\n  资产页：{show(page)}"
         elif command == "search":
             query = " ".join(rest).strip()

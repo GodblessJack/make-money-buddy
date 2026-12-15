@@ -27,7 +27,8 @@ BRAIN = Path(".mmb") / "brain"
 # shengyi 是「我的生意」、pinwei 是「我的品味」：会员本体的两页档案，连同画像/人设/账号档案一起构成会员本体（票 39）。
 # sucai 是「素材库」：会员的历史视频资产化之后的家（每条一个资产目录 + 转写与抽出的声音，外加处理队列 queue.json）。
 # xiangmu 是「项目」：一条要发的作品（从选题到复盘）一个项目一页，编号 p001 起；读写逻辑在 mmb/xiangmu.py。
-DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log", "xiangmu")
+# dongcha 是「我的洞察」：会员在对话里说过的要求、判断与习惯，一条一页；读写逻辑在 mmb/dongcha.py。
+DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log", "xiangmu", "dongcha")
 
 # 逐字稿目录曾经的笔误（zhuzigao）。按它建过的大脑，建目录时顺手改回正确的名字。
 TYPO_DOMAIN = "zhuzigao"
@@ -67,11 +68,14 @@ PINWEI_FIELDS: tuple[str, ...] = (
 # 口吻特征统计放进品味页的哪一个小节。
 STYLE_SECTION = "口吻特征"
 
-SOUL_TEMPLATE = """# SOUL
+SOUL_TEMPLATE = """# 人设
 
-这一页由会员自己写：他是谁、什么人设、什么口吻、什么不能碰。MMB 只读这一页，不改。
-采访问出来的口吻与禁忌记在对面的 `USER.md`（画像）里；要改人设本身，由会员自己改这一页。
+这里由会员自己写：他是谁、什么人设、什么口吻、什么不能碰。MMB 只读这里，不改。
+采访问出来的口吻与禁忌记在「画像」里；要改人设本身，由会员自己改这里。
 """
+
+# 老版本写进大脑的人设模板标记：用来认出「会员还没自己写过」。
+SOUL_TEMPLATE_LEGACY = "这一页由会员自己写"
 
 MEMORY_TEMPLATE = """# MEMORY
 
@@ -86,8 +90,11 @@ USER_TEMPLATE = """---
 
 # 画像
 
-（还没有：采访第一次运行时，初始化的产出会写进这一页。）
+（还没有：第一次采访时，采访会把了解到的记在这里。）
 """
+
+# 老版本写进大脑的画像模板标记。
+USER_TEMPLATE_LEGACY = "（还没有：采访第一次运行时"
 
 # 「我的生意」页的骨架：一栏一个字段，都标「待确认」——采访从材料里猜出来之后，会员逐条确认或改。
 SHENGYI_INTRO = (
@@ -309,10 +316,9 @@ def _home_of(path: Path) -> Path | None:
 
 
 def _sync_after_write(path: Path) -> None:
-    """写进大脑之后，让可选索引层有机会跟上：装好并登记过 gbrain 才在后台同步；失败静默，不挡写页面。
+    """写进大脑之后，让索引层跟上：登记过 gbrain 才在后台同步；失败静默，不挡写页面。
 
-    gbrain 模块带着安装时的网络依赖（只在会员主动装它时才用得到）：没登记过索引就根本不加载它，
-    逐字稿、问问这些不联网的链路，导入图和普通读写都保持纯文件，不碰任何网络模块。
+    没登记过索引就不加载 gbrain 模块；逐字稿、问问这些不联网的链路，导入图和普通读写都不碰网络。
     """
     home = _home_of(path)
     if home is None:
@@ -331,7 +337,7 @@ def _sync_after_write(path: Path) -> None:
 def write(path: Path, text: str) -> None:
     """写一页：先写临时文件再换名，写一半断电也不会留下半个文件。
 
-    写完之后顺手通知可选索引层（gbrain）：装了并登记过就后台同步一次，没装或同步失败都不影响这一页。
+    写完之后顺手通知索引层（gbrain）：登记过就后台同步一次，没登记或同步失败都不影响这一页。
     """
     try:
         atomic.write(path, text.encode("utf-8"))
@@ -544,7 +550,7 @@ def domain_page(
     meta: dict[str, str] = {"页面": domain, "更新": now}
     if placeholder:
         meta["占位"] = "是"
-    entries = list(timeline) or [f"{now} 建立页面。"]
+    entries = list(timeline) or [f"{now} 建立记录。"]
 
     if domain == "shengyi":
         meta["页面"] = "我的生意"
@@ -566,7 +572,7 @@ def domain_page(
         )
 
     bullets = [f"{key}：{value}" for key, value in values.items()]
-    return page(meta, domain, f"{domain} 页面。", [("内容", bullets)], entries)
+    return page(meta, domain, f"这里记着 {domain} 的内容。", [("内容", bullets)], entries)
 
 
 def replace_section(text: str, section: str, bullets: Sequence[str]) -> str:
@@ -585,12 +591,18 @@ def replace_section(text: str, section: str, bullets: Sequence[str]) -> str:
 
 
 def _replace_field_line(text: str, field: str, value: str) -> tuple[str, bool]:
-    """在正文（时间线之前）里找 `- {field}：...` 或 `- {field}: ...` 并原地替换；返回（新文本，是否找到）。"""
+    """在正文（frontmatter 之后、时间线之前）里找 `- {field}：...` 或 `- {field}: ...` 并原地替换；返回（新文本，是否找到）。
+
+    只认正文：frontmatter 里同名的键（如账号档案的「定位」）由 set_field 单独更新，
+    不能被当成正文行改成 `- 定位：……`，否则字段区会被写坏。
+    """
     lines = text.splitlines()
+    closing = frontmatter_span(lines)
+    start = closing + 1 if closing is not None else 0
     timeline = section_span(lines, TIMELINE_HEADING)
     limit = timeline[0] if timeline is not None else len(lines)
     prefixes = (f"- {field}：", f"- {field}:", f"{field}：", f"{field}:")
-    for idx in range(limit):
+    for idx in range(start, limit):
         stripped = lines[idx].strip()
         if any(stripped.startswith(prefix) for prefix in prefixes):
             lines[idx] = f"- {field}：{value}"
@@ -626,7 +638,7 @@ def correct(
     if not target.is_file():
         make_skeleton(home)
     if not target.is_file():
-        write(target, domain_page(key, {}, [f"{today()} 建立页面。"]))
+        write(target, domain_page(key, {}, [f"{today()} 建立记录。"]))
 
     try:
         old = target.read_text(encoding="utf-8-sig", errors="replace")

@@ -154,10 +154,11 @@ def merge_link(old: str | None, marker: str, new: str) -> str:
     return "；".join([*kept, new])
 
 
-def update(path: Path, fields: Mapping[str, str], timeline: str | Sequence[str]) -> None:
+def update(path: Path, fields: Mapping[str, str | Sequence[str]], timeline: str | Sequence[str]) -> None:
     """改一条内容记录的字段（frontmatter），并在时间线末尾追加一条或几条。别的行一个字不动。
 
     timeline 给一段文字时追加一条；给一串时按顺序各追加一条（复盘一次追加多个数据点）。
+    字段值给一串字符串时写成 frontmatter 数组（如标签）。
     """
     entries = [timeline] if isinstance(timeline, str) else list(timeline)
     try:
@@ -167,7 +168,10 @@ def update(path: Path, fields: Mapping[str, str], timeline: str | Sequence[str])
     if brain.frontmatter_span(text.split("\n")) is None:
         raise ShipinError(f"内容记录 {show(path)} 读不出 frontmatter。它被改坏了——照原样修回，或删掉重建。")
     for key, value in fields.items():
-        text = brain.set_field(text, key, value)
+        if isinstance(value, str):
+            text = brain.set_field(text, key, value)
+        else:
+            text = brain.set_list(text, key, list(value))
     text = brain.set_field(text, "更新", brain.today())
     for entry in entries:
         text = brain.append_timeline(text, entry)

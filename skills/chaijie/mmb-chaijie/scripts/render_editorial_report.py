@@ -452,6 +452,21 @@ def render_pdf(
     return True, ""
 
 
+def _theme_assets() -> tuple[str, str]:
+    """找共享设计系统：内联字体样式的主题 CSS 与 logo（找不到仓库时返回空串，模板仍可用）。"""
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "mmb" / "theme.py").is_file():
+            if str(parent) not in sys.path:
+                sys.path.insert(0, str(parent))
+            try:
+                from mmb import theme
+
+                return theme.css(True), theme.logo_data_uri()
+            except Exception:  # noqa: BLE001
+                return "", ""
+    return "", ""
+
+
 def render_html_from_model(
     model: dict[str, Any],
     *,
@@ -470,6 +485,8 @@ def render_html_from_model(
     template = template_path.read_text(encoding="utf-8")
     if "__REPORT_DATA__" not in template:
         fail(f"Template does not contain __REPORT_DATA__: {template_path}")
+    theme_css, logo = _theme_assets()
+    template = template.replace("__THEME_CSS__", theme_css).replace("__LOGO__", logo)
     serialized = json.dumps(prepared, ensure_ascii=False, separators=(",", ":"))
     serialized = serialized.replace("</", "<\\/")
     return template.replace("__REPORT_DATA__", serialized), prepared

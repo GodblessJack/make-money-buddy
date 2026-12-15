@@ -11,21 +11,21 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-KIND_ORDER = ("视频", "图片", "音频", "文本")
+KIND_ORDER = ("视频", "图片", "音频", "文本", "文档")
 
 USAGE = """用法：python3 <本 skill 的目录>/scripts/sucai.py import <素材或文件夹> [--first N] [--separate]
       python3 <本 skill 的目录>/scripts/sucai.py queue
       python3 <本 skill 的目录>/scripts/sucai.py list
-      python3 <本 skill 的目录>/scripts/sucai.py describe <编号> --描述 "..." --标签 早餐,美食 [--画面描述 "..."]
+      python3 <本 skill 的目录>/scripts/sucai.py describe <编号> --描述 "..." --标签 早餐,美食 [--摘要 "..."] [--正文 "..."]
       python3 <本 skill 的目录>/scripts/sucai.py search <词>
 
-把会员的素材（视频/图片/音频/文本）资产化，存进大脑的素材库（~/.mmb/brain/sucai/）。
+把会员的素材（视频/图片/音频/文本/文档：PDF 与 Word）资产化，存进大脑的素材库（~/.mmb/brain/sucai/）。
 不带子命令时看一眼素材库里现在有什么。
   import    一条素材：直接资产化；一个文件夹：先处理最近 N 条（默认 3 条），其余的进队列。
   queue     把队列里排着的素材接着资产化。
   list      看看素材库里已经有哪些（按类型与格式汇总）。
-  describe  把描述、标签（可选画面描述）写进一条素材的资产页（agent 看完图/帧/转写后用）。
-  search    在标签、描述、转写文字（文本正文）里搜素材，返回编号与原文件路径。
+  describe  把描述、标签（文档还可写摘要与正文）写进一条素材的资产页（agent 看完内容后用）。
+  search    在标签、描述、摘要、转写文字（正文）里搜素材，返回编号与原文件路径。
 
 选项：
   --first N       批量导入时先处理最近 N 条（默认 3 条；0 表示全部排队）
@@ -33,6 +33,8 @@ USAGE = """用法：python3 <本 skill 的目录>/scripts/sucai.py import <素�
   --描述 文字     describe 用：一句话描述这条素材
   --标签 词,词    describe 用：标签，用逗号或顿号隔开
   --画面描述 文字 describe 用：画面描述（视频/图片）
+  --摘要 文字     describe 用：摘要（文档）
+  --正文 文字     describe 用：正文（文档，agent 从文档里读出来的文字）
   --home 目录     大脑的家（测试用；默认是会员的家目录）
 """
 
@@ -94,7 +96,7 @@ def _library_overview(home: Path) -> str:
             "素材库里还没有素材。\n"
             "问会员素材放在哪个文件夹，然后运行：\n"
             "  python3 <本 skill 的目录>/scripts/sucai.py import \"<文件夹路径>\"\n"
-            "视频、图片、音频、文本会逐条建档；建完再把每条的描述与标签补上。"
+            "视频、图片、音频、文本、文档会逐条建档；建完再把每条的描述与标签补上。"
         )
 
     folder = sucai.root(home)

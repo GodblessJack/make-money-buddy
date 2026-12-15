@@ -395,7 +395,7 @@
     elements.wakeCard.hidden = false;
     elements.wakeCard.classList.remove("is-loading");
     elements.finishCard.hidden = true;
-    elements.wakeEyebrow.textContent = "本地麦克风已开启";
+    elements.wakeEyebrow.textContent = "麦克风已开启";
     elements.wakeTitle.innerHTML = "说「<span>开始</span>」";
     elements.wakeHint.textContent = "然后自然朗读。说「暂停」会停在当前位置。";
     elements.wakeProgress.hidden = true;
@@ -405,14 +405,14 @@
     hideFirstRunTip();
   }
 
-  function showVoiceLoadingCard(progress = 0, label = "正在准备本地语音识别") {
+  function showVoiceLoadingCard(progress = 0, label = "正在准备语音识别") {
     state.wakeArmed = false;
     elements.wakeCard.hidden = false;
     elements.wakeCard.classList.add("is-loading");
     elements.finishCard.hidden = true;
-    elements.wakeEyebrow.textContent = "本地语音 · 随 MMB 装好，不联网";
-    elements.wakeTitle.textContent = "正在准备本地语音";
-    elements.wakeHint.textContent = "语音只在本机识别，不需要连接在线语音服务。";
+    elements.wakeEyebrow.textContent = "语音识别 · 随 MMB 装好，不上传声音";
+    elements.wakeTitle.textContent = "正在准备语音识别";
+    elements.wakeHint.textContent = "语音识别在这台设备上完成，不上传声音。";
     elements.wakeProgress.hidden = false;
     elements.wakeProgressBar.style.width = `${clamp(progress, 0, 100)}%`;
     elements.wakeProgressText.textContent = `${label} · ${Math.round(progress)}%`;
@@ -430,7 +430,7 @@
   function loadVoskLibrary() {
     // 语音库只有入口页面里那个声明过的同源 <script> 一处加载；这里不动态插脚本，也不联网。
     if (window.Vosk) return Promise.resolve(window.Vosk);
-    return Promise.reject(new Error("本地语音库没有载入"));
+    return Promise.reject(new Error("语音识别暂不可用"));
   }
 
   function ensureLocalVoiceModel() {
@@ -438,16 +438,16 @@
     if (localVoice.model) return Promise.resolve(localVoice.model);
     if (localVoice.modelPromise) return localVoice.modelPromise;
     localVoice.modelPromise = (async () => {
-      showVoiceLoadingCard(2, "正在载入本地识别引擎");
+      showVoiceLoadingCard(2, "正在载入语音识别");
       const Vosk = await loadVoskLibrary();
-      showVoiceLoadingCard(60, "正在载入本地语音模型");
+      showVoiceLoadingCard(60, "正在载入语音模型");
       // 模型是随 MMB 一起装好的本机文件，由工作台从 127.0.0.1 端出来；Vosk 自己去读这个地址。
       const model = await Vosk.createModel(VOSK_MODEL_URL);
-      showVoiceLoadingCard(90, "正在建立本地模型");
+      showVoiceLoadingCard(90, "正在准备语音识别");
       model.setLogLevel?.(-1);
       localVoice.model = model;
       localVoice.ready = true;
-      showVoiceLoadingCard(100, "本地语音已就绪");
+      showVoiceLoadingCard(100, "语音识别已就绪");
       return model;
     })().catch((error) => {
       localVoice.modelPromise = null;
@@ -540,7 +540,7 @@
 
     state.localVoice.starting = true;
     recordVoiceLog("voice-start");
-    showVoiceLoadingCard(0, "正在准备本地语音");
+    showVoiceLoadingCard(0, "正在准备语音识别");
     try {
       const model = await ensureLocalVoiceModel();
       await startLocalMicrophone(model);
@@ -566,11 +566,11 @@
       recordVoiceLog("voice-error", { name, message: error?.message || "" });
       if (name === "NotAllowedError" || name === "SecurityError") {
         setStatus("麦克风权限未开启", "error");
-        showToast("请允许浏览器使用麦克风，再重新点「开始跟读」。本地识别不会上传声音。", 5200);
+        showToast("请允许浏览器使用麦克风，再重新点「开始跟读」。识别过程不会上传声音。", 5200);
       } else {
         enableManualMode({ notify: false });
-        setStatus("本地语音启动失败 · 已切换匀速滚动", "error");
-        showToast(`本地语音启动失败，已切换为匀速滚动：${error?.message || "请刷新后重试"}`, 6000);
+        setStatus("语音跟读启动失败 · 已切换匀速滚动", "error");
+        showToast(`语音跟读启动失败，已切换为匀速滚动：${error?.message || "请重新打开重试"}`, 6000);
       }
       hideWakeCard();
       setPrimaryControlMode("idle");
@@ -1396,13 +1396,13 @@
     const chip = document.getElementById("mmbSource");
     if (chip && PAGE.source) {
       chip.textContent = PAGE.source;
-      chip.title = PAGE.sourcePath || PAGE.source;
+      chip.title = PAGE.source;
       chip.classList.toggle("is-final", PAGE.stage === "已定稿");
     }
     if (Array.isArray(PAGE.missing) && PAGE.missing.length) {
       enableManualMode({ notify: false });
-      setStatus("本地语音资产不完整 · 匀速滚动", "error");
-      showToast("提词器的本地语音资产不全，先用匀速滚动；补全后刷新这一页。", 6200);
+      setStatus("语音跟读暂不可用 · 匀速滚动", "error");
+      showToast("语音跟读现在用不了，先用匀速滚动；稍后重新打开这一份即可。", 6200);
     }
     if (localStorage.getItem("voice-prompter-tip-dismissed") === "1") {
       hideFirstRunTip(false);

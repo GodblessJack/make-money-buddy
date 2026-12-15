@@ -2,7 +2,7 @@
 """动画·苍述版（mmb-donghua-cangshu）自己的工作台「选单页」生成器。
 
 完全独立于其他动画版本：只摆苍述版自己的 10 套 3:4 画风主题，带 3:4 真实色板与安全区预览图、
-品牌字墙开关和口播素材路径输入，选完导出 [MMB-苍述·选择]…[MMB-苍述·结束] 粘回对话。
+品牌字墙开关和口播素材路径输入，选完导出 [MMB-动画·画风]…[MMB-动画·画风结束] 粘回对话。
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ THEMES: list[dict[str, Any]] = [
     },
 ]
 
-INSTR_TMPL = """[MMB-苍述·选择]
+INSTR_TMPL = """[MMB-动画·画风]
 主题: {theme}
 主题名: {theme_name}
 品牌字墙: {wall}
@@ -101,7 +101,7 @@ INSTR_TMPL = """[MMB-苍述·选择]
 口播素材: {source}
 补充要求:
 {note}
-[MMB-苍述·结束]"""
+[MMB-动画·画风结束]"""
 
 URL_RE = re.compile(r"https?://", re.IGNORECASE)
 
@@ -189,6 +189,27 @@ def next_id_and_version(home: Path, item_id: str | None, version: int | None) ->
     return item_id, version
 
 
+
+def _theme_assets() -> tuple[str, str]:
+    """取共享设计系统的内联样式与 logo（找不到仓库时返回空串，页面仍可用）。"""
+    repo = find_repo(Path(__file__).resolve())
+    if repo is not None:
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        try:
+            from mmb import theme
+
+            return theme.css(True), theme.logo_data_uri()
+        except Exception:  # noqa: BLE001
+            pass
+    return "", ""
+
+
+def _fill_theme(page: str) -> str:
+    css, logo = _theme_assets()
+    return page.replace("__THEME__", css).replace("__LOGO__", logo)
+
+
 def render_html(ctx: dict[str, Any], recommended_id: str) -> str:
     brand = clean_text(ctx.get("brand", ""))
     ordered = sorted(THEMES, key=lambda x: (0 if x["id"] == recommended_id else 1))
@@ -214,7 +235,7 @@ def render_html(ctx: dict[str, Any], recommended_id: str) -> str:
         "instrTmpl": INSTR_TMPL,
     }
     encoded = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    return PAGE.replace("__DATA__", encoded)
+    return _fill_theme(PAGE).replace("__DATA__", encoded)
 
 
 PAGE = r"""<!DOCTYPE html>
@@ -222,45 +243,51 @@ PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>动画·苍述版 · 选一套 3:4 画风</title>
+<link rel="icon" href="__LOGO__">
+<title>动画 · 选一套 3:4 口播动效画风</title>
 <style>
- :root{--bg:#0e1015;--panel:#171a22;--line:#272c38;--fg:#eef1f6;--mut:#9ba3b4;--ac:#38bdf8;--ok:#22c55e}
- *{box-sizing:border-box;margin:0;padding:0}
- body{background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;padding-bottom:96px}
- header{position:sticky;top:0;z-index:10;background:rgba(14,16,21,.95);border-bottom:1px solid var(--line);padding:16px 20px}
- h1{font-size:17px;margin-bottom:4px}
- .req{font-size:13px;color:var(--mut)}
- .req b{color:var(--fg)}
- #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;padding:20px;max-width:1440px;margin:0 auto}
- .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%;transition:border-color .15s,transform .15s}
- .card:hover,.card:focus-visible{border-color:var(--ac);outline:none;transform:translateY(-2px)}
- .card.rec{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
- .thumb{position:relative;aspect-ratio:3/4;background:#0a0c10;overflow:hidden}
- .thumb img{width:100%;height:100%;object-fit:cover;display:block}
- .badge{position:absolute;left:8px;top:8px;background:var(--ac);color:#04121d;font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px}
- .info{padding:10px 12px 12px}
- .name{font-size:14px;font-weight:700}
- .tag{font-size:12px;color:var(--mut);margin-top:3px}
- .sheet{position:fixed;inset:auto 0 0 0;max-height:84vh;overflow:auto;background:var(--panel);border-top:2px solid var(--ac);padding:18px 20px 24px;z-index:30;display:none;box-shadow:0 -12px 32px rgba(0,0,0,.55)}
- .sheet.show{display:block}
- .sheet h2{font-size:16px;margin-bottom:4px}
- .sheet .desc{font-size:13px;color:#cfd6e4;margin-bottom:12px}
- label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
- input[type=text],textarea{width:100%;background:#0b0d12;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px 10px;font:inherit}
- textarea{min-height:76px;resize:vertical}
- .check-row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer}
- .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
- .btn{background:var(--ac);color:#04121d;border:none;border-radius:8px;padding:9px 18px;font-weight:700;cursor:pointer;font-size:14px}
- .btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line);font-weight:400}
- .preview-box{margin-top:12px;display:none}
- .preview-box.show{display:block}
- .preview-box textarea{min-height:110px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
- #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ok);color:#041a0d;font-weight:700;padding:8px 18px;border-radius:999px;font-size:13px;display:none;z-index:50}
+__THEME__
+*{box-sizing:border-box;margin:0;padding:0}
+body{background-color:var(--paper);background-image:radial-gradient(circle at 10% -5%,rgba(232,176,46,.14),transparent 34rem),radial-gradient(circle at 96% 2%,rgba(78,106,28,.10),transparent 30rem);color:var(--ink);font:14px/1.6 var(--body);padding-bottom:96px}
+.page-head{max-width:1440px;margin:0 auto;padding:24px 20px 0}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(26px,3vw,36px);line-height:1.15;margin-bottom:6px}
+.req{font-size:13.5px;color:var(--muted)}
+.req b{color:var(--ink);font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;padding:20px;max-width:1440px;margin:0 auto}
+.card{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%;box-shadow:var(--shadow-hard);transition:border-color .15s,transform .15s,box-shadow .15s}
+.card:hover,.card:focus-visible{border-color:var(--moss);outline:none;transform:translate(-2px,-2px);box-shadow:4px 5px 0 rgba(23,34,15,.16)}
+.card.rec{border-color:var(--moss);box-shadow:0 0 0 2px var(--gold) inset,var(--shadow-hard)}
+.thumb{position:relative;aspect-ratio:3/4;background:var(--night);overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.badge{position:absolute;left:8px;top:8px;background:var(--gold);color:var(--ink);border:1px solid var(--ink);font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px}
+.info{padding:10px 12px 12px}
+.name{font-size:14px;font-weight:700}
+.tag{font-size:12px;color:var(--muted);margin-top:3px}
+.sheet{position:fixed;inset:auto 0 0 0;max-height:84vh;overflow:auto;background:var(--card);border-top:2px solid var(--gold);border-radius:var(--radius-lg) var(--radius-lg) 0 0;padding:18px 20px 24px;z-index:30;display:none;box-shadow:0 -12px 32px rgba(23,34,15,.25)}
+.sheet.show{display:block}
+.sheet h2{font-family:var(--display);font-weight:400;font-size:22px;margin-bottom:4px}
+.sheet .desc{font-size:13px;color:var(--muted);margin-bottom:12px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input[type=text],textarea{width:100%;background:var(--paper);border:1.5px solid var(--line-strong);color:var(--ink);border-radius:11px;padding:8px 10px;font:inherit}
+textarea{min-height:76px;resize:vertical}
+.check-row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer}
+.row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn{background:var(--moss);color:var(--cream);border:1.5px solid var(--moss-deep);border-radius:11px;padding:9px 18px;font-weight:600;cursor:pointer;font-size:14px;box-shadow:2px 2px 0 rgba(23,34,15,.14)}
+.btn:hover{background:var(--moss-deep)}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line-strong);box-shadow:none}
+.preview-box{margin-top:12px;display:none}
+.preview-box.show{display:block}
+.preview-box textarea{min-height:110px;font-family:var(--mono);font-size:12px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--cream);border:1.5px solid var(--gold);font-weight:600;padding:8px 18px;border-radius:999px;font-size:13px;display:none;z-index:50;box-shadow:0 10px 26px rgba(0,0,0,.25)}
+@media (max-width:640px){.page-head{padding:18px 14px 0}#grid{padding:14px;gap:12px}}
 </style>
 </head>
 <body>
-<header>
- <h1>苍述版 · 选一套 3:4 口播动效画风</h1>
+<header class="dlv-bar"><div class="dlv-brand"><img src="__LOGO__" alt="">
+<b>Make Money Buddy</b><em>动画</em></div><div class="spacer"></div>
+<span class="meta">选一套画风</span></header>
+<header class="page-head">
+ <h1>选一套 3:4 口播动效画风</h1>
  <div class="req" id="req"></div>
 </header>
 <div id="grid"></div>
@@ -270,8 +297,8 @@ PAGE = r"""<!DOCTYPE html>
  <label for="brand">图形段品牌字（留空不开字墙）</label>
  <input type="text" id="brand" placeholder="例如：Make Money Buddy">
  <label class="check-row"><input type="checkbox" id="wall"> 开启底层品牌字墙（图形段背景低透明度交替滚动）</label>
- <label for="source">口播视频路径（可选；不填则走纯 3:4 图形讲解）</label>
- <input type="text" id="source" placeholder="例如：/path/to/koubo.mp4">
+ <label for="source">口播视频（可选；不填就只做 3:4 图形讲解）</label>
+ <input type="text" id="source" placeholder="写清文件在哪，或直接把文件拖进来">
  <label for="note">补充要求（可选：比如重点章节、要加的数据卡、是否配 BGM）</label>
  <textarea id="note"></textarea>
  <div class="row">
@@ -331,7 +358,7 @@ PAGE = r"""<!DOCTYPE html>
 
   function openSheet(c) {
     cur = c;
-    document.getElementById("st").textContent = c.name + "（" + c.id + "）";
+    document.getElementById("st").textContent = c.name;
     document.getElementById("sd").textContent = c.desc;
     document.getElementById("brand").value = D.brand || "";
     document.getElementById("wall").checked = !!c.wall_default;

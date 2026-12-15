@@ -30,7 +30,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -108,6 +108,41 @@ class Reading:
     @property
     def label(self) -> str:
         """给报告和数据点看的来源名：「官方 CLI」或「浏览器只读」。"""
+        return LABELS[self.channel]
+
+
+@dataclass(frozen=True)
+class LedgerWork:
+    """账号台账里的一条作品：一次读取读到的结构化指标。
+
+    缺的指标留空（写进大脑时记「未获取」），不猜数字；作品 ID 用来对准已有的内容记录。
+    """
+
+    title: str
+    platform: str
+    work_id: str = ""
+    link: str = ""
+    published: str = ""
+    plays: str = ""
+    likes: str = ""
+    collects: str = ""
+    shares: str = ""
+    comments: str = ""
+    tags: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class LedgerReading:
+    """一次账号台账读取的结果。"""
+
+    channel: str
+    platform: str
+    fetched_on: str
+    works: tuple[LedgerWork, ...]
+    warnings: tuple[str, ...] = ()
+
+    @property
+    def label(self) -> str:
         return LABELS[self.channel]
 
 
@@ -242,11 +277,8 @@ def cli_command(cli: Path) -> list[str]:
     return [str(cli)]
 
 
-def read_cli(cli: Path, platform: str, today: str, count: int = 20, work: str | None = None) -> Reading:
-    """经官方 CLI 读本账号作品，归一化成数据点。
-
-    work 给作品 ID 或与平台一致的作品标题时，只复盘这一条；不给就返回这次读到的全部作品。
-    """
+def _cli_items(cli: Path, platform: str, count: int) -> list[Any]:
+    """经官方 CLI 查一次作品列表：登录状态、取数、错误都翻成中文；只覆盖抖音。"""
     key = _platform_key(platform)
     if key != "抖音":
         raise ShouquanError(f"官方 CLI 只覆盖抖音；这条记录的平台是「{platform or '没写'}」。{platform_note(platform)}")
@@ -275,7 +307,15 @@ def read_cli(cli: Path, platform: str, today: str, count: int = 20, work: str | 
         )
     payload = _payload(done.stdout, "作品列表")
     _check_payload(payload)
-    items = _items(payload)
+    return _items(payload)
+
+
+def read_cli(cli: Path, platform: str, today: str, count: int = 20, work: str | None = None) -> Reading:
+    """经官方 CLI 读本账号作品，归一化成数据点。
+
+    work 给作品 ID 或与平台一致的作品标题时，只复盘这一条；不给就返回这次读到的全部作品。
+    """
+    items = _cli_items(cli, platform, count)
     selected = _select_items(items, work)
     points, warnings = _normalize_items(selected, today)
     if not points:
@@ -285,6 +325,109 @@ def read_cli(cli: Path, platform: str, today: str, count: int = 20, work: str | 
             "不猜数字；可以用手工导出（后台截图 / CSV）补充。"
         )
     return Reading(channel=CHANNEL_CLI, fetched_on=today, points=points, warnings=warnings)
+
+
+def read_cli_ledger(cli: Path, platform: str, today: str, count: int = 20) -> LedgerReading:
+    """经官方 CLI 一次读本账号的多条作品，输出账号台账用的结构化行。"""
+    items = _cli_items(cli, platform, count)
+    platform_name = _platform_key(platform)
+    works: list[LedgerWork] = []
+    skipped = 0
+    for item in items:
+        if not isinstance(item, Mapping):
+            skipped += 1
+            continue
+        work = _ledger_work_from_cli(item, platform_name, today)
+        if work is None:
+            skipped += 1
+            continue
+        works.append(work)
+    if not works:
+        raise ShouquanError(
+            "官方 CLI 这次没有给出能写进台账的作品：作品列表是空的，或者每条作品都没有标题和统计。"
+            "可能还没发布作品、授权范围只有作品列表、或这段时间没有作品。"
+            "不猜数字；可以用手工导出（后台截图 / CSV）补充。"
+        )
+    warnings: tuple[str, ...] = ()
+    if skipped:
+        warnings = (f"有 {skipped} 条作品没有能认出的标题或统计，已跳过。",)
+    return LedgerReading(
+        channel=CHANNEL_CLI,
+        platform=platform_name,
+        fetched_on=today,
+        works=tuple(works),
+        warnings=warnings,
+    )
+
+
+def _ledger_work_from_cli(item: Mapping[str, Any], platform: str, today: str) -> LedgerWork | None:
+    """把官方 CLI 的一条作品转成台账行：标题、ID、链接、发布日与五个累计指标。"""
+    title = _text(item.get("title") or item.get("desc") or item.get("item_title") or item.get("caption"))
+    item_id = _plain(item.get("item_id") or item.get("aweme_id") or item.get("id"))
+    if not title and not item_id:
+        return None
+    link = _text(item.get("share_url") or item.get("share_link") or item.get("url") or "")
+    published = _cli_published(item, today)
+    stats = item.get("statistics")
+    if not isinstance(stats, Mapping):
+        stats = item.get("stats")
+    if not isinstance(stats, Mapping):
+        stats = item.get("metrics")
+    if not isinstance(stats, Mapping):
+        stats = item
+
+    def metric(aliases: Sequence[str]) -> str:
+        for alias in aliases:
+            if alias not in stats:
+                continue
+            value = _value(stats[alias])
+            if value is not None:
+                return value
+        return ""
+
+    return LedgerWork(
+        title=title,
+        platform=platform,
+        work_id=item_id,
+        link=link,
+        published=published,
+        plays=metric(("play_count", "play", "view_count", "view")),
+        likes=metric(("digg_count", "like_count", "likes", "like")),
+        collects=metric(("collect_count", "favorite_count", "favorites", "collect")),
+        shares=metric(("share_count", "shares", "share", "forward_count")),
+        comments=metric(("comment_count", "comments", "comment")),
+    )
+
+
+def _cli_published(item: Mapping[str, Any], today: str) -> str:
+    """CLI 的发布日：认常见的日期字段，时间戳按北京时间换成日期；认不出不猜。"""
+    for key in ("publish_time", "published_at", "publish_date", "release_time", "create_time", "create_time_ms"):
+        raw = item.get(key)
+        if raw is None or isinstance(raw, bool) or raw == "":
+            continue
+        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+            seconds = float(raw)
+            if seconds > 1_000_000_000_000:
+                seconds /= 1000.0
+            try:
+                return datetime.fromtimestamp(seconds, timezone(timedelta(hours=8))).date().isoformat()
+            except (OverflowError, OSError, ValueError):
+                continue
+        if isinstance(raw, str):
+            text = raw.strip()
+            if text.isdigit():
+                seconds = float(text)
+                if seconds > 1_000_000_000_000:
+                    seconds /= 1000.0
+                try:
+                    return datetime.fromtimestamp(seconds, timezone(timedelta(hours=8))).date().isoformat()
+                except (OverflowError, OSError, ValueError):
+                    continue
+            found = _day(text)
+            if found:
+                return found
+    del today
+    return ""
 
 
 def _run(command: Sequence[str], timeout: int) -> subprocess.CompletedProcess[str]:
@@ -634,6 +777,209 @@ def extract_backend_rows(html: str, platform: str, today: str, want: str | None 
     return tuple(points)
 
 
+def read_browser_ledger(url: str, platform: str, today: str, port: int = 9222) -> LedgerReading:
+    """浏览器只读：一次读账号作品列表里的多条作品，输出账号台账用的结构化行。"""
+    checked = validate_page_url(url, platform)
+    if not playwright_available():
+        raise ShouquanError(playwright_guidance())
+    parts = urlsplit(checked)
+    local = parts.scheme.lower() == "file" or (parts.hostname or "").lower() in LOOPBACK_HOSTS
+    sync_api = importlib.import_module("playwright.sync_api")
+    sync_playwright = getattr(sync_api, "sync_playwright")
+    browser: Any = None
+    works: tuple[LedgerWork, ...] = ()
+    try:
+        with sync_playwright() as playwright:
+            if local:
+                browser = playwright.chromium.launch(headless=True)
+                context = browser.new_context()
+            else:
+                try:
+                    browser = playwright.chromium.connect_over_cdp(f"http://127.0.0.1:{port}")
+                except Exception as error:  # noqa: BLE001
+                    raise ShouquanError(browser_setup_guidance(port)) from error
+                contexts = browser.contexts
+                context = contexts[0] if contexts else browser.new_context()
+            page = context.new_page()
+            try:
+                works = extract_ledger_from_page(page, checked, platform, today)
+            finally:
+                page.close()
+    except ShouquanError:
+        raise
+    except Exception as error:  # noqa: BLE001
+        raise ShouquanError(
+            "浏览器只读没做成：Playwright 的浏览器启动不了。"
+            "先运行 python3 -m playwright install chromium 装好浏览器组件；还不行就用手工导出（后台截图 / CSV）。"
+        ) from error
+    finally:
+        if local and browser is not None:
+            try:
+                browser.close()
+            except Exception:  # noqa: BLE001
+                pass
+    if not works:
+        raise ShouquanError(browser_empty_message(platform))
+    platform_name = _platform_key(platform)
+    return LedgerReading(
+        channel=CHANNEL_BROWSER,
+        platform=platform_name,
+        fetched_on=today,
+        works=works,
+    )
+
+
+def extract_ledger_from_page(page: Any, url: str, platform: str, today: str) -> tuple[LedgerWork, ...]:
+    """打开会员后台的一页，只读拼完整快照并提取账号台账。"""
+    page.goto(url, wait_until="domcontentloaded", timeout=60000)
+    html = _read_only_snapshot(page)
+    return extract_ledger_from_html(html, platform, today)
+
+
+def extract_ledger_from_html(html: str, platform: str, today: str) -> tuple[LedgerWork, ...]:
+    """从后台页面里一次提取多条作品：先按平台认卡片，认不出回退 `<table>`；缺的指标留空。"""
+    del today  # 台账的取数日期由保存时统一写，不从页面文本里猜
+    key = _platform_key(platform)
+    if key in BROWSER_PLATFORMS:
+        root = _parse_dom(html)
+        cards = _parse_cards(root, key)
+        works: list[LedgerWork] = []
+        for card in cards:
+            if not card.title and not card.metrics:
+                continue
+            converted = _ledger_work_from_card(card, key)
+            if converted is not None:
+                works.append(converted)
+        if works:
+            return tuple(works)
+    parser = _TableParser()
+    parser.feed(html)
+    parser.close()
+    rows: list[LedgerWork] = []
+    for table in parser.tables:
+        rows += _ledger_works_from_table(table, key)
+    return tuple(rows)
+
+
+# 卡片上的累计指标名 → 台账的五个指标位置。
+LEDGER_CARD_METRICS: dict[str, str] = {
+    "播放量": "plays",
+    "点赞量": "likes",
+    "收藏量": "collects",
+    "分享量": "shares",
+    "评论量": "comments",
+}
+
+
+def _ledger_work_from_card(card: _Card, platform: str) -> LedgerWork | None:
+    title = card.title.strip()
+    if not title:
+        return None
+    metrics: dict[str, str] = {}
+    for label, raw in card.metrics:
+        canonical = _card_metric(label)
+        value = _number(raw)
+        if canonical is None or value is None:
+            continue
+        field = LEDGER_CARD_METRICS.get(canonical)
+        if field and field not in metrics:
+            metrics[field] = value
+    return LedgerWork(
+        title=title,
+        platform=platform,
+        work_id=card.work_id or _work_id_from_link(card.link),
+        link=card.link,
+        published=card.published or "",
+        plays=metrics.get("plays", ""),
+        likes=metrics.get("likes", ""),
+        collects=metrics.get("collects", ""),
+        shares=metrics.get("shares", ""),
+        comments=metrics.get("comments", ""),
+    )
+
+
+def _ledger_works_from_table(table: Sequence[Sequence[str]], platform: str) -> list[LedgerWork]:
+    header_at = None
+    header: Sequence[str] = ()
+    for at, row in enumerate(table):
+        if any(_is_title_header(cell) for cell in row) and any(_metric_for(cell) for cell in row):
+            header_at, header = at, row
+            break
+    if header_at is None:
+        return []
+    title_at = next((at for at, cell in enumerate(header) if _is_title_header(cell)), None)
+    if title_at is None:
+        return []
+    id_at = next((at for at, cell in enumerate(header) if " ".join(cell.split()) in ID_HEADERS), None)
+    link_at = next((at for at, cell in enumerate(header) if " ".join(cell.split()) in LINK_HEADERS), None)
+    date_at = next((at for at, cell in enumerate(header) if " ".join(cell.split()) in DATE_HEADERS), None)
+    metric_columns = [(at, metric) for at, cell in enumerate(header) if (metric := _metric_for(cell))]
+    works: list[LedgerWork] = []
+    for row in table[header_at + 1 :]:
+        title = row[title_at].strip() if title_at < len(row) else ""
+        if not title:
+            continue
+
+        def cell(at: int | None) -> str:
+            return row[at].strip() if at is not None and at < len(row) else ""
+
+        metrics: dict[str, str] = {}
+        for at, metric in metric_columns:
+            field = LEDGER_CARD_METRICS.get(metric)
+            if not field or field in metrics or at >= len(row):
+                continue
+            value = _number(row[at])
+            if value is not None:
+                metrics[field] = value
+        link = cell(link_at)
+        works.append(
+            LedgerWork(
+                title=title,
+                platform=platform,
+                work_id=cell(id_at) or _work_id_from_link(link),
+                link=_safe_text(link) if link else "",
+                published=_day(cell(date_at)) or "",
+                plays=metrics.get("plays", ""),
+                likes=metrics.get("likes", ""),
+                collects=metrics.get("collects", ""),
+                shares=metrics.get("shares", ""),
+                comments=metrics.get("comments", ""),
+            )
+        )
+    return works
+
+
+ID_HEADERS = ("作品ID", "作品id", "ID", "id", "作品编号")
+LINK_HEADERS = ("链接", "发布链接", "作品链接", "原视频链接", "来源链接")
+WORK_ID_IN_LINK = re.compile(r"/(?:video|note|explore|short-video|feed)/([A-Za-z0-9_-]+)")
+WORK_ID_IN_QUERY = re.compile(r"[?&](?:id|item_id|noteId|modal_id)=([A-Za-z0-9_-]+)")
+
+
+def _work_id_from_link(link: str) -> str:
+    for pattern in (WORK_ID_IN_LINK, WORK_ID_IN_QUERY):
+        found = pattern.search(link or "")
+        if found:
+            return found.group(1)
+    return ""
+
+
+def _card_link(element: _Element) -> str:
+    for node in _walk(element):
+        if node.tag == "a":
+            href = (node.attrs.get("href") or "").strip()
+            if href:
+                return _safe_text(href)
+    return ""
+
+
+def _card_work_id(element: _Element, link: str) -> str:
+    for name in ("data-item-id", "data-aweme-id", "data-work-id", "data-note-id", "data-id"):
+        value = (element.attrs.get(name) or "").strip()
+        if value:
+            return value
+    return _work_id_from_link(link)
+
+
 def browser_empty_message(platform: str, work: str | None = None) -> str:
     """页面打开了但没有数据表：说清可能的原因，并给出降级路线。"""
     if work:
@@ -675,11 +1021,13 @@ CARD_LABELS: dict[str, str] = {
 
 @dataclass(frozen=True)
 class _Card:
-    """一张作品卡片：标题、发布日、页面上成对的（标签, 原始数值文字）。"""
+    """一张作品卡片：标题、发布日、页面上成对的（标签, 原始数值文字），以及链接与作品 ID。"""
 
     title: str
     published: str | None
     metrics: tuple[tuple[str, str], ...]
+    link: str = ""
+    work_id: str = ""
 
 
 def _card_points(html: str, platform: str, today: str, want: str | None) -> list[DataPoint]:
@@ -754,7 +1102,16 @@ def _douyin_cards(root: _Element) -> list[_Card]:
                 raw = " ".join(_inner_text(value).split())
                 if text and raw:
                     metrics.append((text, raw))
-        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+        link = _card_link(element)
+        cards.append(
+            _Card(
+                title=title,
+                published=published,
+                metrics=tuple(metrics),
+                link=link,
+                work_id=_card_work_id(element, link),
+            )
+        )
     return cards
 
 
@@ -771,7 +1128,16 @@ def _shipinhao_cards(root: _Element) -> list[_Card]:
             raw = " ".join(_text_of(item, "count").split())
             if raw:
                 metrics.append((label, raw))
-        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+        link = _card_link(element)
+        cards.append(
+            _Card(
+                title=title,
+                published=published,
+                metrics=tuple(metrics),
+                link=link,
+                work_id=_card_work_id(element, link),
+            )
+        )
     return cards
 
 
@@ -793,7 +1159,16 @@ def _xiaohongshu_cards(root: _Element) -> list[_Card]:
             raw = " ".join(_inner_text(stat).split())
             if raw:
                 metrics.append((label, raw))
-        cards.append(_Card(title=title, published=published, metrics=tuple(metrics)))
+        link = _card_link(element)
+        cards.append(
+            _Card(
+                title=title,
+                published=published,
+                metrics=tuple(metrics),
+                link=link,
+                work_id=_card_work_id(element, link),
+            )
+        )
     return cards
 
 

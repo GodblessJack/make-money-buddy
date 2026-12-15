@@ -301,6 +301,25 @@ class Account:
 
 
 @dataclass(frozen=True)
+class VideoFacts:
+    """飞书对标视频表要的结构化信息；agent 没写的留空，存盘时缺的写「未获取」。"""
+
+    published: str = ""
+    plays: str = ""
+    likes: str = ""
+    collects: str = ""
+    shares: str = ""
+    comments: str = ""
+    track: str = ""
+    viewpoint: str = ""
+    quotes: tuple[str, ...] = ()
+    cases: tuple[str, ...] = ()
+    famous: tuple[str, ...] = ()
+    tags: tuple[str, ...] = ()
+    source_url: str = ""
+
+
+@dataclass(frozen=True)
 class Analysis:
     """agent 写的一份拆解结论（`分析模板.json` 填好之后的样子）。"""
 
@@ -314,6 +333,7 @@ class Analysis:
     boundary: str
     keyframes: tuple[Keyframe, ...]
     account: Account
+    facts: VideoFacts
 
 
 @dataclass(frozen=True)
@@ -776,6 +796,14 @@ def _write_template(work: Work) -> Path:
             "不要照抄": "",
         },
         "分析边界": "",
+        "发布日期": "",
+        "互动数据": {"播放量": "", "点赞": "", "收藏": "", "转发": "", "评论": ""},
+        "赛道": "",
+        "核心观点": "",
+        "金句": [],
+        "使用案例": [],
+        "名人名言": [],
+        "标签": [],
     }
     try:
         atomic.write(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
@@ -960,6 +988,7 @@ def load_analysis(path: Path, work: Work) -> Analysis:
     keyframes = _keyframes(data.get("关键帧"), work)
     account_raw = data.get("账号")
     account = _account(account_raw if isinstance(account_raw, Mapping) else {}, hook, structure, replicable, avoid)
+    facts = _video_facts(data)
     return Analysis(
         title=title.strip(),
         author=author.strip(),
@@ -971,6 +1000,7 @@ def load_analysis(path: Path, work: Work) -> Analysis:
         boundary=boundary,
         keyframes=keyframes,
         account=account,
+        facts=facts,
     )
 
 
@@ -1077,6 +1107,162 @@ def _account(
         worth=_optional_text(raw.get("值得学")) or "；".join(replicable),
         avoid=_optional_text(raw.get("不要照抄")) or ("；".join(avoid) if avoid else "（还没总结）"),
     )
+
+
+# 互动数据的键名：中英文都认；存盘时统一成这五个名字。
+_METRIC_NAMES: dict[str, tuple[str, ...]] = {
+    "plays": ("播放量", "播放", "播放数", "浏览量", "播放次数", "plays", "play", "play_count", "views", "view", "view_count"),
+    "likes": ("点赞", "赞", "点赞数", "likes", "like", "like_count", "digg_count", "liked_count", "likedcount"),
+    "collects": ("收藏", "收藏数", "collects", "collect", "collect_count", "favorite_count", "favorites", "collected_count"),
+    "shares": ("转发", "转发数", "分享", "shares", "share", "share_count", "repost_count", "sharecount"),
+    "comments": ("评论", "评论数", "comments", "comment", "comment_count", "commentcount"),
+}
+
+
+def _metric_normal_key(raw: object) -> str:
+    return re.sub(r"[\s_\-]+", "", str(raw).strip().lower())
+
+
+_METRIC_LOOKUP: dict[str, str] = {
+    _metric_normal_key(name): canonical
+    for canonical, aliases in _METRIC_NAMES.items()
+    for name in aliases
+}
+
+
+def _metric_text(value: object) -> str:
+    """把一个互动指标的原始值整理成文字；空、布尔、认不得的算没拿到。"""
+    if value is None or isinstance(value, bool):
+        return ""
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    if isinstance(value, str):
+        text = " ".join(value.split())
+        if not text or text in ("未获取", "未知", "-", "—", "暂无"):
+            return ""
+        return text
+    return ""
+
+
+def _metric_map(raw: object) -> dict[str, str]:
+    """从一份元数据或分析 JSON 里认出五个互动指标；键名中英文都认。"""
+    if not isinstance(raw, Mapping):
+        return {}
+    found: dict[str, str] = {}
+    for key, value in raw.items():
+        canonical = _METRIC_LOOKUP.get(_metric_normal_key(key))
+        if canonical is None:
+            continue
+        text = _metric_text(value)
+        if text:
+            found[canonical] = text
+    return found
+
+
+def _date_text(value: object) -> str:
+    """发布日期整理成 2026-10-15；认不得的保留原文，空返回空。"""
+    if not isinstance(value, str):
+        return ""
+    text = " ".join(value.split())
+    if not text:
+        return ""
+    match = re.match(r"^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})", text)
+    if match:
+        return f"{int(match.group(1)):04d}-{int(match.group(2)):02d}-{int(match.group(3)):02d}"
+    compact = re.match(r"^(\d{4})(\d{2})(\d{2})$", text)
+    if compact:
+        return f"{compact.group(1)}-{compact.group(2)}-{compact.group(3)}"
+    return text
+
+
+def _facts_list(value: object, where: str) -> tuple[str, ...]:
+    """金句、案例、名言、标签这类列表：数组一行一条；也可以写一段概括。"""
+    if value is None:
+        return ()
+    if isinstance(value, str):
+        text = " ".join(value.split())
+        return (text,) if text and text != "未获取" else ()
+    return _text_list(value, where)
+
+
+def _video_facts(data: Mapping[str, object]) -> VideoFacts:
+    """从拆解分析 JSON 读结构化信息；没写的留空，存盘时缺的写「未获取」。"""
+    metrics = _metric_map(data.get("互动数据"))
+    for key, value in _metric_map(data).items():
+        metrics.setdefault(key, value)
+    return VideoFacts(
+        published=_date_text(data.get("发布日期")),
+        plays=metrics.get("plays", ""),
+        likes=metrics.get("likes", ""),
+        collects=metrics.get("collects", ""),
+        shares=metrics.get("shares", ""),
+        comments=metrics.get("comments", ""),
+        track=_optional_text(data.get("赛道")),
+        viewpoint=_optional_text(data.get("核心观点")),
+        quotes=_facts_list(data.get("金句"), "金句"),
+        cases=_facts_list(data.get("使用案例"), "使用案例"),
+        famous=_facts_list(data.get("名人名言"), "名人名言"),
+        tags=_facts_list(data.get("标签"), "标签"),
+        source_url=_optional_text(data.get("原视频链接")),
+    )
+
+
+def _resolved_facts(work: Work, metrics: Metrics, analysis: Analysis) -> dict[str, str | Sequence[str]]:
+    """存盘用的最终结构化信息：下载元数据优先，分析 JSON 补缺，还没拿到的一律写「未获取」。"""
+    metadata_metrics = _metric_map(work.metadata.get("metrics"))
+    analysis_metrics = {
+        "plays": analysis.facts.plays,
+        "likes": analysis.facts.likes,
+        "collects": analysis.facts.collects,
+        "shares": analysis.facts.shares,
+        "comments": analysis.facts.comments,
+    }
+    chosen: dict[str, str] = {}
+    for key in ("plays", "likes", "collects", "shares", "comments"):
+        chosen[key] = metadata_metrics.get(key) or analysis_metrics.get(key) or "未获取"
+    published = _date_text(work.metadata.get("published_at")) or analysis.facts.published or "未获取"
+    source_url = work.source_url.strip() or analysis.facts.source_url or "未获取"
+    opening = analysis.hook.opening or metrics.opening_text or "未获取"
+    return {
+        "source_url": source_url,
+        "published": published,
+        "plays": chosen["plays"],
+        "likes": chosen["likes"],
+        "collects": chosen["collects"],
+        "shares": chosen["shares"],
+        "comments": chosen["comments"],
+        "track": analysis.facts.track or "未获取",
+        "viewpoint": analysis.facts.viewpoint or "未获取",
+        "opening": opening,
+        "quotes": analysis.facts.quotes,
+        "cases": analysis.facts.cases,
+        "famous": analysis.facts.famous,
+        "tags": analysis.facts.tags,
+    }
+
+
+def _fact_lines(facts: Mapping[str, object]) -> list[str]:
+    def joined(key: str, separator: str) -> str:
+        raw = facts.get(key)
+        items = [str(item).strip() for item in raw if str(item).strip()] if isinstance(raw, tuple) else []
+        return separator.join(items) if items else "未获取"
+
+    return [
+        f"原视频链接：{facts['source_url']}",
+        f"发布日期：{facts['published']}",
+        f"播放量：{facts['plays']}",
+        f"点赞：{facts['likes']}",
+        f"收藏：{facts['collects']}",
+        f"转发：{facts['shares']}",
+        f"评论：{facts['comments']}",
+        f"赛道：{facts['track']}",
+        f"核心观点：{facts['viewpoint']}",
+        f"开头第一句话：{facts['opening']}",
+        f"金句：{joined('quotes', '；')}",
+        f"使用案例：{joined('cases', '；')}",
+        f"名人名言：{joined('famous', '；')}",
+        f"标签：{joined('tags', '、')}",
+    ]
 
 
 # ---- 报告主稿：Markdown，交给 mmb-baogao 渲染 ----
@@ -1678,6 +1864,7 @@ def editorial_model_to_analysis(model: Mapping[str, object], work: Work) -> Anal
         boundary=boundary,
         keyframes=(),
         account=account,
+        facts=_video_facts(model),
     )
 
 
@@ -1997,8 +2184,9 @@ def _save_brain(
     account_page = root / account_name
     video_page = root / f"视频-{work.platform}-{work.content_id}.md"
     new_video = not video_page.exists()
+    facts = _resolved_facts(work, metrics, analysis)
 
-    video_fields = {
+    video_fields: dict[str, str | Sequence[str]] = {
         "页面": "对标视频",
         "平台": work.platform,
         "平台名": work.label,
@@ -2006,6 +2194,20 @@ def _save_brain(
         "标题": analysis.title,
         "作品ID": work.content_id,
         "来源链接": work.source_url,
+        "原视频链接": facts["source_url"],
+        "发布日期": facts["published"],
+        "播放量": facts["plays"],
+        "点赞": facts["likes"],
+        "收藏": facts["collects"],
+        "转发": facts["shares"],
+        "评论": facts["comments"],
+        "赛道": facts["track"],
+        "核心观点": facts["viewpoint"],
+        "开头第一句话": facts["opening"],
+        "金句": facts["quotes"],
+        "使用案例": facts["cases"],
+        "名人名言": facts["famous"],
+        "标签": facts["tags"],
         "时长秒": f"{work.duration:.1f}",
         "钩子类型": analysis.hook.kind,
         "结构骨架": analysis.structure.skeleton,
@@ -2017,7 +2219,7 @@ def _save_brain(
         "工程": f"{WORK_IN_MMB.as_posix()}/{work.key}",
         "转写": f"{WORK_IN_MMB.as_posix()}/{work.key}/转写.json",
     }
-    video_sections = _video_sections(work, metrics, analysis)
+    video_sections = _video_sections(work, metrics, analysis, facts)
     video_timeline = (
         f"{brain.today()} {LOG_ACTOR}：拆了《{analysis.title}》（{work.label}，{work.duration:.1f} 秒），"
         f"报告在 {report_link}。"
@@ -2032,13 +2234,17 @@ def _save_brain(
         "作者": analysis.author,
         "拆解视频数": str(len(videos)),
         "最近拆解": f"{analysis.title}（{brain.today()}）",
+        "定位": analysis.account.positioning or "未获取",
+        "内容主线": analysis.account.mainline or "未获取",
+        "钩子习惯": analysis.account.hooks or "未获取",
+        "结构习惯": analysis.account.structure or "未获取",
         "更新": brain.today(),
     }
     account_sections = [
         (
             "当前结论",
             [
-                f"定位：{analysis.account.positioning or '（还没总结：多拆几条同一账号的视频后会越来越准）'}",
+                f"定位：{analysis.account.positioning or '未获取'}",
                 f"内容主线：{analysis.account.mainline}",
                 f"钩子习惯：{analysis.account.hooks}",
                 f"结构习惯：{analysis.account.structure}",
@@ -2059,7 +2265,9 @@ def _save_brain(
     return video_page, account_page
 
 
-def _video_sections(work: Work, metrics: Metrics, analysis: Analysis) -> list[tuple[str, list[str]]]:
+def _video_sections(
+    work: Work, metrics: Metrics, analysis: Analysis, facts: Mapping[str, object] | None = None
+) -> list[tuple[str, list[str]]]:
     hook_lines = [
         f"类型：{analysis.hook.kind}",
         f"开头 0–3 秒：{analysis.hook.opening or metrics.opening_text or '（转写里没有识别到）'}",
@@ -2094,8 +2302,12 @@ def _video_sections(work: Work, metrics: Metrics, analysis: Analysis) -> list[tu
         f"关键帧：{show(work.directory / 'frames')}",
         f"联系单：{show(work.directory / work.contact) if work.contact else '（没有）'}",
     ]
-    return [
+    sections: list[tuple[str, list[str]]] = [
         ("一句话结论", [analysis.verdict]),
+    ]
+    if facts is not None:
+        sections.append(("拆解信息", _fact_lines(facts)))
+    sections += [
         ("钩子", hook_lines),
         ("结构", structure_lines),
         ("节奏与信息密度", rhythm_lines),
@@ -2105,11 +2317,12 @@ def _video_sections(work: Work, metrics: Metrics, analysis: Analysis) -> list[tu
         ("证据", evidence),
         ("分析边界", [analysis.boundary]),
     ]
+    return sections
 
 
 def _write_brain_page(
     path: Path,
-    fields: Mapping[str, str],
+    fields: Mapping[str, str | Sequence[str]],
     title: str,
     sections: Sequence[tuple[str, Sequence[str]]],
     timeline: str,
@@ -2117,7 +2330,7 @@ def _write_brain_page(
 ) -> None:
     """新建或更新一页：frontmatter 与当前结论更新，时间线只追加，别的行不动。"""
     if new:
-        text = brain.page(fields, title, "这一页是当前结论（编译态真相），底部的时间线只追加；改它照大脑页面约定来。", sections, [timeline])
+        text = brain.page(fields, title, "这里写的是拆解出来的当前结论，底部的时间线只追加、不改旧的。", sections, [timeline])
     else:
         try:
             old = path.read_text(encoding="utf-8-sig", errors="replace")
@@ -2127,7 +2340,10 @@ def _write_brain_page(
             raise ChaijieError(f"大脑页面 {show(path)} 读不出 frontmatter。它被改坏了——照原样修回，或删掉重建。")
         text = old
         for key, value in fields.items():
-            text = brain.set_field(text, key, value)
+            if isinstance(value, str):
+                text = brain.set_field(text, key, value)
+            else:
+                text = brain.set_list(text, key, value)
         for heading, bullets in sections:
             text = _replace_section(text, f"## {heading}", bullets)
         text = brain.append_timeline(text, timeline)

@@ -73,7 +73,7 @@ def usage() -> str:
         + _row(entry_command("watch"), "监工的入口：AI 软件自动调用，不用自己运行")
         + _row(entry_command("update [--check]"), "升级：从 GitHub 拉取新版本并重新链接")
         + _row(entry_command("workbench"), "打开工作台：逐字稿与报告都在里面看")
-        + _row(entry_command("gbrain [--check]"), "装可选的大脑检索（gbrain）：按钉住版本安装并同步，装不上照常纯文件模式")
+        + _row(entry_command("gbrain [--check]"), "装上或检查大脑索引（gbrain）：默认安装会自动装好，装不上算安装失败")
         + "\n"
         + "选项（写在子命令前后都行）：\n"
         + TARGET_LINE
@@ -170,12 +170,12 @@ def workbench_usage() -> str:
 
 def gbrain_usage() -> str:
     return (
-        f"用法：{entry_command('gbrain')}            让大脑有检索：没装就按钉住版本直接安装，并登记同步\n"
+        f"用法：{entry_command('gbrain')}            装好并同步大脑索引：按钉住版本安装，失败就报告失败\n"
         f"      {entry_command('gbrain --check')}    只看状态：装没装、索引登没登记、多少页、上次同步\n"
         f"      {entry_command('gbrain --yes')}      版本对不上时按钉住版本重装（兼容参数）\n"
         "\n"
-        "gbrain 是可选的外部索引层：不装也能用，大脑照常读写 Markdown（纯文件模式）。\n"
-        "安装按 MMB 钉住的版本走，要联网；没网、装不上、超时都自动降级，不卡死。\n"
+        "gbrain 是必装的大脑索引层：默认安装会自动装好；大脑本体仍是 Markdown，skill 照常读写。\n"
+        "安装按 MMB 钉住的版本走，要联网；装不上就算失败，不退回到别的做法。\n"
         "\n"
         "选项：\n"
         "  --check               只看状态（含已索引页数与最近同步时间），不改任何东西\n"
@@ -270,7 +270,7 @@ def build_parser() -> Parser:
     workbench_command = subcommands.add_parser("workbench", usage_text=workbench_usage(), help="打开工作台：逐字稿与报告都在里面看")
     workbench_command.add_argument("--port", type=int, default=None, metavar="端口", help="用这个端口（默认 8765）")
     workbench_command.add_argument("--no-open", action="store_true", help="只起服务，不打开浏览器")
-    gbrain_command = subcommands.add_parser("gbrain", usage_text=gbrain_usage(), help="让大脑有检索：可选安装 gbrain")
+    gbrain_command = subcommands.add_parser("gbrain", usage_text=gbrain_usage(), help="装上或检查大脑索引（gbrain）")
     gbrain_command.add_argument("--check", action="store_true", help="只看状态，不改任何东西")
     gbrain_command.add_argument("--yes", action="store_true", help="版本对不上时按钉住版本重装（兼容旧调用）")
     return parser

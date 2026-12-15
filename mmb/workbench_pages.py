@@ -18,7 +18,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-from . import brain, brainview, sucai, xiangmu
+from . import benti, brain, brainview, creation, dongcha, sucai, theme, xiangmu
+
+# 定位报告不存在时要回 404：工作台认这个异常。
+PositioningNotFound = benti.PositioningNotFound
 
 # 「关于我」的四块：会员画像、我的生意、我的品味、账号档案。
 ABOUT_PAGES: tuple[tuple[str, str, str], ...] = (
@@ -51,61 +54,87 @@ BRAIN_CATEGORIES: tuple[tuple[str, str, str], ...] = (
 ABOUT_EXCERPT_LIMIT = 800
 
 # 额外的页面样式（在 brainview.STYLE 之后叠加）：导航卡片、项目阶段、关于我四块。
-EXTRA_STYLE = """.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:0 0 18px}
-.card{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
-.card h2{margin:0 0 6px;font-size:16px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.card .num{color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap}
-.card p{margin:.3em 0;color:var(--muted);font-size:13.5px}
+EXTRA_STYLE = """
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px;margin:0 0 20px}
+.cards .empty-state{grid-column:1/-1}
+.empty-state{text-align:center;padding:34px 24px;color:var(--muted);border:1.5px dashed var(--line-strong);border-radius:var(--radius);background:rgba(251,248,237,.55)}
+.empty-state h2{color:var(--ink);margin:0 0 6px;font-size:24px}
+.card{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow-hard)}
+.card h2{margin:0 0 6px;font-size:20px;line-height:1.2;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.card .num{font-family:var(--mono);color:var(--moss);font-weight:600;font-size:12.5px;white-space:nowrap}
+.card p{margin:.35em 0;color:var(--muted);font-size:13.5px}
 .card .btn{font-size:12px}
-.next{background:var(--paper);border:1px solid var(--accent);border-left:4px solid var(--accent);border-radius:8px;padding:12px 16px;margin:0 0 18px;font-size:15px}
-.next strong{color:var(--accent)}
-.stage{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px 18px;margin:0 0 12px}
-.stage.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
-.stage.wait{opacity:.82}
-.stage-head{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-.stage-head h2{margin:0;font-size:16px}
-.stage-head .badge{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--muted)}
-.stage.now .badge{color:var(--accent);border-color:var(--accent)}
-.stage ul{margin:.2em 0;padding-left:1.3em}
-.stage li{margin:.25em 0}
+.next{background:rgba(232,176,46,.16);border:1.5px solid rgba(232,176,46,.55);border-left:5px solid var(--gold);border-radius:0 14px 14px 0;padding:13px 16px;margin:0 0 18px;font-size:14.5px}
+.next strong{color:var(--ink)}
+.stage{position:relative;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:16px 20px;margin:0 0 14px;box-shadow:var(--shadow-hard)}
+.stage.now{border-color:var(--moss);box-shadow:0 0 0 2px var(--gold) inset,var(--shadow-hard)}
+.stage.wait{opacity:.86}
+.stage-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.stage-head h2{margin:0;font-size:20px}
+.stage-head .badge{font-family:var(--mono);font-size:10.5px;border:1.5px solid var(--line-strong);border-radius:999px;padding:1px 9px;color:var(--muted);background:var(--paper)}
+.stage.now .badge{color:var(--moss-deep);border-color:rgba(78,106,28,.45);background:rgba(78,106,28,.12)}
+.stage ul{margin:.3em 0;padding-left:1.4em}
+.stage li{margin:.35em 0}
 .meta{color:var(--muted);font-size:13px}
-.none{color:var(--muted);font-size:13.5px;margin:.3em 0}
+.none{color:var(--muted);font-size:13.5px;margin:.35em 0}
 .section-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.section-head h2{margin:0;font-size:17px}
-.block{margin-bottom:18px}
+.section-head h2{margin:0;font-size:21px}
+.block{margin-bottom:20px}
 .head .btn{margin-right:6px}
+.about-block article{background:transparent;border:0;border-radius:0;box-shadow:none;padding:0;margin:10px 0 0}
+.about-block article::before{display:none}
+.about-block article h1{font-size:22px;margin:.2em 0}
+.about-block article h2{font-size:19px}
+.error-page{padding:34px 38px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+.error-page::before{content:"";position:absolute;left:38px;right:38px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.error-page h1{margin:6px 0 10px;font-size:clamp(30px,4vw,42px);line-height:1.1}
+.error-page .error-msg{color:var(--muted);font-size:15px;line-height:1.8;margin:0 0 18px}
+.dc-list{display:grid;gap:14px;margin:0 0 20px}
+.dc-item{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow-hard)}
+.dc-item h2{margin:0 0 6px;font-size:20px}
+.dc-item h2 a{color:var(--ink);text-decoration:none}
+.dc-item h2 a:hover{text-decoration:underline}
+.dc-item .dc-quote{margin:6px 0 8px;font-size:14.5px;color:var(--ink)}
+.dc-item .dc-meta{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:12.5px;color:var(--muted)}
+.dc-chip{display:inline-block;border:1px solid var(--line-strong);border-radius:999px;padding:1px 9px;background:var(--faint);font-size:12.5px}
+.dc-chip.long{border-color:rgba(232,176,46,.55);color:#6B4B04;background:rgba(232,176,46,.16)}
+.dc-detail .dc-quote{border-left:4px solid var(--gold);padding:12px 18px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:0 14px 14px 0;margin:0 0 14px;font-size:16px;line-height:1.8;box-shadow:var(--shadow-hard)}
+.dc-detail .dc-quote blockquote{margin:4px 0 0}
+.dc-detail .dc-chips{display:flex;flex-wrap:wrap;gap:6px 8px;margin:0 0 18px}
+.dc-detail .timeline{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:16px 20px;box-shadow:var(--shadow-hard)}
 """
 
-# 素材库页的样式与脚本（在 brainview.STYLE 与 EXTRA_STYLE 之后叠加）。
-SUCAI_STYLE = """.tools label{font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:4px}
-.assets{display:grid;gap:14px}
-.assets.grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
+SUCAI_STYLE = """
+.tools label{font-size:13px;color:var(--muted);display:inline-flex;align-items:center;gap:5px}
+.assets{display:grid;gap:16px}
+.assets.grid{grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
 .assets.list{grid-template-columns:1fr}
-.asset{background:var(--paper);border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.asset{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);overflow:hidden;display:flex;flex-direction:column;min-width:0;box-shadow:var(--shadow-hard);transition:transform .14s ease,box-shadow .14s ease}
+.asset:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 rgba(23,34,15,.14)}
 .assets.list .asset{flex-direction:row}
-.thumb{display:flex;align-items:center;justify-content:center;background:var(--soft);overflow:hidden;text-decoration:none;min-height:120px}
+.thumb{display:flex;align-items:center;justify-content:center;background:var(--paper);overflow:hidden;text-decoration:none;min-height:120px;border-bottom:1px solid var(--line)}
 .assets.grid .thumb{height:160px}
-.assets.list .thumb{width:150px;flex:none;min-height:110px}
+.assets.list .thumb{width:170px;flex:none;min-height:110px;border-bottom:0;border-right:1px solid var(--line)}
 .thumb img{width:100%;height:100%;object-fit:contain;display:block}
-.thumb .ph{font-size:22px;color:var(--muted);font-weight:700}
-.asset .info{padding:10px 12px;min-width:0}
-.asset h3{margin:0 0 4px;font-size:15px}
+.thumb .ph{font-family:var(--display);font-size:26px;color:var(--moss);font-weight:400}
+.asset .info{padding:13px 15px;min-width:0}
+.asset h3{margin:0 0 5px;font-size:16px}
 .asset h3 a{color:var(--ink);text-decoration:none}
 .asset h3 a:hover{text-decoration:underline}
-.asset .meta{margin:0 0 4px;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
-.asset .badge{font-size:12px;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 7px}
-.asset .file{margin:0 0 4px;font-size:12.5px;color:var(--muted);word-break:break-all}
-.asset .tags{margin:0 0 4px}
-.tag{display:inline-block;font-size:12px;border:1px solid var(--line);border-radius:999px;padding:0 8px;margin:0 4px 4px 0;background:var(--soft)}
+.asset .meta{margin:0 0 5px;font-size:12.5px;color:var(--muted);display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.asset .badge{font-family:var(--mono);font-size:10.5px;border:1px solid rgba(78,106,28,.4);color:var(--moss-deep);background:rgba(78,106,28,.12);border-radius:999px;padding:0 8px}
+.asset .file{margin:0 0 5px;font-size:12.5px;color:var(--muted);word-break:break-all}
+.asset .tags{margin:0 0 5px}
+.asset .tag,.tag{display:inline-block;font-size:12px;border:1px solid var(--line-strong);border-radius:999px;padding:0 8px;margin:0 4px 4px 0;background:var(--paper)}
 .asset .desc{margin:0;font-size:13.5px}
-.asset .hit{margin:4px 0 0;font-size:12px;color:var(--accent)}
-.detail-preview{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:8px;margin:0 0 16px;text-align:center}
-.detail-preview img{max-width:100%;max-height:420px;display:inline-block}
-.detail-block{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px 18px;margin:0 0 14px}
-.detail-block h2{margin:0 0 8px;font-size:16px}
-.detail-block p{margin:.35em 0;white-space:pre-wrap;word-break:break-word}
+.asset .hit{margin:5px 0 0;font-size:12px;color:var(--moss-deep)}
+.detail-preview{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:12px;margin:0 0 16px;text-align:center;box-shadow:var(--shadow-hard)}
+.detail-preview img{max-width:100%;max-height:420px;display:inline-block;border-radius:10px}
+.detail-block{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:18px 22px;margin:0 0 16px;box-shadow:var(--shadow-hard)}
+.detail-block h2{margin:0 0 10px;font-size:20px}
+.detail-block p{margin:.4em 0;white-space:pre-wrap;word-break:break-word}
 .detail-block ul{margin:.2em 0;padding-left:1.4em}
-.path{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:2px 6px;border-radius:4px;word-break:break-all}
+.path{font:13px/1.6 var(--mono);background:var(--faint);padding:2px 7px;border-radius:6px;word-break:break-all}
 .fields .tags{margin:0}
 """
 
@@ -196,7 +225,8 @@ def _shell(title: str, body_html: str, script: str = "") -> str:
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         f"<title>{_esc(title)}</title>",
-        f"<style>{brainview.STYLE}{EXTRA_STYLE}{SUCAI_STYLE}</style>",
+        f'<link rel="icon" href="{theme.logo_data_uri()}">',
+        f"<style>{theme.css(False)}{brainview.STYLE}{EXTRA_STYLE}{SUCAI_STYLE}</style>",
         "</head>",
         "<body>",
         body_html,
@@ -274,6 +304,17 @@ def _log_count(home: Path) -> int:
     return total
 
 
+def brain_content_count(home: Path) -> int:
+    """大脑里已经攒下的内容条数（全部 Markdown 页）。"""
+    root = brain.folder(home)
+    if not root.is_dir():
+        return 0
+    try:
+        return sum(1 for path in root.rglob("*.md") if path.is_file())
+    except OSError:
+        return 0
+
+
 def brain_category_count(home: Path, title: str) -> int:
     """「我的大脑」总览里某一类的条数。"""
     if title == "素材库":
@@ -301,11 +342,11 @@ def unclassified_items(home: Path) -> list[dict[str, Any]]:
         address = artifact_address(artifact)
         if not address:
             continue
-        kind = artifact.kind or ("大脑页" if artifact.source == "大脑" else "交付物")
-        note = " · ".join(part for part in (artifact.stage, kind, artifact.date) if part)
+        kind = artifact.kind or ("大脑记录" if artifact.source == "大脑" else "交付物")
+        note = brainview.display_text(" · ".join(part for part in (artifact.stage, kind, artifact.date) if part))
         items.append(
             {
-                "标题": artifact.title,
+                "标题": brainview.display_text(artifact.title),
                 "说明": note,
                 "地址": address,
                 "阶段": artifact.stage,
@@ -317,16 +358,89 @@ def unclassified_items(home: Path) -> list[dict[str, Any]]:
     return items
 
 
+# 左菜单一级的固定顺序（票 64 定稿）：本体 → 大脑 → 创作台 → 项目。
+MENU_ORDER: tuple[str, ...] = ("本体", "大脑", "创作台", "项目")
+
+
+def creation_menu_items(home: Path) -> list[dict[str, Any]]:
+    """创作台的二级入口：对标账号、对标视频；有对标档案时才出现，不摆空菜单。"""
+    return creation.menu_items(home)
+
+
 def menu_blocks(home: Path, grouped: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """左菜单固定的四块：项目 / 关于我 / 我的大脑 / 全部产物（折叠）。"""
-    project_items: list[dict[str, Any]] = [
-        {"标题": "项目列表", "说明": "全部项目", "地址": "/projects"},
+    """左菜单：按定稿顺序拼出有内容的一级块与二级项。
+
+    一级块：本体 → 大脑 → 创作台 → 项目；不出现「全部产物」。
+    没有页面可进的块不显示（不建空菜单或占位页）；创作台的二级由后续票登记。
+    """
+    blocks: list[dict[str, Any]] = []
+
+    blocks.append(
+        {
+            "名称": "本体",
+            "说明": "我的设定与档案",
+            "地址": "/about",
+            "图标": "user",
+            "项": [
+                {
+                    "标题": "定位",
+                    "说明": "账号定位报告",
+                    "地址": "/about/dingwei",
+                }
+            ],
+        }
+    )
+
+    brain_items: list[dict[str, Any]] = [
+        {
+            "标题": "素材库",
+            "说明": f"{_sucai_count(home)} 条素材",
+            "地址": "/brain/sucai",
+            "条数": _sucai_count(home),
+        },
+        {
+            "标题": "知道的事",
+            "说明": f"{_domain_count(home, 'ziliao')} 条资料",
+            "地址": "/brain/list/ziliao",
+            "条数": _domain_count(home, "ziliao"),
+        },
     ]
+    brain_items.append(
+        {
+            "标题": "我的洞察",
+            "说明": f"{_domain_count(home, 'dongcha')} 条洞察",
+            "地址": "/brain/list/dongcha",
+            "条数": _domain_count(home, "dongcha"),
+        }
+    )
+    blocks.append(
+        {
+            "名称": "大脑",
+            "说明": "我的大脑",
+            "地址": "/brain",
+            "图标": "brain",
+            "项": brain_items,
+        }
+    )
+
+    creation_items = creation_menu_items(home)
+    if creation_items:
+        blocks.append(
+            {
+                "名称": "创作台",
+                "说明": "拿来干活、做决定",
+                "地址": "",
+                "图标": "desk",
+                "项": creation_items,
+            }
+        )
+
+    project_items: list[dict[str, Any]] = []
     for project in _projects(home):
-        note = " · ".join(part for part in (project.stage, project.updated) if part)
+        note = brainview.display_text(" · ".join(part for part in (project.stage, project.updated) if part))
         project_items.append(
             {
-                "标题": project.title,
+                "标题": brainview.display_text(project.title),
                 "说明": note,
                 "地址": project_address(project.serial),
                 "编号": project.serial,
@@ -334,40 +448,16 @@ def menu_blocks(home: Path, grouped: list[dict[str, Any]]) -> list[dict[str, Any
                 "更新": project.updated,
             }
         )
-
-    about_items: list[dict[str, Any]] = [
+    blocks.append(
         {
-            "标题": "关于我",
-            "说明": "画像 · 我的生意 · 我的品味 · 账号档案",
-            "地址": "/about",
+            "名称": "项目",
+            "说明": f"{len(project_items)} 个项目",
+            "地址": "/projects",
+            "图标": "folder",
+            "项": project_items,
         }
-    ]
-
-    brain_items: list[dict[str, Any]] = [
-        {"标题": "总览", "说明": "我的大脑总览", "地址": "/brain"},
-    ]
-    for title, description, address in BRAIN_CATEGORIES:
-        count = brain_category_count(home, title)
-        brain_items.append(
-            {
-                "标题": title,
-                "说明": f"{count} 条 · {description}",
-                "地址": address,
-                "条数": count,
-            }
-        )
-
-    return [
-        {"名称": "项目", "项": project_items},
-        {"名称": "关于我", "项": about_items},
-        {"名称": "我的大脑", "项": brain_items},
-        {
-            "名称": "全部产物",
-            "折叠": True,
-            "组": grouped,
-            "未归类": unclassified_items(home),
-        },
-    ]
+    )
+    return blocks
 
 
 # ---- 项目列表与项目页 ----
@@ -382,16 +472,15 @@ def render_projects(home: Path) -> str:
             updated = project.updated or project.created
             rows.append(
                 "<tr>"
-                f'<td class="title"><a href="{_esc(project_address(project.serial))}">{_esc(project.title)}</a>'
-                f'<span class="sum">编号 {_esc(project.serial)}</span></td>'
-                f"<td>{_esc(project.stage)}</td>"
+                f'<td class="title"><a href="{_esc(project_address(project.serial))}">{_esc(brainview.display_text(project.title))}</a></td>'
+                f"<td>{_esc(brainview.display_text(project.stage))}</td>"
                 f"<td>{_esc(updated or '—')}</td>"
                 "</tr>"
             )
         table = (
-            '<table><thead><tr><th>标题</th><th>阶段</th><th>更新日期</th></tr></thead><tbody>'
+            '<div class="table-wrap"><table><thead><tr><th>标题</th><th>阶段</th><th>更新日期</th></tr></thead><tbody>'
             + "".join(rows)
-            + "</tbody></table>"
+            + "</tbody></table></div>"
         )
         body = (
             '<div class="wrap"><div class="head"><h1>项目</h1><span class="crumb">全部项目</span></div>'
@@ -432,9 +521,9 @@ def render_project(home: Path, serial: str) -> str:
     grouped = xiangmu.聚合(home, project)
     current = xiangmu.STAGES.index(project.stage) if project.stage in xiangmu.STAGES else 0
 
-    meta_parts = [f"编号 {project.serial}", f"阶段 {project.stage}"]
+    meta_parts = [f"阶段 {brainview.display_text(project.stage)}"]
     if project.platform:
-        meta_parts.append(f"平台 {project.platform}")
+        meta_parts.append(f"平台 {brainview.display_text(project.platform)}")
     if project.updated:
         meta_parts.append(f"更新 {project.updated}")
 
@@ -451,9 +540,9 @@ def render_project(home: Path, serial: str) -> str:
             lines: list[str] = []
             for artifact in items:
                 address = artifact_address(artifact)
-                kind = artifact.kind or ("大脑页" if artifact.source == "大脑" else "交付物")
-                detail = " · ".join(part for part in (kind, artifact.date) if part)
-                title_html = _esc(artifact.title)
+                kind = artifact.kind or ("大脑记录" if artifact.source == "大脑" else "交付物")
+                detail = brainview.display_text(" · ".join(part for part in (kind, artifact.date) if part))
+                title_html = _esc(brainview.display_text(artifact.title))
                 if address:
                     title_html = f'<a href="{_esc(address)}">{title_html}</a>'
                 lines.append(f'<li>{title_html} <span class="meta">{_esc(detail)}</span></li>')
@@ -468,22 +557,23 @@ def render_project(home: Path, serial: str) -> str:
 
     timeline_block = ""
     if project.timeline:
-        timeline_items = "".join(f"<li>{_esc(entry)}</li>" for entry in project.timeline)
+        timeline_items = "".join(f"<li>{_esc(brainview.display_text(entry))}</li>" for entry in project.timeline)
         timeline_block = f'<section class="timeline"><h2>时间线</h2><ul>{timeline_items}</ul></section>'
 
     original_link = f'/brain/page/xiangmu/{brainview.encode_path(project.serial)}.md'
+    shown_title = brainview.display_text(project.title)
     body = (
         '<div class="wrap"><div class="head">'
-        f'<h1>{_esc(project.title)}</h1>'
+        f'<h1>{_esc(shown_title)}</h1>'
         f'<span class="crumb"><a class="btn" href="/projects">返回项目列表</a>'
-        f'<a class="btn" href="{_esc(original_link)}">项目原页</a></span></div>'
+        f'<a class="btn" href="{_esc(original_link)}">完整记录</a></span></div>'
         f'<p class="stats">{_esc(" · ".join(meta_parts))}</p>'
         f'<div class="next">{_esc(_next_step_hint(project, grouped))}</div>'
         + "".join(stage_blocks)
         + timeline_block
         + "</div>"
     )
-    return _shell(f"{project.title} · 项目", body)
+    return _shell(f"{shown_title} · 项目", body)
 
 
 # ---- 关于我汇总页 ----
@@ -504,36 +594,92 @@ def _read_about_page(home: Path, relative: str) -> dict[str, Any] | None:
         return None
 
 
-def render_about(home: Path) -> str:
-    """「关于我」汇总页：画像、我的生意、我的品味、账号档案四块拼一页，每块可点开原页。"""
-    blocks: list[str] = []
-    for name, relative, address in ABOUT_PAGES:
-        page = _read_about_page(home, relative)
-        path_label = f"brain/{relative}"
-        if page is None:
-            content = '<p class="none">还没有这一页。完成采访后，这里会出现。</p>'
-            link = ""
-        else:
-            body_text = str(page.get("正文", "")).strip()
-            if len(body_text) > ABOUT_EXCERPT_LIMIT:
-                body_text = body_text[:ABOUT_EXCERPT_LIMIT].rstrip() + "\n…（已截短，全文点开原页看）"
-            if body_text:
-                content = f"<article>{brainview.markdown(body_text)}</article>"
-            else:
-                content = '<p class="none">（这一页还没有正文，点开原页看看。）</p>'
-            link = f'<a class="btn" href="{_esc(address)}">打开原页</a>'
-        blocks.append(
-            '<section class="card about-block">'
-            f'<div class="section-head"><h2>{_esc(name)}</h2>{link}</div>'
-            f'<p class="meta"><code>{_esc(path_label)}</code></p>'
-            f"{content}</section>"
+DONGCHA_DETAIL_KEYS: tuple[str, ...] = ("类别", "日期", "规则", "项目", "对话", "来源", "写回")
+
+
+def render_dongcha(home: Path) -> str:
+    """「我的洞察」列表：一条洞察一张卡，点开看原话与说明；还没有时如实说空。"""
+    pages = brainview.list_pages(home, dongcha.DOMAIN)
+    items: list[str] = []
+    for record in pages:
+        relative = str(record.get("文件", ""))
+        try:
+            detail = brainview.read_page(home, dongcha.DOMAIN, relative)
+        except brainview.BrainViewError:
+            continue
+        fields = detail["字段"]
+        title = brainview.display_text(record.get("标题") or fields.get("标题") or relative)
+        quote = brainview.display_text(fields.get("原话") or "")
+        category = brainview.display_text(fields.get("类别") or "要求")
+        date = str(fields.get("日期") or "")
+        rule = brainview.display_text(fields.get("规则") or "单次")
+        href = f"/brain/page/{brainview.encode_path(dongcha.DOMAIN)}/{brainview.encode_path(relative)}"
+        chips = [f'<span class="dc-chip">{_esc(category)}</span>', f'<span class="dc-chip{" long" if rule == "长期规则" else ""}">{_esc(rule)}</span>']
+        if date:
+            chips.append(f'<span class="dc-chip">{_esc(date)}</span>')
+        project = str(fields.get("项目") or "")
+        if project:
+            chips.append(f'<span class="dc-chip">{_esc(brainview.display_text(f"项目 {project}"))}</span>')
+        quote_html = f'<p class="dc-quote">{_esc(quote)}</p>' if quote else ""
+        items.append(
+            '<article class="dc-item">'
+            f'<h2><a href="{_esc(href)}">{_esc(title)}</a></h2>'
+            f"{quote_html}"
+            f'<div class="dc-meta">{"".join(chips)}</div>'
+            "</article>"
         )
+    head = '<div class="head"><h1>我的洞察</h1><span class="crumb">大脑</span></div>'
+    if items:
+        body = (
+            f'<div class="wrap">{head}<p class="stats">共 {len(items)} 条洞察。</p>'
+            f'<div class="dc-list">{"".join(items)}</div></div>'
+        )
+    else:
+        body = (
+            f'<div class="wrap">{head}'
+            '<div class="card"><h2>还没有记下你的洞察</h2>'
+            '<p class="none">在对话里说出你的要求、判断或习惯，或者说一句「记住……」，这里就会替你记下来。</p>'
+            "</div></div>"
+        )
+    return _shell("我的洞察 · MMB 工作台", body)
+
+
+def render_dongcha_detail(home: Path, relpath: str) -> str:
+    """一条洞察的详情：原话、类别、规则、写回说明与时间线。只读、全部转义。"""
+    page = brainview.read_page(home, dongcha.DOMAIN, relpath)
+    fields = page["字段"]
+    title = brainview.display_text(page["标题"])
+    quote = brainview.display_text(fields.get("原话") or page["标题"])
+    chips: list[str] = []
+    for key in DONGCHA_DETAIL_KEYS:
+        value = brainview.display_text(fields.get(key) or "")
+        if not value:
+            continue
+        tone = " long" if key == "规则" and value == "长期规则" else ""
+        chips.append(f'<span class="dc-chip{tone}">{_esc(key)}：{_esc(value)}</span>')
+    timeline = [brainview.display_text(entry) for entry in page["时间线"]]
+    timeline_html = ""
+    if timeline:
+        entries = "".join(f"<li>{_esc(entry)}</li>" for entry in timeline)
+        timeline_html = f'<section class="timeline"><h2>时间线</h2><ul>{entries}</ul></section>'
     body = (
-        '<div class="wrap"><div class="head"><h1>关于我</h1><span class="crumb">画像 · 我的生意 · 我的品味 · 账号档案</span></div>'
-        + "".join(blocks)
-        + "</div>"
+        '<div class="wrap dc-detail">'
+        f'<div class="head"><a class="btn" href="/brain/list/dongcha">返回我的洞察</a><h1>{_esc(title)}</h1></div>'
+        f'<div class="dc-quote"><p class="meta">原话</p><blockquote>{_esc(quote)}</blockquote></div>'
+        f'<div class="dc-chips">{"".join(chips)}</div>'
+        f"{timeline_html}</div>"
     )
-    return _shell("关于我 · MMB 工作台", body)
+    return _shell(f"{title} · 我的洞察", body)
+
+
+def render_about(home: Path) -> str:
+    """「本体」页：六块设定从真实大脑读取，人形、成长三档、关系金线与卡片详情。"""
+    return benti.render_about(home)
+
+
+def render_dingwei(home: Path, version: str = "") -> str:
+    """本体 → 定位：读定位报告交付物并切换最新/历史版本；没有时给正式提示。"""
+    return benti.render_dingwei(home, version)
 
 
 # ---- 我的大脑总览页与素材库页 ----
@@ -542,8 +688,10 @@ def render_about(home: Path) -> str:
 def render_brain(home: Path) -> str:
     """「我的大脑」总览页：素材库、知道的事、对标库、工作日志，各带条数与入口。"""
     cards: list[str] = []
+    total = 0
     for title, description, address in BRAIN_CATEGORIES:
         count = brain_category_count(home, title)
+        total += count
         action = "打开素材库" if title == "素材库" else f"查看{title}"
         cards.append(
             '<section class="card">'
@@ -552,8 +700,15 @@ def render_brain(home: Path) -> str:
             f'<p><a class="btn" href="{_esc(address)}">{_esc(action)}</a></p>'
             "</section>"
         )
+    if total == 0:
+        cards.insert(
+            0,
+            '<div class="empty-state"><h2>大脑里还没有内容</h2>'
+            "<p>先完成采访，或在对话里整理素材、拆解对标，这里就会攒下你的记录。</p></div>",
+        )
     body = (
-        '<div class="wrap"><div class="head"><h1>我的大脑</h1><span class="crumb">~/.mmb/brain/</span></div>'
+        '<div class="wrap"><div class="head"><h1>我的大脑</h1><span class="crumb">素材、资料、对标与日志</span>'
+        '<a class="btn primary" href="/brain">打开大脑星图 →</a></div>'
         f'<div class="cards">{"".join(cards)}</div></div>'
     )
     return _shell("我的大脑 · MMB 工作台", body)
@@ -757,32 +912,37 @@ def _all_assets(home: Path) -> list[SucaiAsset]:
 
 def _option(value: str, label: str, current: str) -> str:
     selected = " selected" if value == current else ""
-    return f'<option value="{_esc(value)}"{selected}>{_esc(label)}</option>'
+    return f'<option value="{_esc(value)}"{selected}>{_esc(brainview.display_text(label))}</option>'
 
 
 def _asset_card(asset: SucaiAsset) -> str:
     detail = "/brain/sucai/" + brainview.encode_path(asset.identifier)
     filename = Path(asset.source).name if asset.source else ""
+    shown_title = brainview.display_text(asset.title)
+    shown_kind = brainview.display_text(asset.kind)
+    shown_spec = brainview.display_text(asset.spec)
+    shown_description = brainview.display_text(asset.description)
+    shown_filename = brainview.display_text(filename)
     if asset.preview:
-        thumb = f'<img src="{asset.preview}" alt="{_esc(asset.title)} 缩略图" loading="lazy">'
+        thumb = f'<img src="{asset.preview}" alt="{_esc(shown_title)} 缩略图" loading="lazy">'
     else:
-        glyph = asset.kind[:1] if asset.kind else "材"
+        glyph = shown_kind[:1] if shown_kind else "材"
         thumb = f'<span class="ph">{_esc(glyph)}</span>'
     tags_html = (
-        "".join(f'<span class="tag">{_esc(tag)}</span>' for tag in asset.tags)
+        "".join(f'<span class="tag">{_esc(brainview.display_text(tag))}</span>' for tag in asset.tags)
         if asset.tags
         else '<span class="none">（还没有标签）</span>'
     )
-    desc_html = _esc(asset.description) if asset.description else '<span class="none">（还没有描述）</span>'
-    file_html = f'<p class="file">{_esc(filename)}</p>' if filename else ""
+    desc_html = _esc(shown_description) if shown_description else '<span class="none">（还没有描述）</span>'
+    file_html = f'<p class="file">{_esc(shown_filename)}</p>' if shown_filename else ""
     matched_html = f'<p class="hit">命中：{_esc("、".join(asset.matched))}</p>' if asset.matched else ""
     return (
         f'<article class="asset" data-kind="{_esc(asset.kind)}" data-date="{_esc(asset.date)}" '
         f'data-id="{_esc(asset.identifier)}">'
-        f'<a class="thumb" href="{_esc(detail)}" aria-label="{_esc(asset.title)}">{thumb}</a>'
+        f'<a class="thumb" href="{_esc(detail)}" aria-label="{_esc(shown_title)}">{thumb}</a>'
         '<div class="info">'
-        f'<h3><a href="{_esc(detail)}">{_esc(asset.title)}</a></h3>'
-        f'<p class="meta"><span class="badge">{_esc(asset.kind)}</span><span>{_esc(asset.spec)}</span>'
+        f'<h3><a href="{_esc(detail)}">{_esc(shown_title)}</a></h3>'
+        f'<p class="meta"><span class="badge">{_esc(shown_kind)}</span><span>{_esc(shown_spec)}</span>'
         f'<span>日期：{_esc(asset.date or "—")}</span></p>'
         f"{file_html}"
         f'<p class="tags">{tags_html}</p>'
@@ -879,7 +1039,7 @@ def render_sucai(home: Path, query: str = "", kind: str = "", tag: str = "", dat
         empty_html = f'<p class="empty" id="no-match">{empty_text}</p>'
     body = (
         '<div class="wrap"><div class="head"><h1>素材库</h1>'
-        '<span class="crumb"><a class="btn" href="/brain">返回我的大脑</a> · 大脑记录 / sucai</span></div>'
+        '<span class="crumb"><a class="btn" href="/brain">返回我的大脑</a> · 大脑记录</span></div>'
         f'<p class="stats">{_esc(stats)}</p>'
         f"{form_html}{assets_html}{empty_html}</div>"
     )
@@ -911,7 +1071,7 @@ def _text_file_text(folder: Path) -> str:
 
 
 def _prose(lines: Sequence[str], empty_text: str) -> str:
-    cleaned = [line for line in lines if line.strip()]
+    cleaned = [brainview.display_text(line) for line in lines if line.strip()]
     if not cleaned:
         return f'<p class="none">{_esc(empty_text)}</p>'
     return "".join(f"<p>{_esc(line)}</p>" for line in cleaned)
@@ -953,7 +1113,7 @@ def render_sucai_detail(home: Path, identifier: str) -> str:
             text_lines = text_content.splitlines()
 
     tags_html = (
-        "".join(f'<span class="tag">{_esc(tag)}</span>' for tag in asset.tags)
+        "".join(f'<span class="tag">{_esc(brainview.display_text(tag))}</span>' for tag in asset.tags)
         if asset.tags
         else '<span class="none">（还没有标签）</span>'
     )
@@ -968,17 +1128,17 @@ def render_sucai_detail(home: Path, identifier: str) -> str:
         info_rows.append(("位置", asset.location))
     if asset.modified:
         info_rows.append(("修改日期", asset.modified))
-    summary = brain.read_field(page_path, "摘要") or ""
+    summary = brainview.display_text(brain.read_field(page_path, "摘要") or "")
     if summary:
         info_rows.append(("摘要", summary))
     updated = brain.read_field(page_path, "更新") or ""
     if updated:
         info_rows.append(("更新", updated))
     field_parts = [
-        f"<div><dt>类型</dt><dd>{_esc(asset.kind)}</dd></div>",
-        f"<div><dt>时长/尺寸</dt><dd>{_esc(asset.spec)}</dd></div>",
+        f"<div><dt>类型</dt><dd>{_esc(brainview.display_text(asset.kind))}</dd></div>",
+        f"<div><dt>时长/尺寸</dt><dd>{_esc(brainview.display_text(asset.spec))}</dd></div>",
         f"<div><dt>日期</dt><dd>{_esc(asset.date or '—')}</dd></div>",
-        f'<div><dt>原文件路径</dt><dd><code class="path">{_esc(asset.source or "（未知）")}</code></dd></div>',
+        f'<div><dt>原素材</dt><dd><code class="path">{_esc(brainview.display_text(asset.source or "（未知）"))}</code></dd></div>',
         f'<div><dt>标签</dt><dd class="tags">{tags_html}</dd></div>',
     ]
     field_parts += [f"<div><dt>{_esc(key)}</dt><dd>{_esc(value)}</dd></div>" for key, value in info_rows]
@@ -1014,19 +1174,45 @@ def render_sucai_detail(home: Path, identifier: str) -> str:
             f'<section class="detail-block"><h2>时间线</h2><ul>{timeline_items}</ul></section>'
         )
     preview_html = (
-        f'<div class="detail-preview"><img src="{asset.preview}" alt="{_esc(asset.title)} 预览"></div>'
+        f'<div class="detail-preview"><img src="{asset.preview}" alt="{_esc(brainview.display_text(asset.title))} 预览"></div>'
         if asset.preview
         else ""
     )
     original_link = "/brain/page/sucai/" + brainview.encode_path(asset.identifier) + "/main.md"
+    shown_title = brainview.display_text(asset.title)
     body = (
         '<div class="wrap"><div class="head">'
-        f"<h1>{_esc(asset.title)}</h1>"
+        f"<h1>{_esc(shown_title)}</h1>"
         '<span class="crumb"><a class="btn" href="/brain/sucai">返回素材库</a> '
-        f'<a class="btn" href="{_esc(original_link)}">素材原页</a></span></div>'
-        f'<p class="stats">{_esc(asset.kind)} · {_esc(asset.spec)} · 日期：{_esc(asset.date or "—")}</p>'
+        f'<a class="btn" href="{_esc(original_link)}">打开记录</a></span></div>'
+        f'<p class="stats">{_esc(brainview.display_text(asset.kind))} · {_esc(brainview.display_text(asset.spec))} · 日期：{_esc(asset.date or "—")}</p>'
         f"{preview_html}{fields_html}"
         + "".join(blocks)
         + "</div>"
     )
-    return _shell(f"{asset.title} · 素材库", body)
+    return _shell(f"{shown_title} · 素材库", body)
+
+
+# ---- 出错时的正式页面：400 / 403 / 404 / 500 ----
+
+
+ERROR_TITLES: dict[int, str] = {
+    400: "地址不对",
+    403: "这里不能打开",
+    404: "没有找到内容",
+    500: "暂时打不开",
+}
+
+
+def render_error(status: int, message: str) -> str:
+    """服务端出错时的正式页面：说清怎么了，并给一个回工作台的入口。只读、自包含。"""
+    title = ERROR_TITLES.get(status, "暂时打不开")
+    body = (
+        '<div class="wrap"><section class="error-page">'
+        '<p class="eyebrow">工作台</p>'
+        f"<h1>{_esc(title)}</h1>"
+        f'<p class="error-msg">{_esc(message or "请从工作台菜单重新进入。")}</p>'
+        '<p><a class="btn" href="/">回到工作台</a></p>'
+        "</section></div>"
+    )
+    return _shell(f"{title} · 工作台", body)

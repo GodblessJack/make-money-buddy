@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from . import brain, deliverable, zhuizigao
+from . import brain, deliverable, theme, zhuizigao
 from .links import show
 from .usage import entry_command
 
@@ -243,7 +243,6 @@ def boot_script(source: Source, page_version: int, skill: Path) -> str:
         "scriptVersion": source.version,
         "stage": source.stage or "没标阶段",
         "source": f"导入自{source.serial}《{source.title[:TITLE_LIMIT]}》第 {source.version} 版 · {source.stage or '没标阶段'}",
-        "sourcePath": show(source.path),
         "missing": missing,
     }
     packed = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
@@ -255,7 +254,8 @@ def render(skill: Path, source: Source, page_version: int) -> str:
     template, style, app = page_files(skill)
     title = f"提词器：{source.title[:TITLE_LIMIT]}（第 {source.version} 版）"
     html = template.replace("{{TITLE}}", escape(title, quote=True))
-    html = html.replace("{{STYLE}}", style)
+    html = html.replace("{{LOGO}}", theme.logo_data_uri())
+    html = html.replace("{{STYLE}}", theme.css(True) + "\n" + style)
     html = html.replace("{{RUNTIME}}", script_tags(skill))
     html = html.replace("{{BOOT}}", boot_script(source, page_version, skill))
     html = html.replace("{{APP}}", app)

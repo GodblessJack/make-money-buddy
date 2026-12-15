@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brain, feishu, scan
+from . import brain, feishu, positioning, scan
 from .links import show
 from .manifest import published
 from .text import flatten
@@ -419,10 +419,10 @@ def compile_brain(
     platform = platform_of(homepage)
     if platform:
         fields["平台"] = platform
-        bullets.insert(0, f"平台：{platform}（从主页认出来的）")
+        bullets.insert(0, f"平台：{platform}（从账号地址认出来的）")
         if "://" not in homepage:
-            fields["主页"] = f"{homepage}（没给主页链接）"
-            bullets = [f"主页：{fields['主页']}" if bullet.startswith("主页：") else bullet for bullet in bullets]
+            fields["主页"] = f"{homepage}（没给账号链接）"
+            bullets = [f"账号地址：{fields['主页']}" if bullet.startswith("主页：") else bullet for bullet in bullets]
 
     # 自我介绍既是口播的开场，也是 MMB 对定位的理解：账号档案里也放一份。
     intro = next(
@@ -444,7 +444,7 @@ def compile_brain(
         if question.page == "账号档案"
     ]
     if not platform:
-        unanswered.insert(0, "平台（主页没答，初始化时认不出来，以后问会员补上）")
+        unanswered.insert(0, "平台（没答账号地址，初始化时认不出来，以后问会员补上）")
     if not intro:
         unanswered.append("定位（自我介绍跳过了，以后写稿时补）")
 
@@ -805,8 +805,11 @@ def gap_report(home: Path) -> str:
     return "\n".join(lines)
 
 
-def read_material(home: Path, material_path: str) -> str:
-    """先读会员交来的材料（本地文档/文件夹 + 大脑已有的飞书资料），能看出的先写进本体两页并标「待确认」，看不出的列缺口。"""
+def read_material(home: Path, material_path: str, *, include_gaps: bool = True) -> str:
+    """先读会员交来的材料（本地文档/文件夹 + 大脑已有的飞书资料），能看出的先写进本体两页并标「待确认」，看不出的列缺口。
+
+    会员已经自己写好的栏目一个字也不改：看出来的值只在那一栏还没有真值时才写进去。
+    """
     brain.make_skeleton(home)
     target = Path(material_path).expanduser()
     if not target.exists():
@@ -836,11 +839,26 @@ def read_material(home: Path, material_path: str) -> str:
             seen.add((domain, field))
             extracted.append((domain, field, value))
 
+    root = brain.folder(home)
+    page_of = {
+        "shengyi": root / brain.SHENGYI_PAGE,
+        "pinwei": root / brain.PINWEI_PAGE,
+        "zhanghao": root / brain.ACCOUNT_PAGE,
+        "user": root / "USER.md",
+    }
     written_lines: list[str] = []
+    kept_lines: list[str] = []
     for domain, field, value in extracted:
+        target_page = page_of.get(domain)
+        if target_page is not None and _field_has_value(target_page, field):
+            kept_lines.append(f"  - {field}：会员已经写过，原样保留")
+            continue
         tagged = value if "待确认" in value else f"{value}（待确认，来自材料）"
-        page_path = brain.correct(home, domain, field, tagged, note="先读材料")
-        written_lines.append(f"  - {field} → {tagged}（{show(page_path)}）")
+        try:
+            written_page = brain.correct(home, domain, field, tagged, note="先读材料")
+        except brain.BrainError as error:
+            raise InterviewError(str(error)) from error
+        written_lines.append(f"  - {field} → {tagged}（{show(written_page)}）")
 
     lines = [f"MMB 采访：先读了 {len(docs)} 份材料。"]
     if written_lines:
@@ -848,9 +866,12 @@ def read_material(home: Path, material_path: str) -> str:
             f"看出来的 {len(written_lines)} 项已经先写进大脑对应页并标了「待确认」：",
             *written_lines,
         ]
-    else:
+    if kept_lines:
+        lines += ["会员已经写过的栏目不改写，原样保留：", *kept_lines]
+    if not written_lines and not kept_lines:
         lines.append("这批材料里没有直接写明「卖什么 / 卖给谁 / 口头禅」这类条目，已按原文留档，下面按缺口逐条确认。")
-    lines += ["", gap_report(home)]
+    if include_gaps:
+        lines += ["", gap_report(home)]
     return "\n".join(lines)
 
 
@@ -873,6 +894,97 @@ def fill_gap(home: Path, name: str, value: str) -> str:
     remaining = missing_gaps(home)
     tail = f"还缺 {len(remaining)} 样，下一项是「{remaining[0][0]}」。" if remaining else "核心缺口已经全部补齐。"
     return f"已补上「{clean_name}」并写回 {show(page_path)}。{tail}"
+
+
+# ---- 票 75：定位规划深度模式与定位报告 ----
+
+
+def _current_block(path: Path, limit: int = 900) -> str:
+    if not path.is_file():
+        return "（还没有内容）"
+    body = brain.current_truth(path, limit).strip()
+    return body or "（还没有内容）"
+
+
+def positioning_brief(home: Path, material_path: str = "") -> str:
+    """定位规划深度模式的起点：读本体与会员给的材料、摆出当前要问的一个缺口与做法。"""
+    if not brain.initialized(home):
+        raise InterviewError(
+            "这位会员还没做过初始化，还没有本体可读。先不带参数运行一次本脚本完成初始化，再来做定位规划。"
+        )
+    root = brain.folder(home)
+    pages: tuple[tuple[str, Path], ...] = (
+        ("画像", root / "USER.md"),
+        ("人设", root / "SOUL.md"),
+        ("我的生意", root / brain.SHENGYI_PAGE),
+        ("我的品味", root / brain.PINWEI_PAGE),
+        ("账号档案", root / brain.ACCOUNT_PAGE),
+    )
+    lines = [
+        "MMB 采访 · 定位规划（深度模式）",
+        "",
+        "先读大脑里的会员本体（只读，不改写会员已经写好的内容）：",
+    ]
+    for label, path in pages:
+        lines.append(f"【{label}】{show(path)}")
+        lines.append(_current_block(path))
+        lines.append("")
+    ziliao_dir = root / "ziliao"
+    docs = sorted(ziliao_dir.glob("*.md")) if ziliao_dir.is_dir() else []
+    if docs:
+        lines.append(f"大脑里已有的资料（brain/ziliao/，{len(docs)} 份）：")
+        for page_path in docs:
+            body = _current_block(page_path, 400)
+            lines.append(f"- {page_path.stem}：{body}")
+        lines.append("")
+    else:
+        lines.append("大脑里已有的资料（brain/ziliao/）：还没有。会员给了文档、飞书链接或本地材料，直接读，不再追问同不同意。")
+        lines.append("")
+    if material_path:
+        report = read_material(home, material_path, include_gaps=False)
+        lines += ["这次读的材料：", report, ""]
+
+    gaps = missing_gaps(home)
+    if gaps:
+        name, domain, guess = gaps[0]
+        domain_labels = {"shengyi": "我的生意", "pinwei": "我的品味", "zhanghao": "账号档案", "user": "画像"}
+        lines += [
+            "当前要问的缺口（一次只问这一个，不把整张缺口表甩给会员，也不让会员填表或填问卷）：",
+            f"  缺口：{name}（记进「{domain_labels.get(domain, domain)}」）",
+            f"  AI 猜的答案：{guess}",
+            f"  问法与推荐答案照 positioning-guide.md；会员点头就用猜的答案，改就用会员原话，记下后运行：",
+            f'    python3 <本 skill 的目录>/scripts/caifang.py --fill-gap "{name}" "<回答>"',
+            f"  补完还缺 {len(gaps) - 1} 样；再运行 --定位 会摆出下一个。",
+            "",
+        ]
+    else:
+        lines += ["核心缺口已经补齐，可以进入候选赛道、调研与写定位报告主稿。", ""]
+
+    lines += [
+        positioning.history_summary(home),
+        "",
+        "接下来怎么做（细则看 references/positioning-guide.md；题库与访谈提纲看 references/positioning-question-bank.md，只给你当追问路线，不给会员看或填写）：",
+        "1. 先读本体与会员给的材料；材料里能看出的先记进本体并标「待确认」，会员已经写过的不改写。",
+        "2. 一次只问一个缺口，每题带推荐答案；用 --fill-gap 写回。",
+        "3. 联网查赛道前景与推荐对标产品（有联网工具就直接查）：每条结论写清来源与日期，例如「……。来源：……；日期：2026-12-15」；查不到就写「数据不足」，不编数字。",
+        "4. 写一份 UTF-8 的 Markdown 定位主稿，十节写齐：优势分析、推荐赛道（至少 3 条，一条写「- 优先：赛道名——理由」，其余写「- 备选：……」）、赛道前景、推荐对标产品、需补充能力、运营主理分析、一句话定位、定位句（再写一行「- 目标人群：……」）、内容支柱（至少 3 条）、90 天验证方案。",
+        "5. 运行本脚本 --定位报告 主稿.md：脚本校验十节与调研来源/日期，渲染「定位报告」交付物（同一份定位编号不变、版本递增，旧版不动），把定位句、一句话定位、赛道、目标人群、内容支柱回写我的生意与账号档案，并记工作日志。",
+        "6. 完成跟会员说一句：定位报告做好了，工作台左边菜单「本体 → 定位」能看最新版，历史版本能切换。",
+    ]
+    return "\n".join(lines)
+
+
+def positioning_save_command(home: Path, raw_path: str) -> str:
+    """校验定位主稿并生成定位报告交付物、回写本体与账号档案、记工作日志。"""
+    if not brain.initialized(home):
+        raise InterviewError(
+            "这位会员还没做过初始化，还没有我的生意与账号档案可回写。先完成初始化，再来生成定位报告。"
+        )
+    try:
+        saved = positioning.save_positioning(home, Path(raw_path).expanduser())
+    except positioning.PositioningError as error:
+        raise InterviewError(str(error)) from error
+    return positioning.saved_text(saved)
 
 
 def record_correction(home: Path, target: str, value: str, *, long_term: bool = False) -> str:
@@ -899,7 +1011,22 @@ def record_correction(home: Path, target: str, value: str, *, long_term: bool = 
     is_long_term = long_term or LONG_TERM_PATTERN.search(clean_value) is not None
     page_path = brain.correct(home, domain, field, clean_value, long_term=is_long_term)
     scope = "已按长期规则升级写回" if is_long_term else "已立刻写回（单次纠偏，不反问）"
-    return f"{scope}：{show(page_path)}（{field} → {clean_value}）。"
+    note = f"{scope}：{show(page_path)}（{field} → {clean_value}）。"
+    from . import dongcha  # 纠偏同时记进「我的洞察」：一条一页，不新增流程
+
+    try:
+        insight = dongcha.record(
+            home,
+            clean_value,
+            category="要求" if is_long_term else "判断",
+            conversation="对话纠偏",
+            long_term=is_long_term,
+            already_written=f"{domain}.{field}",
+        )
+        note += f" 已记进「我的洞察」第 {insight.serial} 条。"
+    except (dongcha.DongchaError, OSError) as error:
+        note += f"（「我的洞察」没记上：{error}）"
+    return note
 
 
 def analyze_style_command(home: Path) -> str:
@@ -945,6 +1072,8 @@ USAGE = (
     "      python3 caifang.py --fill-gap 项名 \"回答\"        补上一条缺口，写回大脑对应页\n"
     "      python3 caifang.py --correct 域.字段 \"新值\"      当场纠偏立刻写回不反问（配 --long-term 升级为长期规则）\n"
     "      python3 caifang.py --analyze-style               从历史逐字稿与素材转写统计口吻特征，写进我的品味页\n"
+    "      python3 caifang.py --定位 [--材料 路径]            定位规划深度模式：读本体与材料，摆出当前要问的一个缺口\n"
+    "      python3 caifang.py --定位报告 主稿.md              校验定位主稿，生成「定位报告」交付物并回写我的生意与账号档案\n"
     "      python3 caifang.py feishu \"链接或一段话\"          会员的回答里有飞书链接：经飞书官方的 lark CLI 读进大脑的「资料」\n"
     "      python3 caifang.py feishu --sync                 把读过的飞书资料全部重读一遍\n"
     "\n"
@@ -971,6 +1100,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--correct", nargs=2, metavar=("域.字段", "新值"), help="纠偏写回大脑对应页，不反问")
     parser.add_argument("--long-term", action="store_true", help="跟 --correct 一起用：升级写入长期规则")
     parser.add_argument("--analyze-style", action="store_true", help="从历史逐字稿与素材转写统计口吻特征，写进我的品味页")
+    parser.add_argument("--定位", dest="positioning", action="store_true", help="定位规划深度模式：读本体与材料，摆出当前要问的一个缺口")
+    parser.add_argument("--材料", dest="material", metavar="路径", help="跟 --定位 一起用：先读会员给的材料（文件或文件夹）")
+    parser.add_argument("--定位报告", dest="positioning_report", metavar="主稿.md", help="校验并生成定位报告，回写我的生意与账号档案")
     parser.add_argument("--sync", action="store_true", help="跟 feishu 一起用：把读过的飞书资料全部重读一遍")
     parser.add_argument("command", nargs="?", choices=("feishu",), metavar="子命令", help="feishu：读会员发来的飞书文档")
     parser.add_argument("text", nargs="*", metavar="链接或一段话", help="feishu 后面跟：飞书链接，或夹着链接的一段话")
@@ -992,6 +1124,14 @@ def carry_out(args: argparse.Namespace, repo: Path, home: Path, questions: list[
     """把这一次运行做完，返回要说给 agent 的话。"""
     if args.sync:
         raise InterviewError("--sync 要跟 feishu 一起用：python3 caifang.py feishu --sync。")
+    if args.material and not args.positioning:
+        raise InterviewError("--材料 只跟 --定位 一起用：python3 caifang.py --定位 --材料 路径。")
+    if args.positioning and args.positioning_report is not None:
+        raise InterviewError("--定位（开始深度模式）与 --定位报告（保存主稿）一次只做一件：先 --定位，写好主稿后再 --定位报告。")
+    if args.positioning:
+        return positioning_brief(home, args.material or "")
+    if args.positioning_report is not None:
+        return positioning_save_command(home, args.positioning_report)
     if args.read_material is not None:
         return read_material(home, args.read_material)
     if args.gaps:
@@ -1038,6 +1178,9 @@ def feishu_command(home: Path, args: argparse.Namespace) -> tuple[int, str]:
         or args.fill_gap is not None
         or args.correct is not None
         or args.analyze_style
+        or args.positioning
+        or args.material
+        or args.positioning_report is not None
     ):
         raise InterviewError("「feishu」只管读飞书资料：后面跟飞书链接或一段话，或者只加 --sync；别的选项不跟它一起用。")
     said = " ".join(args.text).strip()

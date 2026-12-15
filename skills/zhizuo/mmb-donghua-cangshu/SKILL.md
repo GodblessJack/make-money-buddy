@@ -50,13 +50,13 @@ python3 <本skill目录>/scripts/cangshu_build_picker.py \
 会员选完粘回指令：
 
 ```
-[MMB-苍述·选择]
+[MMB-动画·画风]
 主题: dark
 品牌字墙: 开
 品牌字: Make Money Buddy
 口播素材: /path/to/koubo.mp4
 补充要求: ...
-[MMB-苍述·结束]
+[MMB-动画·画风结束]
 ```
 
 ## 第三步：排段写 `plan.json` 并过机械校验
@@ -124,3 +124,13 @@ python3 <本skill目录>/scripts/render_cangshu.py <工程>/plan.json --out <工
 - **成片出来后顺口问一句**：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书 `/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
 - **不越界**：不做口播精剪（那是 `/mmb-jianji-koubo`）、不做封面图（那是三个封面 skill）。
 - `plan_check.py` 有「必须改」或 `qa/report.txt` 没过，不说「做好了」。
+
+## 我的洞察（随时记一条）
+
+对话里听到会员明确的要求、判断、习惯、偏好或禁忌（包括他说「记住……」），当场记一条，不问要不要记：
+
+`python3 <本 skill 的目录>/scripts/dongcha.py add "<会员的原话>" --类别 要求 --对话 "<在哪次对话或哪件事里说的>"`
+
+- 类别写「要求 / 判断 / 偏好 / 禁忌 / 言传身教」；项目确定时再加 `--项目 <项目编号>`。
+- 会员说「以后 / 永远 / 都这样 / 每次」是长期规则：加 `--长期`（脚本也会自动识别这些词）；知道该改本体哪一栏就带 `--写回 <域.栏目>`（如 `pinwei.语气`、`shengyi.卖什么`、`zhanghao.定位`、`user.偏好`），没带也会按内容落到对应本体页。
+- 会员要你翻历史对话里说过的话：运行 `python3 <本 skill 的目录>/scripts/dongcha.py scan`——只读这台电脑上 Claude Code 与 Codex 的会话记录、只看会员自己说的话，内容只留在这台电脑。

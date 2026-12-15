@@ -50,7 +50,7 @@ python3 <本skill目录>/scripts/build_picker_openfilm.py \
 会员选完粘回指令：
 
 ```
-[MMB-OpenFilm·选择]
+[MMB-动画·长片]
 风格: paper
 风格名: 纸白知识卡
 画幅: 1080x1920
@@ -58,7 +58,7 @@ python3 <本skill目录>/scripts/build_picker_openfilm.py \
 真人素材: /path/to/koubo.mp4
 垫乐: /path/to/bgm.mp3
 补充要求: ...
-[MMB-OpenFilm·结束]
+[MMB-动画·长片结束]
 ```
 
 ## 第三步：写分镜稿 `board.json` 并过机械校验
@@ -142,3 +142,13 @@ python3 <本skill目录>/scripts/preflight_openfilm.py --log "给<会员>渲染�
 - 不把字幕画进页面，不用 `transition` / `@keyframes` 驱动页面（只能由宿主调 `frame(t)`）。
 - 不手改生成物；改 `board.json` 后重新组装。
 - 不调用苍述版或 HyperFrames 版的任何模板与脚本；三个版本互不借文件。
+
+## 我的洞察（随时记一条）
+
+对话里听到会员明确的要求、判断、习惯、偏好或禁忌（包括他说「记住……」），当场记一条，不问要不要记：
+
+`python3 <本 skill 的目录>/scripts/dongcha.py add "<会员的原话>" --类别 要求 --对话 "<在哪次对话或哪件事里说的>"`
+
+- 类别写「要求 / 判断 / 偏好 / 禁忌 / 言传身教」；项目确定时再加 `--项目 <项目编号>`。
+- 会员说「以后 / 永远 / 都这样 / 每次」是长期规则：加 `--长期`（脚本也会自动识别这些词）；知道该改本体哪一栏就带 `--写回 <域.栏目>`（如 `pinwei.语气`、`shengyi.卖什么`、`zhanghao.定位`、`user.偏好`），没带也会按内容落到对应本体页。
+- 会员要你翻历史对话里说过的话：运行 `python3 <本 skill 的目录>/scripts/dongcha.py scan`——只读这台电脑上 Claude Code 与 Codex 的会话记录、只看会员自己说的话，内容只留在这台电脑。

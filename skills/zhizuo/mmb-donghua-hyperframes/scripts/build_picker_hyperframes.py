@@ -61,6 +61,15 @@ def clean_text(value: Any) -> str:
     return URL_RE.sub("", str(value))
 
 
+def clean_member_text(value: Any) -> str:
+    """会员可见文字里不出现内部引擎名；模板原名保留在索引与命令里。"""
+    text = clean_text(value)
+    text = text.replace("HyperFrames Prompt Template", "提示词模板")
+    for word in ("HyperFrames", "OpenFilm", "苍述"):
+        text = text.replace(word, "动画")
+    return text
+
+
 def load_index(path: Path) -> dict[str, dict[str, Any]]:
     recs: dict[str, dict[str, Any]] = {}
     with path.open(encoding="utf-8") as fh:
@@ -143,6 +152,27 @@ def next_id_and_version(home: Path, item_id: str | None, version: int | None) ->
     return item_id, version
 
 
+
+def _theme_assets() -> tuple[str, str]:
+    """取共享设计系统的内联样式与 logo（找不到仓库时返回空串，页面仍可用）。"""
+    repo = find_repo(Path(__file__).resolve())
+    if repo is not None:
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        try:
+            from mmb import theme
+
+            return theme.css(True), theme.logo_data_uri()
+        except Exception:  # noqa: BLE001
+            pass
+    return "", ""
+
+
+def _fill_theme(page: str) -> str:
+    css, logo = _theme_assets()
+    return page.replace("__THEME__", css).replace("__LOGO__", logo)
+
+
 def render_html(
     cards: list[dict[str, Any]],
     ctx: dict[str, Any],
@@ -158,7 +188,7 @@ def render_html(
         "instrTmpl": INSTR_TMPL,
     }
     encoded = json.dumps(payload, ensure_ascii=False).replace("</", "<\\/")
-    return PAGE.replace("__DATA__", encoded)
+    return _fill_theme(PAGE).replace("__DATA__", encoded)
 
 
 def build_cards(
@@ -195,17 +225,18 @@ def build_cards(
         cards.append(
             {
                 "id": raw["id"],
-                "source": clean_text(raw.get("source", "")),
-                "title": clean_text(raw.get("title", raw["id"])),
-                "category": clean_text(raw.get("category", "")),
+                "source": clean_member_text(raw.get("source", "")),
+                "official": "HyperFrames" in str(raw.get("source", "")),
+                "title": clean_member_text(raw.get("title", raw["id"])),
+                "category": clean_member_text(raw.get("category", "")),
                 "w": raw.get("w"),
                 "h": raw.get("h"),
                 "seconds": raw.get("seconds"),
-                "blurb": clean_text(raw.get("blurb", "")),
-                "about": clean_text(raw.get("about", "")),
+                "blurb": clean_member_text(raw.get("blurb", "")),
+                "about": clean_member_text(raw.get("about", "")),
                 "code": bool(raw.get("code")),
                 "usable": raw.get("usable"),
-                "note": clean_text(raw.get("note", "")),
+                "note": clean_member_text(raw.get("note", "")),
                 "recommended": rank == 0,
                 "poster_ref": poster_ref,
                 "video_ref": video_ref,
@@ -322,66 +353,85 @@ PAGE = r"""<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="__LOGO__">
 <title>动画 · 选一个方向</title>
 <style>
- :root{--bg:#0e0f12;--panel:#17191f;--line:#262a33;--fg:#e8eaee;--mut:#9aa1ae;--ac:#ff7a1a;--bl:#2f6fed;--ok:#3ba55d}
- *{box-sizing:border-box;margin:0;padding:0}
- body{background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;padding-bottom:90px}
- header{position:sticky;top:0;z-index:10;background:rgba(14,15,18,.94);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);padding:16px 20px}
- h1{font-size:17px;margin-bottom:4px}
- .req{color:var(--mut);font-size:13px}
- .req b{color:var(--fg);font-weight:600}
- .brand{color:var(--mut);font-size:12px;margin-top:4px}
- .legend{display:flex;gap:14px;margin-top:10px;font-size:12px;color:var(--mut);flex-wrap:wrap}
- .legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
- .libnote{margin-top:6px;font-size:12px;color:var(--mut)}
- .l1 i{background:var(--ac)} .l2 i{background:#d4a72c} .l3 i{background:var(--ok)}
- #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;padding:20px;max-width:1500px;margin:0 auto}
- .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:pointer;transition:border-color .15s,transform .15s;position:relative;text-align:left;color:inherit;font:inherit;width:100%}
- .card:hover,.card:focus-visible{border-color:var(--ac);outline:none;transform:translateY(-2px)}
- .card.rec{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac) inset}
- .thumb{position:relative;aspect-ratio:9/16;background:#090a0d;overflow:hidden}
- .thumb.land{aspect-ratio:16/9}
- .thumb.sq{aspect-ratio:1/1}
- .thumb img,.thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
- .thumb video{opacity:0;transition:opacity .2s}
- .thumb.nomedia{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;text-align:center;background:linear-gradient(145deg,#1d2230 0%,#12141c 100%)}
- .thumb.nomedia .ph-cat{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#ff9d52;margin-bottom:8px}
- .thumb.nomedia .ph-title{font-size:15px;font-weight:700;color:#eef1f6;line-height:1.35}
- .thumb.nomedia .ph-spec{margin-top:10px;font-size:12px;color:var(--mut)}
- .badge{position:absolute;left:6px;top:6px;font-size:11px;padding:2px 7px;border-radius:6px;font-weight:600;z-index:2}
- .badge.rec{background:var(--ac);color:#000}
- .badge.src{left:auto;right:6px;background:rgba(0,0,0,.7);color:#cfd4dc;font-weight:500}
- .badge.src.awesome{background:rgba(59,165,93,.9);color:#fff}
- .badge.src.spec{background:rgba(212,167,44,.92);color:#111}
- .info{padding:10px 12px 12px}
- .name{font-size:13.5px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
- .meta{color:var(--mut);font-size:12px;margin-top:4px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
- .sheet{position:fixed;inset:auto 0 0 0;max-height:84vh;overflow:auto;background:var(--panel);border-top:2px solid var(--ac);padding:18px 20px 24px;z-index:30;display:none;box-shadow:0 -12px 32px rgba(0,0,0,.5)}
- .sheet.show{display:block}
- .sheet h2{font-size:16px;margin-bottom:2px}
- .sheet .sub{color:var(--mut);font-size:12px;margin-bottom:10px}
- .about{background:#0b0c0f;border:1px solid var(--line);border-radius:8px;padding:10px 12px;font-size:13px;color:#cfd4de;white-space:pre-wrap;margin-bottom:14px;max-height:180px;overflow:auto}
- label{display:block;font-size:12px;color:var(--mut);margin:10px 0 4px}
- input[type=text],textarea{width:100%;background:#0b0c0f;border:1px solid var(--line);color:var(--fg);border-radius:8px;padding:8px 10px;font:inherit}
- textarea{min-height:86px;resize:vertical}
- .row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
- .btn{background:var(--ac);color:#000;border:none;border-radius:8px;padding:9px 18px;font-weight:700;cursor:pointer;font-size:14px}
- .btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line);font-weight:400}
- .hint{color:var(--mut);font-size:12px;margin-top:10px}
- .preview-box{margin-top:12px;display:none}
- .preview-box.show{display:block}
- .preview-box textarea{min-height:110px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#dce1eb}
- #toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ok);color:#fff;padding:8px 18px;border-radius:999px;font-size:13px;display:none;z-index:50}
+__THEME__
+*{box-sizing:border-box;margin:0;padding:0}
+body{background-color:var(--paper);background-image:radial-gradient(circle at 10% -5%,rgba(232,176,46,.14),transparent 34rem),radial-gradient(circle at 96% 2%,rgba(78,106,28,.10),transparent 30rem);color:var(--ink);font:14px/1.6 var(--body);padding-bottom:96px}
+.page-head{max-width:1440px;margin:0 auto;padding:24px 20px 0}
+h1{font-family:var(--display);font-weight:400;font-size:clamp(26px,3vw,36px);line-height:1.15;margin-bottom:6px}
+.req{font-size:13.5px;color:var(--muted)}
+.req b{color:var(--ink);font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:16px;padding:20px;max-width:1440px;margin:0 auto}
+.card{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);overflow:hidden;cursor:pointer;text-align:left;color:inherit;font:inherit;width:100%;box-shadow:var(--shadow-hard);transition:border-color .15s,transform .15s,box-shadow .15s}
+.card:hover,.card:focus-visible{border-color:var(--moss);outline:none;transform:translate(-2px,-2px);box-shadow:4px 5px 0 rgba(23,34,15,.16)}
+.card.rec{border-color:var(--moss);box-shadow:0 0 0 2px var(--gold) inset,var(--shadow-hard)}
+.thumb{position:relative;aspect-ratio:3/4;background:var(--night);overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.badge{position:absolute;left:8px;top:8px;background:var(--gold);color:var(--ink);border:1px solid var(--ink);font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px}
+.info{padding:10px 12px 12px}
+.name{font-size:14px;font-weight:700}
+.tag{font-size:12px;color:var(--muted);margin-top:3px}
+.sheet{position:fixed;inset:auto 0 0 0;max-height:84vh;overflow:auto;background:var(--card);border-top:2px solid var(--gold);border-radius:var(--radius-lg) var(--radius-lg) 0 0;padding:18px 20px 24px;z-index:30;display:none;box-shadow:0 -12px 32px rgba(23,34,15,.25)}
+.sheet.show{display:block}
+.sheet h2{font-family:var(--display);font-weight:400;font-size:22px;margin-bottom:4px}
+.sheet .desc{font-size:13px;color:var(--muted);margin-bottom:12px}
+label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+input[type=text],textarea{width:100%;background:var(--paper);border:1.5px solid var(--line-strong);color:var(--ink);border-radius:11px;padding:8px 10px;font:inherit}
+textarea{min-height:76px;resize:vertical}
+.check-row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px;cursor:pointer}
+.row{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn{background:var(--moss);color:var(--cream);border:1.5px solid var(--moss-deep);border-radius:11px;padding:9px 18px;font-weight:600;cursor:pointer;font-size:14px;box-shadow:2px 2px 0 rgba(23,34,15,.14)}
+.btn:hover{background:var(--moss-deep)}
+.btn.ghost{background:transparent;color:var(--ink);border:1.5px solid var(--line-strong);box-shadow:none}
+.preview-box{margin-top:12px;display:none}
+.preview-box.show{display:block}
+.preview-box textarea{min-height:110px;font-family:var(--mono);font-size:12px}
+#toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:var(--cream);border:1.5px solid var(--gold);font-weight:600;padding:8px 18px;border-radius:999px;font-size:13px;display:none;z-index:50;box-shadow:0 10px 26px rgba(0,0,0,.25)}
+@media (max-width:640px){.page-head{padding:18px 14px 0}#grid{padding:14px;gap:12px}}
+.page-head .brand-line{color:var(--muted);font-size:12.5px;margin-top:4px}
+.legend{display:flex;gap:14px;margin-top:12px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px}
+.libnote{margin-top:6px;font-size:12px;color:var(--muted)}
+.l1 i{background:var(--gold)} .l2 i{background:var(--moss)} .l3 i{background:var(--jade)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;padding:20px;max-width:1500px;margin:0 auto}
+.card{position:relative}
+.thumb{position:relative;aspect-ratio:9/16;background:var(--night);overflow:hidden}
+.thumb.land{aspect-ratio:16/9}
+.thumb.sq{aspect-ratio:1/1}
+.thumb img,.thumb video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.thumb video{opacity:0;transition:opacity .2s}
+.thumb.nomedia{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;text-align:center;background:linear-gradient(145deg,var(--night-2) 0%,var(--night) 100%)}
+.thumb.nomedia .ph-cat{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-soft);margin-bottom:8px}
+.thumb.nomedia .ph-title{font-size:15px;font-weight:700;color:var(--cream);line-height:1.35}
+.thumb.nomedia .ph-spec{margin-top:10px;font-size:12px;color:rgba(244,239,223,.65)}
+.badge{position:absolute;left:6px;top:6px;font-size:11px;padding:2px 7px;border-radius:6px;font-weight:700;z-index:2;border:1px solid var(--ink)}
+.badge.rec{background:var(--gold);color:var(--ink)}
+.badge.src{left:auto;right:6px;background:rgba(23,34,15,.86);color:var(--cream);font-weight:500;border-color:rgba(253,248,233,.22)}
+.badge.src.awesome{background:var(--jade);color:var(--cream);border-color:var(--jade)}
+.badge.src.spec{background:var(--gold-soft);color:var(--ink);border-color:var(--ink)}
+.name{font-size:13.5px;font-weight:600;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{color:var(--muted);font-size:12px;margin-top:4px;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.sheet h2{font-family:var(--display);font-weight:400;font-size:22px;margin-bottom:2px}
+.sheet .sub{color:var(--muted);font-size:12px;margin-bottom:10px}
+.about{background:var(--paper);border:1.5px solid var(--line-strong);border-radius:11px;padding:10px 12px;font-size:13px;color:var(--ink-soft);white-space:pre-wrap;margin-bottom:14px;max-height:180px;overflow:auto}
+input[type=text],textarea{width:100%;background:var(--paper);border:1.5px solid var(--line-strong);color:var(--ink);border-radius:11px;padding:8px 10px;font:inherit}
+textarea{min-height:86px;resize:vertical}
+.hint{color:var(--muted);font-size:12px;margin-top:10px}
+.preview-box textarea{min-height:110px;font-family:var(--mono);font-size:12px}
 </style>
 </head>
 <body>
-<header>
+<header class="dlv-bar"><div class="dlv-brand"><img src="__LOGO__" alt="">
+<b>Make Money Buddy</b><em>动画</em></div><div class="spacer"></div>
+<span class="meta">选一个方向</span></header>
+<header class="page-head">
  <h1>给这条需求选一个方向</h1>
  <div class="req" id="req"></div>
- <div class="brand" id="brand"></div>
- <div class="legend"><span class="l1"><i></i>推荐</span><span class="l3"><i></i>现成工程模板（官方/源码直用，直接套用）</span><span class="l2"><i></i>提示词模板（照提示词重建）</span></div>
- <div class="libnote">共 37 条模板：14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示页 15 条 + 仅提示词 8 条）。</div>
+ <div class="brand-line" id="brand"></div>
+ <div class="legend"><span class="l1"><i></i>推荐</span><span class="l3"><i></i>现成工程模板（开箱直接套用）</span><span class="l2"><i></i>提示词模板（照提示词生成）</span></div>
+ <div class="libnote">共 37 条模板：14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示的 15 条 + 只有提示词的 8 条）。</div>
 </header>
 <div id="grid"></div>
 <div class="sheet" id="sheet">
@@ -558,7 +608,7 @@ PAGE = r"""<!DOCTYPE html>
       }
       var srcTag = "";
       var srcText = "仅提示词";
-      if (c.source && c.source.indexOf("HyperFrames") >= 0) {
+      if (c.official) {
         srcTag = "awesome";
         srcText = "官方 · 直接套";
       } else if (c.usable) {

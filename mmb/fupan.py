@@ -76,6 +76,10 @@ class FupanError(Exception):
     """复盘读写出了问题。消息是给会员和 agent 看的中文。"""
 
 
+class FupanNotFound(FupanError):
+    """要改的内容记录在大脑里不存在。"""
+
+
 @dataclass(frozen=True)
 class Record:
     """大脑里的一条内容记录。"""
@@ -628,6 +632,785 @@ def save(
     )
 
 
+# ---- 账号台账：一次读多条作品，结构化写进内容记录 ----
+
+
+# 台账的五个累计指标：接口里的位置、写进内容记录的字段名、展示用的文字。
+LEDGER_METRIC_FIELDS: tuple[tuple[str, str, str], ...] = (
+    ("plays", "播放量", "播放量"),
+    ("likes", "点赞量", "点赞量"),
+    ("collects", "收藏量", "收藏量"),
+    ("shares", "转发量", "转发量"),
+    ("comments", "评论量", "评论量"),
+)
+
+RATIO_FIELD = "点赞收藏比"
+PEER_FIELD = "同类对比"
+
+# 自动打标签：按作品标题里的常见词给基础标签；agent 也可以用 --标签 覆盖成更准的。
+TAG_KEYWORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("AI", ("AI", "人工智能", "智能")),
+    ("开店", ("小店主", "开店", "早餐店", "门店", "进货")),
+    ("咖啡", ("咖啡", "手冲")),
+    ("职场", ("职场", "转行", "面试", "简历")),
+    ("教程", ("教程", "怎么", "如何", "学会", "入门")),
+    ("口播", ("口播", "脚本")),
+)
+
+MAX_TAG_COUNT = 20
+MAX_TAG_LENGTH = 30
+
+LEDGER_EXPORT_HEADERS: dict[str, str] = {
+    "标题": "title",
+    "作品标题": "title",
+    "作品": "title",
+    "作品id": "work_id",
+    "id": "work_id",
+    "作品编号": "work_id",
+    "链接": "link",
+    "发布链接": "link",
+    "作品链接": "link",
+    "原视频链接": "link",
+    "发布日期": "published",
+    "发布时间": "published",
+    "播放": "plays",
+    "播放量": "plays",
+    "点赞": "likes",
+    "点赞量": "likes",
+    "收藏": "collects",
+    "收藏量": "collects",
+    "转发": "shares",
+    "转发量": "shares",
+    "分享": "shares",
+    "分享量": "shares",
+    "评论": "comments",
+    "评论量": "comments",
+    "标签": "tags",
+}
+
+_LEDGER_NUMBER = re.compile(r"^([0-9]+(?:\.[0-9]+)?)(万|亿)?$")
+_DATE_IN_TEXT = re.compile(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})")
+
+
+@dataclass(frozen=True)
+class LedgerItem:
+    """一条内容记录在台账保存后的样子。"""
+
+    record: Record
+    created: bool
+    added: bool
+    ratio: str
+    peer: str
+
+
+@dataclass(frozen=True)
+class LedgerSaved:
+    """一次台账保存的结果。"""
+
+    items: tuple[LedgerItem, ...]
+    source: str
+    fetched_on: str
+
+
+@dataclass
+class _LedgerPending:
+    record: Record
+    work: shouquan.LedgerWork
+    is_new: bool
+    stage: str
+    existing_text: str
+    existing_tags: tuple[str, ...]
+    tags: tuple[str, ...]
+    merged: dict[str, str]
+
+
+@dataclass(frozen=True)
+class _PeerValues:
+    tags: tuple[str, ...]
+    track: str
+    likes: float | None
+    collects: float | None
+
+
+@dataclass(frozen=True)
+class _BenchmarkPeer:
+    track: str
+    tags: tuple[str, ...]
+    likes: float | None
+    collects: float | None
+
+
+def _clean_text(value: object) -> str:
+    return " ".join(str(value).split()) if value is not None else ""
+
+
+def _norm_key(value: str) -> str:
+    return _clean_text(value).casefold()
+
+
+def _ledger_number(value: object) -> float | None:
+    """把台账里的数字文字转成数字：认整数、小数、千分位与万 / 亿；缺或认不出返回 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    raw = _clean_text(value).replace(",", "").replace("，", "")
+    if not raw or raw in ("未获取", "数据不足"):
+        return None
+    found = _LEDGER_NUMBER.fullmatch(raw)
+    if found is None:
+        return None
+    number = float(found.group(1))
+    unit = found.group(2)
+    if unit == "万":
+        number *= 10000
+    elif unit == "亿":
+        number *= 100000000
+    return number
+
+
+def _metric_text(value: object) -> str:
+    number = _ledger_number(value)
+    if number is None:
+        return ""
+    if number.is_integer():
+        return str(int(number))
+    return f"{number:.2f}".rstrip("0").rstrip(".")
+
+
+def _fmt_number(value: float) -> str:
+    if value.is_integer():
+        return str(int(value))
+    return f"{value:.2f}".rstrip("0").rstrip(".")
+
+
+def like_collect_ratio(likes: object, collects: object) -> str:
+    """点赞收藏比 = 点赞 ÷ 收藏；收藏为 0 或任一指标缺失时写「未获取」。"""
+    like_value = _ledger_number(likes)
+    collect_value = _ledger_number(collects)
+    if like_value is None or collect_value is None or collect_value <= 0:
+        return "未获取"
+    return f"{like_value / collect_value:.2f}"
+
+
+def auto_tags(title: str) -> tuple[str, ...]:
+    """按标题里的常见词给基础标签；没有命中就空着，交给 agent 用 --标签 补。"""
+    lowered = _norm_key(title)
+    found: list[str] = []
+    for tag, words in TAG_KEYWORDS:
+        if any(_norm_key(word) in lowered for word in words):
+            found.append(tag)
+    return tuple(found)
+
+
+def normalize_tags(raw: object) -> tuple[str, ...]:
+    """校验并整理一组标签：非空、去掉首尾空白、去重、限额；不合法时抛出中文说明。"""
+    if isinstance(raw, (str, bytes)) or not isinstance(raw, Sequence):
+        raise FupanError("标签要写成一组文字（例如 [\"AI\", \"早餐\"]）。")
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise FupanError("每个标签都要是文字。")
+        text = _clean_text(item)
+        if not text:
+            raise FupanError("标签不能为空。")
+        if len(text) > MAX_TAG_LENGTH:
+            raise FupanError(f"每个标签最多 {MAX_TAG_LENGTH} 个字，收到的是「{text[:MAX_TAG_LENGTH]}…」。")
+        if any(ord(ch) < 32 or ord(ch) == 127 for ch in text):
+            raise FupanError("标签里不能有看不见的控制字符。")
+        if text not in cleaned:
+            cleaned.append(text)
+    if len(cleaned) > MAX_TAG_COUNT:
+        raise FupanError(f"一条内容记录最多 {MAX_TAG_COUNT} 个标签。")
+    return tuple(cleaned)
+
+
+def parse_tag_assignments(values: Sequence[str]) -> dict[str, tuple[str, ...]]:
+    """解析 --标签 的写法：每个参数写成「作品ID或标题=标签1,标签2」。"""
+    mapping: dict[str, tuple[str, ...]] = {}
+    for raw in values:
+        key, separator, rest = raw.partition("=")
+        key_text = _clean_text(key)
+        if not separator or not key_text:
+            raise FupanError("--标签 要写成「作品ID或标题=标签1,标签2」，例如 --标签 早餐店对账=开店,AI。")
+        pieces = [part for part in re.split(r"[,，、|]", rest) if part.strip()]
+        tags = normalize_tags(pieces)
+        if not tags:
+            raise FupanError(f"--标签 里「{key_text}」后面没有写标签。")
+        mapping[key_text] = tags
+    return mapping
+
+
+def _match_ledger_records(
+    home: Path, works: Sequence[shouquan.LedgerWork], platform: str
+) -> list[_LedgerPending]:
+    """按作品 ID 优先、标题其次匹配已有内容记录；没有的新建，歧义就不猜、报错。"""
+    existing = list(records(home))
+    by_id: dict[str, list[Record]] = {}
+    by_title: dict[str, list[Record]] = {}
+    for record in existing:
+        work_id = _clean_text(brain.read_field(record.path, "作品ID"))
+        if work_id:
+            by_id.setdefault(work_id, []).append(record)
+        title_key = _norm_key(record.title)
+        if title_key:
+            by_title.setdefault(title_key, []).append(record)
+    used: set[str] = set()
+    used_ids: set[str] = set()
+    next_number = max((int(record.serial) for record in existing if record.serial.isdigit()), default=0) + 1
+    pending: list[_LedgerPending] = []
+    for work in works:
+        title = _clean_text(work.title)
+        if not title:
+            raise FupanError("台账里有一条作品没有标题；不从别的作品猜，先把标题补上。")
+        work_id = _clean_text(work.work_id)
+        matched: Record | None = None
+        if work_id:
+            candidates = by_id.get(work_id, [])
+            if len(candidates) > 1:
+                serials = "、".join(record.serial for record in candidates)
+                raise FupanError(
+                    f"大脑里有不止一条内容记录写着同一个作品 ID（{work_id}：{serials}）。"
+                    "先把重复的记录合并或改对，再写台账；不替你猜是哪一条。"
+                )
+            if work_id in used_ids:
+                raise FupanError(f"同一批读取里出现了两条作品 ID 都是 {work_id} 的作品；不重复写，也不串到同一条记录。")
+            if candidates:
+                matched = candidates[0]
+                if matched.serial in used:
+                    raise FupanError(f"作品《{title}》对上的内容记录 {matched.serial} 已经在这一批里用过了。")
+                used_ids.add(work_id)
+        if matched is None:
+            candidates = by_title.get(_norm_key(title), [])
+            if len(candidates) > 1:
+                serials = "、".join(record.serial for record in candidates)
+                raise FupanError(
+                    f"大脑里有不止一条内容记录都叫《{title}》（{serials}）。"
+                    "先给记录补上作品 ID 或改掉同名，再写台账；不替你猜是哪一条。"
+                )
+            if candidates:
+                matched = candidates[0]
+                if matched.serial in used:
+                    raise FupanError(f"同一批读取里有两作品都对上了内容记录 {matched.serial}（《{title}》）；不串到同一条。")
+        if matched is not None:
+            used.add(matched.serial)
+            try:
+                text = matched.path.read_text(encoding="utf-8-sig", errors="replace")
+            except OSError as error:
+                raise FupanError(f"内容记录 {show(matched.path)} 读不出来（{error.strerror or error}）。") from error
+            if brain.frontmatter_span(text.split("\n")) is None:
+                raise FupanError(f"内容记录 {show(matched.path)} 读不出 frontmatter。它被改坏了——照原样修回，或删掉重建。")
+            stage = matched.stage
+            if stage not in shipin.STAGES:
+                raise FupanError(
+                    f"内容记录 {show(matched.path)} 的阶段是「{stage or '没写'}」，不认识。"
+                    f"阶段要写成六格之一（{'、'.join(shipin.STAGES)}）；照原样修好再写台账。"
+                )
+            pending.append(
+                _LedgerPending(
+                    record=matched,
+                    work=work,
+                    is_new=False,
+                    stage=stage,
+                    existing_text=text,
+                    existing_tags=tuple(brain.read_list(matched.path, "标签")),
+                    tags=(),
+                    merged={},
+                )
+            )
+        else:
+            serial = f"{next_number:03d}"
+            next_number += 1
+            record = Record(
+                path=shipin.page_path(home, serial),
+                serial=serial,
+                title=title,
+                platform=_clean_text(work.platform) or platform,
+                stage=REVIEW,
+                link=_clean_text(work.link),
+            )
+            pending.append(
+                _LedgerPending(
+                    record=record,
+                    work=work,
+                    is_new=True,
+                    stage=REVIEW,
+                    existing_text="",
+                    existing_tags=(),
+                    tags=(),
+                    merged={},
+                )
+            )
+    _apply_tag_assignments(pending, {})
+    return pending
+
+
+def _apply_tag_assignments(
+    pending: Sequence[_LedgerPending], explicit: Mapping[str, Sequence[str]]
+) -> None:
+    remaining = dict(explicit)
+    for item in pending:
+        work = item.work
+        matched_key = ""
+        for key in remaining:
+            if (work.work_id and key == work.work_id) or _norm_key(key) == _norm_key(work.title):
+                matched_key = key
+                break
+        if matched_key:
+            item.tags = normalize_tags(remaining.pop(matched_key))
+        elif work.tags:
+            item.tags = normalize_tags(work.tags)
+        elif item.existing_tags:
+            item.tags = tuple(item.existing_tags)
+        else:
+            item.tags = auto_tags(work.title)
+    if remaining:
+        keys = "、".join(f"「{key}」" for key in remaining)
+        raise FupanError(f"--标签 里写的 {keys} 在这批作品里对不上；检查作品标题或 ID 是否写对。")
+
+
+def _merge_ledger_fields(
+    item: _LedgerPending,
+    existing_fields: Mapping[str, str],
+    source: str,
+    fetched_on: str,
+    platform: str,
+) -> dict[str, str]:
+    work = item.work
+
+    def pick(key: str, new_value: str, *, blank_ok: bool = False) -> str:
+        new_text = _clean_text(new_value)
+        old_text = _clean_text(existing_fields.get(key))
+        if new_text and new_text != "未获取":
+            return new_text
+        if old_text and old_text != "未获取":
+            return old_text
+        return "" if blank_ok else "未获取"
+
+    merged: dict[str, str] = {
+        "作品ID": _clean_text(work.work_id) or _clean_text(existing_fields.get("作品ID")),
+        "标题": _clean_text(work.title) or _clean_text(existing_fields.get("标题")) or item.record.title,
+        "平台": _clean_text(existing_fields.get("平台")) or _clean_text(work.platform) or platform,
+        "发布链接": pick("发布链接", work.link),
+        "发布日期": pick("发布日期", work.published),
+        "数据来源": source,
+        "取数日期": fetched_on,
+    }
+    existing_track = _clean_text(existing_fields.get("赛道"))
+    if existing_track:
+        merged["赛道"] = existing_track
+    for attr, label, _ in LEDGER_METRIC_FIELDS:
+        value = _metric_text(getattr(work, attr))
+        merged[label] = pick(label, value)
+    merged[RATIO_FIELD] = like_collect_ratio(merged["点赞量"], merged["收藏量"])
+    return merged
+
+
+def _existing_field_map(path: Path) -> dict[str, str]:
+    keys = ("作品ID", "标题", "平台", "发布链接", "发布日期", "赛道", *[label for _, label, _ in LEDGER_METRIC_FIELDS])
+    return {key: _clean_text(brain.read_field(path, key)) for key in keys}
+
+
+def _median(values: Sequence[float]) -> float:
+    ordered = sorted(values)
+    size = len(ordered)
+    middle = size // 2
+    if size % 2:
+        return ordered[middle]
+    return (ordered[middle - 1] + ordered[middle]) / 2
+
+
+def _benchmark_peers(home: Path) -> list[_BenchmarkPeer]:
+    """拆解过的对标视频：读赛道、标签与公开互动数（有数字的才算同类样本）。"""
+    root = brain.folder(home) / "duibiao"
+    if not root.is_dir():
+        return []
+    peers: list[_BenchmarkPeer] = []
+    for path in sorted(root.glob("*.md")):
+        if brain.read_field(path, "占位") == "是":
+            continue
+        kind = _clean_text(brain.read_field(path, "页面"))
+        if kind != "对标视频" and not path.stem.startswith("视频-"):
+            continue
+        track = _clean_text(brain.read_field(path, "赛道"))
+        tags = tuple(brain.read_list(path, "标签"))
+        likes = _ledger_number(brain.read_field(path, "点赞") or brain.read_field(path, "点赞量") or "")
+        collects = _ledger_number(brain.read_field(path, "收藏") or brain.read_field(path, "收藏量") or "")
+        if not track and not tags:
+            continue
+        if likes is None and collects is None:
+            continue
+        peers.append(_BenchmarkPeer(track=track, tags=tags, likes=likes, collects=collects))
+    return peers
+
+
+def _categories(tags: Sequence[str], track: str) -> set[str]:
+    found = {_norm_key(tag) for tag in tags if _clean_text(tag)}
+    if _clean_text(track):
+        found.add(_norm_key(track))
+    return found
+
+
+def _benchmark_matches(peer: _BenchmarkPeer, categories: set[str]) -> bool:
+    if not categories:
+        return False
+    if peer.track:
+        return _norm_key(peer.track) in categories
+    return any(_norm_key(tag) in categories for tag in peer.tags)
+
+
+def _peer_text(
+    likes: Sequence[float],
+    collects: Sequence[float],
+    label: str,
+    count: int,
+    fetched_on: str,
+) -> str:
+    parts: list[str] = []
+    if likes:
+        parts.append(f"点赞中位数 {_fmt_number(_median(likes))}")
+    if collects:
+        parts.append(f"收藏中位数 {_fmt_number(_median(collects))}")
+    if not parts:
+        return f"数据不足（来源：拆解对标与本账号均无同类数据；取数日期 {fetched_on}）"
+    return f"{'、'.join(parts)}（来源：{label} {count} 条；取数日期 {fetched_on}）"
+
+
+def _all_ledger_values(home: Path, pending: Sequence[_LedgerPending]) -> dict[str, _PeerValues]:
+    """现有内容记录与这一批作品的标签、赛道、点赞/收藏数（用于自己账号同类中位数）。"""
+    values: dict[str, _PeerValues] = {}
+    for record in records(home):
+        fields = _existing_field_map(record.path)
+        tags = tuple(brain.read_list(record.path, "标签"))
+        values[record.serial] = _PeerValues(
+            tags=tags,
+            track=fields.get("赛道", ""),
+            likes=_ledger_number(fields.get("点赞量") or ""),
+            collects=_ledger_number(fields.get("收藏量") or ""),
+        )
+    for item in pending:
+        fields = item.merged
+        values[item.record.serial] = _PeerValues(
+            tags=tuple(item.tags),
+            track=_clean_text(fields.get("赛道")),
+            likes=_ledger_number(fields.get("点赞量") or ""),
+            collects=_ledger_number(fields.get("收藏量") or ""),
+        )
+    return values
+
+
+def _peer_for_serial(
+    serial: str,
+    values: Mapping[str, _PeerValues],
+    benchmarks: Sequence[_BenchmarkPeer],
+    fetched_on: str,
+) -> str:
+    current = values.get(serial)
+    if current is None:
+        return _peer_text((), (), "", 0, fetched_on)
+    categories = _categories(current.tags, current.track)
+    matching_bench = [peer for peer in benchmarks if _benchmark_matches(peer, categories)]
+    bench_likes = [peer.likes for peer in matching_bench if peer.likes is not None]
+    bench_collects = [peer.collects for peer in matching_bench if peer.collects is not None]
+    if bench_likes or bench_collects:
+        count = sum(1 for peer in matching_bench if peer.likes is not None or peer.collects is not None)
+        return _peer_text(bench_likes, bench_collects, "拆解对标同赛道", count, fetched_on)
+    own_likes: list[float] = []
+    own_collects: list[float] = []
+    own_count = 0
+    for other_serial, other in values.items():
+        if other_serial == serial:
+            continue
+        other_categories = _categories(other.tags, other.track)
+        if not (other_categories & categories):
+            continue
+        if other.likes is None and other.collects is None:
+            continue
+        own_count += 1
+        if other.likes is not None:
+            own_likes.append(other.likes)
+        if other.collects is not None:
+            own_collects.append(other.collects)
+    if own_likes or own_collects:
+        return _peer_text(own_likes, own_collects, "本账号同类", own_count, fetched_on)
+    return _peer_text((), (), "", 0, fetched_on)
+
+
+def _ledger_observation(item: _LedgerPending, source: str) -> str:
+    metrics = "、".join(f"{label} {item.merged[label]}" for _, label, _ in LEDGER_METRIC_FIELDS)
+    return (
+        f"复盘：账号台账（{source}）更新作品数据：{metrics}；"
+        f"{RATIO_FIELD} {item.merged[RATIO_FIELD]}"
+    )
+
+
+def save_ledger(
+    home: Path,
+    works: Sequence[shouquan.LedgerWork],
+    *,
+    source: str,
+    fetched_on: str,
+    platform: str,
+    tags: Mapping[str, Sequence[str]] | None = None,
+) -> LedgerSaved:
+    """把一次台账读取的多作品结构化写进内容记录：按 ID/标题匹配或新建，时间线只追加。
+
+    tags 是 agent 给作品设的标签（键是作品 ID 或标题）；没给时保留已有标签，新建作品用标题关键词自动打。
+    """
+    if not works:
+        raise FupanError("这次没有读到任何作品；不写空台账。")
+    pending = _match_ledger_records(home, works, platform)
+    _apply_tag_assignments(pending, dict(tags or {}))
+    for item in pending:
+        existing_fields = _existing_field_map(item.record.path) if not item.is_new else {}
+        item.merged = _merge_ledger_fields(item, existing_fields, source, fetched_on, platform)
+    benchmarks = _benchmark_peers(home)
+    values = _all_ledger_values(home, pending)
+    for item in pending:
+        item.merged[PEER_FIELD] = _peer_for_serial(item.record.serial, values, benchmarks, fetched_on)
+
+    today = brain.today()
+    saved_items: list[LedgerItem] = []
+    for item in pending:
+        fields: dict[str, str | Sequence[str]] = dict(item.merged)
+        fields["标签"] = list(item.tags)
+        observation = _ledger_observation(item, source)
+        entries: list[str] = []
+        summary = f"{today} {observation}；取数日期 {fetched_on}。"
+        try:
+            if item.is_new:
+                path = shipin.create(
+                    home,
+                    serial=item.record.serial,
+                    title=item.merged["标题"],
+                    platform=item.merged["平台"],
+                    stage=REVIEW,
+                    video="",
+                    link="" if item.merged["发布链接"] == "未获取" else item.merged["发布链接"],
+                    timeline=f"{today} {LOG_ACTOR}：账号台账读取（{source}）新建内容记录（阶段「复盘」）。",
+                )
+                fields.pop("标题", None)
+                fields.pop("平台", None)
+                entries = [summary]
+                shipin.update(path, fields, entries)
+                added = True
+            else:
+                path = item.record.path
+                advanced = shipin.STAGES.index(item.stage) < shipin.STAGES.index(REVIEW)
+                if advanced:
+                    fields["阶段"] = REVIEW
+                    entries.append(f"{today} {LOG_ACTOR}：阶段从「{item.stage}」推进到「复盘」。")
+                added = observation not in item.existing_text
+                if added:
+                    entries.append(summary)
+                shipin.update(path, fields, entries)
+        except shipin.ShipinError as error:
+            raise FupanError(str(error)) from error
+        refreshed = _record_of(path)
+        saved_items.append(
+            LedgerItem(
+                record=refreshed,
+                created=item.is_new,
+                added=added,
+                ratio=item.merged[RATIO_FIELD],
+                peer=item.merged[PEER_FIELD],
+            )
+        )
+    try:
+        brain.log(home, LOG_ACTOR, f"账号台账（{source}）写入 {len(saved_items)} 条作品，取数日期 {fetched_on}")
+    except brain.BrainError:
+        pass
+    return LedgerSaved(items=tuple(saved_items), source=source, fetched_on=fetched_on)
+
+
+def load_ledger_export(path: Path, platform: str) -> tuple[shouquan.LedgerWork, ...]:
+    """读会员给的多条作品导出（CSV/TSV）：标题必填，其余列认得就收，认不得的数字不猜。"""
+    source_path = path.expanduser()
+    suffix = source_path.suffix.lower()
+    if suffix in SPREADSHEET_SUFFIXES:
+        raise FupanError(
+            f"「{source_path.suffix}」表格读不了：本包只用 Python 标准库，不装读 Excel 的依赖。"
+            "请在表格软件里另存为 CSV（或 TSV），再把那个文件给我。"
+        )
+    if suffix not in TABLE_SUFFIXES:
+        raise FupanError(f"认不出这个导出文件：{show(source_path)}。给 CSV 或 TSV 表格。")
+    text = _read_table_text(source_path)
+    lines = text.splitlines()
+    if not lines:
+        raise FupanError(f"表格是空的：{show(source_path)}。至少要有表头和一行作品。")
+    first = lines[0]
+    delimiter = "\t" if ("\t" in first and first.count("\t") >= first.count(",")) else ","
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    if not rows:
+        raise FupanError(f"表格是空的：{show(source_path)}。至少要有表头和一行作品。")
+    header = [_clean_text(cell) for cell in rows[0]]
+    columns: dict[str, int] = {}
+    for at, header_cell in enumerate(header):
+        key = LEDGER_EXPORT_HEADERS.get(header_cell.lower())
+        if key and key not in columns:
+            columns[key] = at
+    if "title" not in columns:
+        raise FupanError("导出表格里缺了「标题」列；至少要有标题，其他列有就收、没有记「未获取」。")
+    works: list[shouquan.LedgerWork] = []
+    for row in rows[1:]:
+        cells = [_clean_text(cell) for cell in row]
+        if not any(cells):
+            continue
+        cells += [""] * (len(header) - len(cells))
+
+        def cell(key: str) -> str:
+            at = columns.get(key)
+            return cells[at] if at is not None and at < len(cells) else ""
+
+        title = cell("title")
+        if not title:
+            continue
+        tags = tuple(part.strip() for part in re.split(r"[|｜、;；,，]", cell("tags")) if part.strip())
+        published = cell("published")
+        matched = _DATE_IN_TEXT.search(published)
+        if matched:
+            year, month, day = (int(part) for part in matched.groups())
+            try:
+                published = datetime(year, month, day).date().isoformat()
+            except ValueError:
+                published = ""
+        works.append(
+            shouquan.LedgerWork(
+                title=title,
+                platform=platform,
+                work_id=cell("work_id"),
+                link=cell("link"),
+                published=published,
+                plays=_metric_text(cell("plays")),
+                likes=_metric_text(cell("likes")),
+                collects=_metric_text(cell("collects")),
+                shares=_metric_text(cell("shares")),
+                comments=_metric_text(cell("comments")),
+                tags=tags,
+            )
+        )
+    if not works:
+        raise FupanError("导出表格里没有读到作品行：至少要有标题和一行数据。")
+    return tuple(works)
+
+
+def update_tags(home: Path, raw_serial: object, raw_tags: object) -> tuple[str, ...]:
+    """把台账页改过的标签写回大脑里的内容记录；校验编号与标签，时间线只追加。"""
+    serial_text = _clean_text(raw_serial)
+    if not serial_text.isdigit():
+        raise FupanError("内容记录编号要写成数字，例如 001。")
+    serial = f"{int(serial_text):03d}"
+    path = shipin.page_path(home, serial)
+    if not path.is_file():
+        raise FupanNotFound(f"大脑里没有编号 {serial} 的内容记录。")
+    tags = normalize_tags(raw_tags)
+    current = tuple(brain.read_list(path, "标签"))
+    if current == tags:
+        return tags
+    today = brain.today()
+    entry = f"{today} {LOG_ACTOR}：在台账里改了标签：{'、'.join(tags) if tags else '（清空）'}。"
+    try:
+        shipin.update(path, {"标签": list(tags)}, entry)
+    except shipin.ShipinError as error:
+        raise FupanError(str(error)) from error
+    try:
+        brain.log(home, LOG_ACTOR, f"在台账里改了 {serial} 的标签")
+    except brain.BrainError:
+        pass
+    return tags
+
+
+def ledger_preview_text(
+    works: Sequence[shouquan.LedgerWork],
+    source: str,
+    fetched_on: str,
+    warnings: Sequence[str] = (),
+) -> str:
+    lines = [f"核对通过：这次读到 {len(works)} 条作品（来源：{source}；取数日期 {fetched_on}）。"]
+    for work in works:
+        identifier = f"（作品 {work.work_id}）" if work.work_id else ""
+        ratio = like_collect_ratio(work.likes, work.collects)
+        lines.append(
+            f"  {work.title}{identifier}：播放 {work.plays or '未获取'}、点赞 {work.likes or '未获取'}、"
+            f"收藏 {work.collects or '未获取'}、转发 {work.shares or '未获取'}、评论 {work.comments or '未获取'}；"
+            f"点赞收藏比 {ratio}"
+        )
+    lines += [f"提醒：{warning}" for warning in warnings]
+    lines += ["", "要保存就加 --保存 重新运行一次；时间线只追加，已有的旧条目不会改。"]
+    return "\n".join(lines)
+
+
+def ledger_saved_text(saved: LedgerSaved, warnings: Sequence[str] = ()) -> str:
+    created = sum(1 for item in saved.items if item.created)
+    lines = [
+        f"已保存：账号台账写入 {len(saved.items)} 条作品（新建 {created} 条）；来源：{saved.source}，取数日期 {saved.fetched_on}。"
+    ]
+    for item in saved.items:
+        change = "新建" if item.created else ("更新" if item.added else "没有变化")
+        lines.append(
+            f"  {item.record.serial}《{item.record.title}》：{change}；点赞收藏比 {item.ratio}；同类对比：{item.peer}"
+        )
+    lines += [f"提醒：{warning}" for warning in warnings]
+    lines.append("工作台左边菜单的「创作台 → 复盘」里能看这张台账，也能直接点改标签。")
+    return "\n".join(lines)
+
+
+def run_ledger(home: Path, args: argparse.Namespace) -> int:
+    """账号台账模式的一趟：读多条作品（浏览器只读默认 / CLI 备选 / 会员导出），预览或保存。"""
+    platform = _clean_text(args.platform)
+    if not platform:
+        raise FupanError("账号台账要指定 --平台，例如 --平台 抖音。")
+    warnings: tuple[str, ...] = ()
+    if args.ledger_import:
+        works = load_ledger_export(Path(str(args.ledger_import)), platform)
+        source = "会员导出"
+        fetched_on = brain.today()
+    else:
+        channel = str(args.channel)
+        if channel == shouquan.CHANNEL_BROWSER:
+            if not args.page:
+                raise FupanError(
+                    "浏览器只读要指定 --页面：你自己账号后台的那一页地址（https://…）。"
+                    "只读这一页；不知道地址就先在浏览器里打开后台作品列表，复制地址栏里的网址。"
+                )
+            reading = shouquan.read_browser_ledger(
+                str(args.page), platform, brain.today(), port=int(args.port)
+            )
+        elif channel == shouquan.CHANNEL_CLI:
+            cli = shouquan.detect_cli(str(args.cli) if args.cli else None)
+            if cli is None:
+                raise FupanError(shouquan.install_guidance(str(args.cli) if args.cli else None))
+            reading = shouquan.read_cli_ledger(cli, platform, brain.today(), count=int(args.count))
+        else:
+            raise FupanError(f"不认识的读取通道「{channel}」：只认 cli（官方 CLI）与 browser（浏览器只读）。")
+        works = reading.works
+        source = reading.label
+        fetched_on = reading.fetched_on
+        warnings = reading.warnings
+    assignments = parse_tag_assignments(args.tags)
+    _validate_assignments(works, assignments)
+    if not args.commit:
+        print(ledger_preview_text(works, source, fetched_on, warnings))
+        return 0
+    saved = save_ledger(home, works, source=source, fetched_on=fetched_on, platform=platform, tags=assignments)
+    print(ledger_saved_text(saved, warnings))
+    return 0
+
+
+def _validate_assignments(
+    works: Sequence[shouquan.LedgerWork], assignments: Mapping[str, Sequence[str]]
+) -> None:
+    remaining = dict(assignments)
+    for work in works:
+        for key in list(remaining):
+            if (work.work_id and key == work.work_id) or _norm_key(key) == _norm_key(work.title):
+                remaining.pop(key)
+                break
+    if remaining:
+        keys = "、".join(f"「{key}」" for key in remaining)
+        raise FupanError(f"--标签 里写的 {keys} 在这批作品里对不上；检查作品标题或 ID 是否写对。")
+
+
 # ---- 不带参数：摆出内容记录与输入方式 ----
 
 
@@ -674,6 +1457,14 @@ def brief(home: Path) -> str:
         "- 抖音官方 CLI（可选备选）：python3 fupan.py --授权 cli --记录 001 [--保存]。",
         "  CLI 没装会给安装说明；登录交给它自己扫码；读不到也可以用手工导出。",
         "  不想走授权读取也可以用上面的手工交付：后台截图或 CSV。",
+        "",
+        "账号台账（一次读账号作品列表里的多条作品，写进内容记录）：",
+        "- 浏览器只读（默认主路）：python3 fupan.py --台账 --授权 browser --平台 抖音 --页面 后台作品页地址 [--保存] [--标签 作品=标签1,标签2 …]。",
+        "- 抖音官方 CLI（仅备选）：python3 fupan.py --台账 --授权 cli --平台 抖音 [--保存] [--数量 20]；没装 CLI 就改走浏览器只读或会员导出。",
+        "- 会员给的多条导出：python3 fupan.py --台账 --导入 作品导出.csv --平台 抖音 [--保存]。",
+        "  保存时按作品 ID / 标题匹配已有内容记录，没有的新建（不猜不串）；结构化写标题、链接、播放、点赞、收藏、转发、评论、"
+        "发布日期、标签，并算点赞收藏比与同类对比（拆解对标同赛道优先，其次自己账号同类中位数，没有写「数据不足」）。",
+        "  标签由你根据标题自动打，用 --标签 作品=标签1,标签2 传给脚本；会员之后能在工作台创作台「复盘」里点改。",
         "",
         "接下来（照 SKILL.md 与 references/ 做）：",
         "- 先读 references/review-rules.md 与 references/diagnosis.md：首日/三日对比、人群画像、高频评论与情绪、"
@@ -783,15 +1574,23 @@ USAGE = (
     "      python3 fupan.py --授权 browser --记录 001 --页面 地址 [--保存] [--报告 主稿.md] [--作品 标题] [--调试端口 9222]\n"
     "      python3 fupan.py --授权 cli --记录 001 [--保存] [--报告 主稿.md] [--数量 20] [--作品 作品ID或标题] [--cli 路径]\n"
     "\n"
+    "账号台账（一次读多条作品，浏览器只读默认，抖音官方 CLI 只作备选）：\n"
+    "      python3 fupan.py --台账 --授权 browser --平台 抖音 --页面 地址 [--保存] [--标签 作品=标签1,标签2 …]\n"
+    "      python3 fupan.py --台账 --授权 cli --平台 抖音 [--保存] [--数量 20] [--标签 …] [--cli 路径]\n"
+    "      python3 fupan.py --台账 --导入 作品导出.csv --平台 抖音 [--保存] [--标签 …]\n"
+    "\n"
     "选项：\n"
     "  --记录 编号           把数据写进哪条内容记录（先不带参数运行看看有哪些编号）\n"
     "  --新建 标题           这条视频还没有内容记录：跟会员确认后建一条（要一起给 --平台）\n"
-    "  --平台 平台           --新建 时的平台，例如 抖音、小红书、视频号\n"
+    "  --平台 平台           --新建 或 --台账 时的平台，例如 抖音、小红书、视频号\n"
     "  --项目 项目编号       显式挂到哪个项目（例如 p001）；不写就按内容记录/标题认领\n"
     "  --图片 文件           会员给的截图，可以重复写；只校验并把路径摆出来，看图是 agent 的活\n"
     "  --报告 主稿.md        复盘报告主稿：五节齐全、每节写清来源，经 mmb-baogao 渲染进工作台\n"
     "  --授权 通道           授权读取：browser（抖音 / 小红书 / 视频号浏览器读取）或 cli（抖音官方 CLI）\n"
-    "  --保存                授权读取时把数据写进大脑（不给就只核对、不写）\n"
+    "  --台账                账号台账模式：一次读多条作品，按作品 ID / 标题写进内容记录\n"
+    "  --导入 文件           --台账 时读会员给的多条作品导出（CSV/TSV）\n"
+    "  --标签 作品=标签       --台账 时给作品设标签（agent 自动打，也可以事后在工作台点改），可重复写\n"
+    "  --保存                授权读取或 --台账 时把数据写进大脑（不给就只核对、不写）\n"
     "  --数量 条数           CLI 一次读多少条作品（1–30，默认 20）\n"
     "  --作品 作品           只复盘这一条：作品 ID，或与平台上完全一致的作品标题\n"
     "  --页面 地址           浏览器读取打开的那一页（本平台后台域名，或本机 file:// 夹具）\n"
@@ -801,6 +1600,8 @@ USAGE = (
     "\n"
     "数据文件认 CSV/TSV 表格（表头：日期、指标、数值；可选来源、口径）或复盘数据 JSON。\n"
     "数据点只追加进内容记录的时间线；阶段推进到「复盘」，只前进、不倒退。\n"
+    "台账会算点赞收藏比（收藏为 0 或缺任一指标写「未获取」）与同类对比（拆解对标同赛道优先，"
+    "其次自己账号同类中位数，没有写「数据不足」）。\n"
 )
 
 
@@ -811,7 +1612,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--save", metavar="数据文件", help="核对并保存")
     parser.add_argument("--记录", dest="record", metavar="编号", help="内容记录的编号")
     parser.add_argument("--新建", dest="new_title", metavar="标题", help="还没有内容记录时建一条")
-    parser.add_argument("--平台", dest="platform", metavar="平台", help="--新建 时的平台")
+    parser.add_argument("--平台", dest="platform", metavar="平台", help="--新建 或 --台账 时的平台")
     parser.add_argument("--项目", dest="project", metavar="项目编号", default="", help="显式挂到哪个项目（例如 p001）")
     parser.add_argument("--图片", dest="images", action="append", default=[], metavar="文件", help="会员给的截图，可以重复写")
     parser.add_argument("--报告", dest="report", metavar="主稿.md", help="复盘报告主稿")
@@ -823,7 +1624,10 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         help="授权读取：cli（抖音官方 CLI）或 browser（浏览器只读）",
     )
     parser.add_argument(_LEGACY_CONSENT_FLAG, dest="consent", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--保存", dest="commit", action="store_true", help="授权读取时把数据写进大脑")
+    parser.add_argument("--台账", dest="ledger", action="store_true", help="账号台账模式：一次读多条作品")
+    parser.add_argument("--导入", dest="ledger_import", metavar="文件", help="--台账 时读会员给的多条作品导出")
+    parser.add_argument("--标签", dest="tags", action="append", default=[], metavar="作品=标签1,标签2", help="--台账 时给作品设标签")
+    parser.add_argument("--保存", dest="commit", action="store_true", help="授权读取或台账时把数据写进大脑")
     parser.add_argument("--数量", dest="count", type=int, default=20, metavar="条数", help="CLI 一次读多少条作品")
     parser.add_argument("--作品", dest="work", metavar="作品", help="只复盘这一条：作品 ID 或与平台一致的作品标题")
     parser.add_argument("--页面", dest="page", metavar="地址", help="浏览器只读打开的后台页面")
@@ -836,13 +1640,37 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
         parser.error("--记录 与 --新建 一次只能给一个。")
     if args.new_title and not args.platform:
         parser.error("用 --新建 建内容记录时，要一起给 --平台，例如 --平台 抖音。")
-    if args.platform and not args.new_title:
-        parser.error("--平台 只跟 --新建 一起用。")
+    if args.platform and not (args.new_title or args.ledger):
+        parser.error("--平台 只跟 --新建 或 --台账 一起用。")
+    if not args.ledger:
+        if args.ledger_import:
+            parser.error("--导入 只跟 --台账 一起用。")
+        if args.tags:
+            parser.error("--标签 只跟 --台账 一起用。")
+    else:
+        if args.check or args.save:
+            parser.error("--台账 用 --保存，不用 --check / --save 数据文件。")
+        if args.channel and args.ledger_import:
+            parser.error("--导入 与 --授权 一次只能给一个。")
+        if not args.channel and not args.ledger_import:
+            parser.error("--台账 要么配 --授权 browser / cli，要么配 --导入 文件。")
+        if not args.platform:
+            parser.error("--台账 要指定 --平台，例如 --平台 抖音。")
+        for name, value in (
+            ("--记录", args.record),
+            ("--新建", args.new_title),
+            ("--报告", args.report),
+            ("--作品", args.work),
+            ("--图片", args.images),
+            ("--项目", args.project),
+        ):
+            if value:
+                parser.error(f"{name} 只用于单条复盘，不跟 --台账 一起用。")
     if args.channel:
         if args.check or args.save:
             parser.error("--授权 与 --check / --save 一次只能给一种：授权读取用 --保存。")
-        if not (args.record or args.new_title):
-            parser.error("--授权 要指定记录：--记录 编号，或用 --新建 标题 --平台 平台 建一条。")
+        if not args.ledger and not (args.record or args.new_title):
+            parser.error("--授权 要指定记录：--记录 编号，或用 --新建 标题 --平台 平台 建一条；账号台账加 --台账。")
         if args.images:
             parser.error("--授权 读取不用 --图片；截图是会员交付通道的输入。")
         if args.channel == shouquan.CHANNEL_CLI:
@@ -858,16 +1686,18 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     else:
         if args.consent:
             parser.error(f"{_LEGACY_CONSENT_FLAG} 只跟 --授权 一起用：先指定 --授权 cli 或 --授权 browser。")
-        if args.commit:
-            parser.error("--保存 只跟 --授权 一起用；会员交付通道的保存用 --save 数据文件。")
+        if args.commit and not args.ledger:
+            parser.error("--保存 只跟 --授权 或 --台账 一起用；会员交付通道的保存用 --save 数据文件。")
         if args.page or args.cli or args.work:
             parser.error("--页面 / --cli / --作品 只跟 --授权 一起用。")
         if args.count != 20:
             parser.error("--数量 只跟 --授权 cli 一起用。")
         if args.port != 9222:
             parser.error("--调试端口 只跟 --授权 browser 一起用。")
-    if not (args.check or args.save or args.channel) and (args.record or args.new_title or args.platform or args.report or args.project):
-        parser.error("只校验截图用 --图片；要把数据写进大脑，加 --check、--save 或 --授权。")
+    if not (args.check or args.save or args.channel or args.ledger) and (
+        args.record or args.new_title or args.platform or args.report or args.project
+    ):
+        parser.error("只校验截图用 --图片；要把数据写进大脑，加 --check、--save、--授权 或 --台账。")
     if args.channel and not 1 <= args.count <= 30:
         parser.error("--数量 要在 1 到 30 之间（官方 CLI 一次最多 30 条）。")
     return args
@@ -934,6 +1764,8 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
         if not brain.initialized(home):
             print(not_initialized())
             return 0
+        if args.ledger:
+            return run_ledger(home, args)
         if args.channel:
             return run_authorized(home, args)
         if not (args.check or args.save):

@@ -3,22 +3,23 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="description" content="MMB 提词器：照着逐字稿跟读录制；语音只在本机识别。" />
-    <meta name="theme-color" content="#0b0d0d" />
+    <meta name="description" content="MMB 提词器：照着逐字稿跟读录制；语音识别在这台设备上完成。" />
+    <meta name="theme-color" content="#17220F" />
     <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="{{LOGO}}" />
     <title>{{TITLE}}</title>
     <style>{{STYLE}}</style>
   </head>
   <body>
     <div class="app" id="app">
-      <header class="topbar">
-        <a class="brand" href="./" aria-label="跟读提词器首页">
-          <span class="brand__mark" aria-hidden="true">
-            <span></span><span></span><span></span>
+      <header class="dlv-bar topbar">
+        <a class="brand dlv-brand" href="./" aria-label="提词器">
+          <span class="brand__mark brand__mark--logo" aria-hidden="true">
+            <img src="{{LOGO}}" alt="" />
           </span>
           <span class="brand__text">
-            <strong>跟读</strong>
-            <span>本地跟读</span>
+            <strong>Make Money Buddy</strong>
+            <span>提词器</span>
           </span>
         </a>
 
@@ -202,7 +203,7 @@
       <ol class="help-steps">
         <li>
           <span>01</span>
-          <div><strong>点「开始跟读」</strong><p>语音模型就在 MMB 里，不联网；会请求麦克风权限。</p></div>
+          <div><strong>点「开始跟读」</strong><p>语音识别就在 MMB 里完成，不上传声音；会请求麦克风权限。</p></div>
         </li>
         <li>
           <span>02</span>
@@ -214,10 +215,10 @@
         </li>
       </ol>
       <p class="help-note">
-        语音识别在浏览器本地运行，不用 Chrome 或 Google 的在线语音接口；模型随 MMB 装好，运行时零联网。
+        语音识别在浏览器里完成，不上传声音；模型随 MMB 装好，不用联网。
       </p>
       <p class="help-note mmb-note">
-        这一页的稿子从大脑里的逐字稿导入，改动只留在这一页、不回写大脑；要长期改稿，回到对话里改逐字稿。
+        提词稿从大脑里的逐字稿导入，改动只留在这份提词器里、不回写大脑；要长期改稿，回到对话里改逐字稿。
       </p>
       <button class="help-confirm" id="helpConfirmButton" type="button">知道了</button>
     </section>

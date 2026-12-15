@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from html import escape, unescape
 from pathlib import Path
 
-from . import brain, deliverable
+from . import brain, deliverable, theme
 from .links import show
 from .usage import entry_command
 
@@ -29,7 +29,7 @@ SKILL = "mmb-baogao"
 TYPE = "报告"
 
 # 图表系列的颜色（多了轮着用）。
-COLORS = ("#1f6fb2", "#2e8540", "#c05621", "#6b46c1", "#c53030", "#2c7a7b")
+COLORS = ("#4E6A1C", "#E8B02E", "#D45A2C", "#2B7A72", "#17220F", "#8CB53F")
 
 # 指标标记与命名表格标记：<!-- report:metrics -->、<!-- report:table 标识 -->。
 DIRECTIVE = re.compile(r"^<!--\s*report:(metrics|table(?:\s+([A-Za-z0-9_-]+))?)\s*-->\s*$")
@@ -437,60 +437,63 @@ def chart(spec_text: str, line: int, tables: dict[str, Block]) -> str:
 
 # ---- 整页：块 → 自包含的 HTML ----
 
-STYLE = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--accent:#0969da}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#161b22;--accent:#4493f8}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--soft);color:var(--ink);font:16px/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-.sheet{max-width:820px;margin:24px auto 60px;padding:36px 44px 32px;background:var(--paper);border:1px solid var(--line);border-radius:12px}
-h1{margin:0 0 4px;font-size:26px;line-height:1.4}
-h2{margin:0 0 10px;padding-top:24px;border-top:1px solid var(--line);font-size:19px}
-h3{font-size:17px}h4{font-size:16px}
-a{color:var(--accent)}
-code{font:13.5px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
-pre{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:12px 14px;overflow-x:auto}
-pre code{background:none;padding:0}
-pre.raw-html{border-style:dashed;color:var(--muted);white-space:pre-wrap}
-blockquote{margin:0;padding:0 0 0 14px;border-left:3px solid var(--line);color:var(--muted)}
-table{border-collapse:collapse;margin:4px 0 8px;max-width:100%}
-th,td{border:1px solid var(--line);padding:6px 12px;text-align:left}
-th{background:var(--soft)}
-.table-wrap{overflow-x:auto}
-.metrics{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
-.metric{flex:1 1 150px;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
-.metric .name{font-size:13px;color:var(--muted)}
-.metric .value{font-size:22px;font-weight:600}
+STYLE = """
+body{background-color:var(--paper);color:var(--ink);font:15.5px/1.78 var(--body)}
+.sheet{max-width:960px;margin:30px auto 64px;padding:42px 50px 36px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+.sheet::before{content:"";position:absolute;left:50px;right:50px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.sheet > .eyebrow{margin:0 0 6px}
+h1{margin:0 0 8px;font-size:clamp(32px,4vw,46px);line-height:1.08}
+h2{margin:28px 0 12px;padding-top:22px;border-top:1.5px dashed var(--line-strong);font-size:25px;line-height:1.2}
+h3{font-size:20px;line-height:1.3}
+h4{font-size:17px}
+a{color:var(--jade);text-underline-offset:3px}
+code{font:13.5px/1.6 var(--mono);background:var(--faint);padding:1px 6px;border-radius:6px}
+pre{background:var(--ink);color:var(--cream);border-radius:12px;padding:14px 16px;overflow-x:auto;font:13.5px/1.7 var(--mono)}
+pre code{background:none;padding:0;color:inherit}
+pre.raw-html{border:1.5px dashed var(--line-strong);background:var(--paper);color:var(--muted);white-space:pre-wrap}
+blockquote{margin:14px 0;padding:12px 18px;border-left:4px solid var(--gold);background:rgba(232,176,46,.08);border-radius:0 12px 12px 0;color:var(--ink)}
+hr{border:0;height:2px;background:var(--seam);opacity:.7;margin:26px 0}
+.table-wrap{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard);overflow-x:auto;margin:14px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:10px 13px;text-align:left;vertical-align:top}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-bottom:1.5px solid var(--line-strong);background:rgba(244,239,223,.55)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(232,176,46,.08)}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:20px 0}
+.metric{background:var(--paper);border:1.5px solid var(--line-strong);border-left:5px solid var(--gold);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow-hard)}
+.metric .name{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--muted)}
+.metric .value{font-family:var(--display);font-size:32px;line-height:1.15;margin:4px 0 2px;color:var(--ink)}
 .metric .memo{font-size:13px;color:var(--muted)}
-.callout{border-left:4px solid var(--accent);background:var(--soft);border-radius:0 8px 8px 0;padding:10px 14px;margin:12px 0}
-.callout .kind{font-weight:600}
-.callout-note{border-left-color:#1f6fb2}.callout-note .kind{color:#1f6fb2}
-.callout-tip{border-left-color:#2e8540}.callout-tip .kind{color:#2e8540}
-.callout-important{border-left-color:#6b46c1}.callout-important .kind{color:#6b46c1}
-.callout-warning{border-left-color:#c05621}.callout-warning .kind{color:#c05621}
-.callout-caution{border-left-color:#c53030}.callout-caution .kind{color:#c53030}
-.chart{margin:16px 0;padding:14px 16px;border:1px solid var(--line);border-radius:10px}
-.chart figcaption{font-weight:600}
+.callout{border-left:5px solid var(--moss);background:var(--paper);border-radius:0 14px 14px 0;padding:14px 18px;margin:16px 0;box-shadow:var(--shadow-hard)}
+.callout .kind{font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--moss-deep);margin-bottom:2px}
+.callout-note{border-left-color:var(--jade)}.callout-note .kind{color:#1C5C56}
+.callout-tip{border-left-color:var(--moss)}.callout-tip .kind{color:var(--moss-deep)}
+.callout-important{border-left-color:var(--gold)}.callout-important .kind{color:#6B4B04}
+.callout-warning{border-left-color:var(--ember)}.callout-warning .kind{color:#963A16}
+.callout-caution{border-left-color:var(--ember)}.callout-caution .kind{color:#963A16}
+.chart{margin:20px 0;padding:16px 18px;border:1.5px solid var(--line-strong);border-radius:var(--radius);background:var(--card);box-shadow:var(--shadow-hard)}
+.chart figcaption{font-family:var(--display);font-size:20px;margin-bottom:4px}
 .chart svg{width:100%;height:auto;display:block}
-.chart .grid{stroke:var(--line)}
-.chart .zero{stroke:var(--muted)}
-.chart text{fill:var(--ink);font-size:12px}
-.legend{margin:6px 0 2px;font-size:13px;color:var(--muted)}
+.chart .grid{stroke:rgba(23,34,15,.12)}
+.chart .zero{stroke:var(--ink)}
+.chart text{fill:var(--ink);font-size:12px;font-family:var(--body)}
+.legend{margin:6px 0 8px;font-size:13px;color:var(--muted)}
 .legend .key{margin-right:16px;white-space:nowrap}
-.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
-.chart-note{font-size:13px;color:var(--muted)}
-.toolbar{display:flex;justify-content:flex-end;margin:0 0 8px}
-.print-btn{font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--accent);background:var(--paper);border:1px solid var(--line);border-radius:8px;padding:6px 14px;cursor:pointer}
-.print-btn:hover{background:var(--soft)}
-.toc{margin:10px 0 0;padding:10px 14px;background:var(--soft);border:1px solid var(--line);border-radius:10px;font-size:14px}
-.toc ul{margin:6px 0 0;padding-left:1.4em}
-.foot{margin:30px 0 0;font-size:13.5px;color:var(--muted)}
-@media (max-width:640px){.sheet{margin:0;padding:20px 16px;border:0;border-radius:0}h1{font-size:22px}}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+.chart-note{font-size:12.5px;color:var(--muted);margin-top:6px}
+.toc{margin:4px 0 20px;padding:12px 16px;background:var(--paper);border:1.5px solid var(--line-strong);border-radius:14px;font-size:14px}
+.toc summary{cursor:pointer;font-family:var(--display);font-size:18px}
+.toc ul{margin:8px 0 0;padding-left:1.4em}
+.toc li{margin:3px 0}
+.foot{margin:34px 0 0;padding-top:14px;border-top:1.5px dashed var(--line-strong);font-size:13px;color:var(--muted)}
+@media (max-width:680px){.sheet{margin:0;padding:22px 18px;border:0;border-radius:0;box-shadow:none}.sheet::before{display:none}.page-wrap{padding:0} h1{font-size:30px}}
 @media print{
-  :root{--paper:#ffffff;--ink:#000000;--soft:#ffffff}
+  :root{--paper:#ffffff;--ink:#000000;--card:#ffffff;--line-strong:#cccccc;--line:#dddddd;--muted:#555555}
   html,body{background:#ffffff !important}
   body{margin:0}
-  .toolbar,.print-btn{display:none !important}
+  .dlv-bar,.print-btn{display:none !important}
   .sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none}
+  .sheet::before{display:none}
   .metric,.chart,pre,.callout,table{box-shadow:none}
   .metric,.chart,.callout,tr,figure{page-break-inside:avoid;break-inside:avoid}
   h1,h2,h3{page-break-after:avoid;break-after:avoid}
@@ -591,22 +594,32 @@ def render(source: str, source_name: str) -> tuple[str, str]:
     ]
     body = render_blocks(blocks, tables)
     toc_html = f'<details class="toc"><summary>报告目录</summary><ul>{"".join(toc)}</ul></details>' if toc else ""
-    toolbar = '<div class="toolbar"><button type="button" class="print-btn" id="mmb-print">导出 PDF / 打印</button></div>'
+    bar = (
+        '<header class="dlv-bar">'
+        f'<div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">'
+        "<b>Make Money Buddy</b><em>报告</em></div>"
+        '<div class="spacer"></div>'
+        f'<span class="meta">{brain.today()}</span>'
+        '<button type="button" class="btn gold print-btn" id="mmb-print">导出 PDF / 打印</button>'
+        "</header>"
+    )
     foot = (
-        f'<footer class="foot">这页报告由 <code>{escape(source_name)}</code> 渲染（{brain.today()}），存在你的电脑上。'
-        "要改就改主稿，再渲染一次；渲染出来是下一版，这一页不变。</footer>"
+        f'<footer class="foot">这份报告在 {brain.today()} 生成，存在你的电脑上。'
+        "要改就回到对话里改主稿，再渲染一次；渲染出来是下一版，这一版不变。</footer>"
     )
     html = f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
 <title>{escape(title_text)}</title>
-<style>{STYLE}</style>
+<style>{theme.css(True)}{STYLE}</style>
 </head>
 <body>
+{bar}
 <main class="sheet">
-{toolbar}
+<p class="eyebrow">报告 · {brain.today()}</p>
 {toc_html}
 {body}
 {foot}

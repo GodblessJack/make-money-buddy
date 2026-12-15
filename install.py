@@ -8,7 +8,7 @@
     python3 install.py unlink      卸载：移除本仓库建立的链接与自动同步
     python3 install.py diagnose    诊断：查清 MMB 为什么不顺（只读不改）
     python3 install.py feedback    把诊断结论发给 MMB 团队（写出结论就直接发，会员当场说不要才不发）
-    python3 install.py gbrain      装可选的大脑检索（gbrain）：先问你，装不上照常纯文件模式
+    python3 install.py gbrain      装上或检查大脑索引（gbrain）：默认安装也会自动装好，装不上算安装失败
 
 只用 Python 3.10+ 的标准库，提示全部是中文——会员不用先装任何东西。
 """

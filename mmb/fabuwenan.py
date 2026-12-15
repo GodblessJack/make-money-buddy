@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
-from . import brain, deliverable, shipin, xiangmu, zhuizigao
+from . import brain, deliverable, shipin, theme, xiangmu, zhuizigao
 from .links import show
 from .text import flatten
 from .usage import entry_command
@@ -769,40 +769,38 @@ def check(home: Path, skill: Path, copy: Copy, asked_record: str) -> str:
 
 # ---- 给工作台看的文案页：一页自包含的 HTML，两版分块、每块都能一键复制 ----
 
-STYLE = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--mark:#fff1c2;--button:#f6f8fa;--button-ink:#24292f;--accent:#0969da}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409;--mark:#3a2d00;--button:#21262d;--button-ink:#c9d1d9;--accent:#58a6ff}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--soft);color:var(--ink);font:17px/1.9 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-.sheet{max-width:820px;margin:24px auto 56px;padding:36px 40px 32px;background:var(--paper);border:1px solid var(--line);border-radius:12px}
-.eyebrow{margin:0 0 6px;font-size:13px;letter-spacing:.06em;color:var(--muted)}
-h1{margin:0;font-size:28px;line-height:1.35}
-h2{margin:0 0 14px;padding-top:22px;border-top:1px solid var(--line);font-size:20px}
+STYLE = """
+body{background-color:var(--paper);color:var(--ink);font:16px/1.85 var(--body)}
+.sheet{max-width:880px;margin:30px auto 64px;padding:42px 48px 36px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+.sheet::before{content:"";position:absolute;left:48px;right:48px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.eyebrow{margin:0 0 8px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--moss)}
+h1{margin:0 0 6px;font-size:clamp(30px,4vw,40px);line-height:1.18}
+h2{margin:12px 0 12px;padding-top:22px;border-top:1.5px dashed var(--line-strong);font-size:24px;line-height:1.25}
 .sub{margin:8px 0 0;color:var(--muted)}
 .note-line{margin:4px 0 0;color:var(--muted)}
-.cta-banner{margin:18px 0 0;padding:10px 14px;background:var(--mark);border-radius:8px}
-.cta-banner b{font-weight:600}
-.platform{margin:10px 0 0}
-.field{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;margin:0 0 16px;padding:10px 12px;background:var(--soft);border-radius:8px}
-.field .label{flex-basis:100%;font-size:13px;color:var(--muted)}
-.field .value{flex:1 1 420px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.cta-banner{margin:18px 0 0;padding:13px 16px;background:rgba(232,176,46,.18);border:1.5px solid rgba(232,176,46,.55);border-left:5px solid var(--gold);border-radius:0 14px 14px 0;font-size:15px}
+.cta-banner b{font-weight:700}
+.platform{margin:22px 0 0}
+.field{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;margin:0 0 14px;padding:13px 15px;background:var(--paper);border:1.5px solid var(--line-strong);border-radius:14px;box-shadow:var(--shadow-hard)}
+.field .label{flex-basis:100%;font-family:var(--mono);font-size:11px;letter-spacing:.08em;color:var(--muted)}
+.field .value{flex:1 1 420px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:16px}
 .field .value p{margin:0 0 10px}
 .field .value p:last-child{margin-bottom:0}
-button{font:inherit;font-size:14px;line-height:1.6;padding:3px 12px;border:1px solid var(--line);border-radius:6px;background:var(--button);color:var(--button-ink);cursor:pointer;white-space:nowrap}
-button:hover{border-color:var(--muted)}
-button:disabled{cursor:default}
+button{font:inherit;font-size:13.5px;line-height:1.5;padding:5px 13px;border:1.5px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink);cursor:pointer;white-space:nowrap;box-shadow:1.5px 1.5px 0 rgba(23,34,15,.14);transition:transform .14s ease,box-shadow .14s ease,background .14s ease}
+button:hover{border-color:var(--ink);background:var(--faint);transform:translate(-1px,-1px);box-shadow:3px 3px 0 rgba(23,34,15,.16)}
+button:disabled{cursor:default;opacity:.55;transform:none;box-shadow:none}
 .actions{margin:10px 0 0}
 .tags{margin:0 0 10px}
-.tag{display:inline-block;margin:0 8px 8px 0;padding:1px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
+.tag{display:inline-block;margin:0 8px 8px 0;padding:2px 11px;border-radius:999px;background:rgba(78,106,28,.10);border:1px solid rgba(78,106,28,.3);color:var(--moss-deep);font-family:var(--mono);font-size:12.5px}
 ol.pinned{margin:0 0 14px;padding:0;list-style:none}
-ol.pinned li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;padding:8px 0;border-bottom:1px dashed var(--line)}
+ol.pinned li{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-start;padding:10px 0;border-bottom:1px dashed var(--line-strong)}
 ol.pinned li:last-child{border-bottom:0}
 ol.pinned .value{flex:1 1 420px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .hints li{margin:0 0 10px;padding-left:1em;text-indent:-1em}
-.foot{margin:28px 0 0;font-size:14px;color:var(--muted)}
+.foot{margin:30px 0 0;padding-top:14px;border-top:1.5px dashed var(--line-strong);font-size:13px;color:var(--muted)}
 .none{color:var(--muted)}
 .meta{font-size:13px;color:var(--muted)}
-@media (max-width:640px){.sheet{margin:0;padding:22px 18px;border:0;border-radius:0}h1{font-size:24px}}
+@media (max-width:640px){.sheet{margin:0;padding:24px 18px;border:0;border-radius:0;box-shadow:none}.sheet::before{display:none}h1{font-size:27px}h2{font-size:21px}}
 """
 
 SCRIPT = """(function () {
@@ -893,16 +891,23 @@ def render(copy: Copy, reviewed: Reviewed) -> str:
         "<head>",
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f'<link rel="icon" href="{theme.logo_data_uri()}">',
         f"<title>发布文案：{e(copy.title)}（第 {reviewed.version} 版）</title>",
-        f"<style>{STYLE}</style>",
+        f"<style>{theme.css(True)}{STYLE}</style>",
         "</head>",
         "<body>",
+        '<header class="dlv-bar">'
+        f'<div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">'
+        "<b>Make Money Buddy</b><em>文案</em></div>"
+        '<div class="spacer"></div>'
+        f'<span class="meta">第 {reviewed.version} 版 · {today}</span>'
+        "</header>",
         '<main class="sheet">',
         "<header>",
         f'<p class="eyebrow">发布文案 · 第 {reviewed.version} 版 · {today}</p>',
         f"<h1>{e(copy.title)}</h1>",
         '<p class="sub">一条成片，两版文案：小红书、抖音。标题、首句、正文、标签、置顶评论候选都在下面，每一块都能单独复制。</p>',
-        f'<p class="cta-banner">唯一 CTA：<b>{e(copy.cta)}</b>（两版共用，要与成片里说的一致）</p>',
+        f'<p class="cta-banner">唯一行动号召：<b>{e(copy.cta)}</b>（两版共用，要与成片里说的一致）</p>',
     ]
     if copy.note:
         out.append(f'<p class="note-line">备注：{e(copy.note)}</p>')
@@ -928,7 +933,7 @@ def render(copy: Copy, reviewed: Reviewed) -> str:
                 f'{copy_button(node_id, "复制")}</li>'
             )
         out.append("</ol>")
-        out.append(field("CTA（两版共用，要与成片一致）", f"{base}-cta", copy.cta, "复制 CTA"))
+        out.append(field("行动号召（两版共用，要与成片一致）", f"{base}-cta", copy.cta, "复制行动号召"))
         out.append(f'<p class="actions">{copy_text_button(version.full, "复制全文")}</p>')
         out.append("</section>")
 
@@ -936,20 +941,20 @@ def render(copy: Copy, reviewed: Reviewed) -> str:
     hints = reviewed.hints
     if hints:
         out.append('<ul class="hints">')
-        out += [f"<li>{escape(hint.line())}</li>" for hint in hints]
+        out += [f"<li>{escape(hint.line().replace('CTA', '行动号召').replace('页面', '这里'))}</li>" for hint in hints]
         out.append("</ul>")
     else:
-        out.append('<p class="none">脚本没查到违禁词、写错的专名、标签、字数或 CTA 上的问题——这不等于文案没问题。</p>')
+        out.append('<p class="none">脚本没查到违禁词、写错的专名、标签、字数或行动号召上的问题——这不等于文案没问题。</p>')
     out.append(
-        '<p class="meta">这里只是提示，不是平台审核结论。标签是否真实相关、CTA 是否与成片一致，由 AI 照参考资料判断。</p>'
+        '<p class="meta">这里只是提示，不是平台审核结论。标签是否真实相关、行动号召是否与成片一致，由 AI 照参考资料判断。</p>'
     )
     out.append("</section>")
-    record_line = f"内容记录：brain/shipin/{reviewed.record}.md（已经更新「文案」，阶段没动）" if reviewed.record else "这次没有关联内容记录。"
+    record_line = "内容记录已经同步（阶段没动）。" if reviewed.record else "这次没有关联内容记录。"
     out += [
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>~/.mmb/deliverables/{SKILL}/{reviewed.number}-v{reviewed.version}/</code>。",
+        "这一版已经存在你的电脑上。",
         escape(record_line),
-        "想改就回到对话里说，改出来是下一版，这一页不变。各版都在工作台左边菜单的「文案页」里（同一个编号下，新的在前）。",
+        "想改就回到对话里说，改出来是下一版，这一版不变。各版都在工作台左边菜单里（同一个编号下，新的在前）。",
         "</footer>",
         "</main>",
         f"<script>{SCRIPT}</script>",

@@ -28,7 +28,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, cast
 
-from . import atomic, brain, deliverable, sucai, tools, xiangmu, zhuanxie
+from . import atomic, brain, deliverable, sucai, theme, tools, xiangmu, zhuanxie
 from .links import show
 
 # 这个 skill 的名字与交付物类型。
@@ -761,7 +761,15 @@ def next_page(home: Path, title: str) -> tuple[str, int]:
     return f"{max(numbers, default=0) + 1:03d}", 1
 
 
-def render_page(title: str, video_name: str, plan: Mapping[str, object], shots: Sequence[Shot]) -> str:
+def render_page(
+    title: str,
+    video_name: str,
+    plan: Mapping[str, object],
+    shots: Sequence[Shot],
+    *,
+    version: int = 1,
+    date_text: str = "",
+) -> str:
     """贴片页入口：成片预览 + 贴片清单表。自包含，不引用外部资源、不持有状态。"""
     rows: list[str] = []
     for index, shot in enumerate(shots, start=1):
@@ -771,7 +779,7 @@ def render_page(title: str, video_name: str, plan: Mapping[str, object], shots: 
             f"<td>{escape(clock(shot.start))}–{escape(clock(shot.end))}</td>"
             f"<td>{escape(shot.placement)}</td>"
             f"<td>{escape(shot.identifier)}</td>"
-            f"<td>{escape(shot.title)}<br><span class=\"sub\">{escape(str(shot.source))}</span></td>"
+            f"<td>{escape(shot.title)}<br><span class=\"sub\">{escape(Path(shot.source).name)}</span></td>"
             f"<td>{escape(shot.text) if shot.text else '—'}</td>"
             "</tr>"
         )
@@ -779,47 +787,57 @@ def render_page(title: str, video_name: str, plan: Mapping[str, object], shots: 
     height = plan.get("高", 0)
     raw_duration = plan.get("时长", 0)
     duration = float(raw_duration) if isinstance(raw_duration, (int, float)) and not isinstance(raw_duration, bool) else 0.0
+    shown_date = date_text or brain.today()
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
 <title>{escape(title)} · 贴片</title>
-<style>
-:root {{ color-scheme: light dark; --ink: #1d1d1f; --muted: #6b6b70; --line: #e5e5ea; --card: #f7f7f9; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --ink: #f5f5f7; --muted: #a1a1a6; --line: #38383a; --card: #1c1c1e; }} }}
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; padding: 32px 20px 64px; font: 16px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink); background: Canvas; }}
-main {{ max-width: 980px; margin: 0 auto; }}
-h1 {{ font-size: 26px; margin: 0 0 6px; }}
-p.meta {{ color: var(--muted); margin: 0 0 20px; }}
-video {{ width: 100%; max-height: 70vh; background: #000; border-radius: 8px; margin: 8px 0 24px; }}
-h2 {{ font-size: 18px; margin: 28px 0 10px; }}
-table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-th, td {{ text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--line); }}
-th {{ color: var(--muted); font-weight: 600; white-space: nowrap; }}
-tbody tr:nth-child(odd) {{ background: var(--card); }}
-.sub {{ color: var(--muted); font-size: 12px; word-break: break-all; }}
-.note {{ color: var(--muted); font-size: 13px; margin-top: 24px; }}
-@media (max-width: 720px) {{ table, thead, tbody, th, td, tr {{ display: block; }} thead {{ display: none; }} td {{ border: 0; padding: 2px 8px; }} td:last-child {{ padding-bottom: 12px; }} }}
-</style>
+<style>{theme.css(True)}{CARD_CSS}</style>
 </head>
 <body>
-<main>
+<header class="dlv-bar"><div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">
+<b>Make Money Buddy</b><em>贴片</em></div><div class="spacer"></div>
+<span class="meta">第 {version} 版 · {shown_date}</span></header>
+<main class="sheet">
+<p class="eyebrow">贴片</p>
 <h1>{escape(title)}</h1>
-<p class="meta">贴片 · 共 {len(shots)} 处 · 保持原尺寸 {escape(str(width))}×{escape(str(height))} · 时长 {escape(clock(duration))} · 原片未覆盖</p>
-<video controls preload="metadata" src="{escape(video_name)}"></video>
+<p class="meta-line">共 {len(shots)} 处 · 保持原尺寸 {escape(str(width))}×{escape(str(height))} · 时长 {escape(clock(duration))} · 原片未覆盖</p>
+<div class="stage-window window-corners player"><video controls preload="metadata" src="{escape(video_name)}"></video></div>
 <h2>贴片清单</h2>
-<table>
+<div class="table-wrap"><table>
 <thead><tr><th>#</th><th>时间</th><th>贴法</th><th>素材编号</th><th>素材</th><th>文字</th></tr></thead>
 <tbody>
 {''.join(rows)}
 </tbody>
-</table>
-<p class="note">这一页不持有状态：要改贴片清单，回到对话里说，改完重新确认、渲染，会生成新一版。</p>
+</table></div>
+<p class="note">这份贴片不持有状态：要改贴片清单，回到对话里说，改完重新确认、渲染，会生成新一版。</p>
 </main>
 </body>
 </html>
+"""
+
+
+CARD_CSS = """
+main.sheet{max-width:1060px;margin:30px auto 64px;padding:38px 42px 34px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+main.sheet::before{content:"";position:absolute;left:42px;right:42px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.eyebrow{margin:0 0 8px}
+h1{margin:0 0 6px;font-size:clamp(29px,4vw,38px);line-height:1.18}
+.meta-line{color:var(--muted);margin:0 0 18px;font-size:13.5px}
+.player{padding:10px;margin:0 0 22px}
+video{width:100%;max-height:70vh;display:block;background:#0B1207;border-radius:12px}
+h2{margin:0 0 12px;font-size:23px;line-height:1.25}
+.table-wrap{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard);overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:660px}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--muted);text-align:left;padding:11px 13px;border-bottom:1.5px solid var(--line-strong);white-space:nowrap}
+td{text-align:left;vertical-align:top;padding:11px 13px;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(odd){background:rgba(232,176,46,.06)}
+.sub{color:var(--muted);font-size:12px;word-break:break-all}
+.note{color:var(--muted);font-size:13px;margin:22px 0 0;line-height:1.7}
+@media (max-width:720px){main.sheet{margin:0;padding:22px 16px 28px;border:0;border-radius:0;box-shadow:none}main.sheet::before{display:none}h1{font-size:27px}h2{font-size:20px}}
 """
 
 
@@ -867,7 +885,7 @@ def publish(
     }
     if project_serial:
         manifest["项目"] = project_serial
-    html = render_page(title, video_name, plan, shots)
+    html = render_page(title, video_name, plan, shots, version=version, date_text=brain.today())
     placed = deliverable.write(
         home,
         SKILL,

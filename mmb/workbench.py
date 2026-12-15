@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from . import atomic, brain, brainview, deliverable, ticiqi, update, workbench_pages, xiangmu, zhuizigao
+from . import atomic, brain, brainmap, brainview, creation, deliverable, fupan, theme, ticiqi, update, workbench_pages, xiangmu, zhuizigao
 from .manifest import SKILL_NAME
 
 # 默认从这个端口起；被占了就挨着往后试这么多个。
@@ -66,12 +66,15 @@ TYPES = {
     ".task": "application/octet-stream",
     ".gz": "application/gzip",
     ".txt": "text/plain; charset=utf-8",
+    ".woff2": "font/woff2",
 }
 
 # 提词器页的运行资产：由工作台从 skill 目录端出来，不复制进每一份交付物。
-# 页面按 /assets/<skill 名>/<文件名> 引用；只认这一张表里的目录与文件名，别的 skill、别的文件都没有这条路。
+# 主题字体与图谱库也只走这张同源白名单；别的 skill、别的文件都没有这条路。
 ASSET_DIRS: dict[str, tuple[Path, frozenset[str]]] = {
-    "mmb-ticiqi": (Path("skills") / "zhizuo" / "mmb-ticiqi" / "assets" / "runtime", frozenset(ticiqi.RUNTIME_FILES))
+    "mmb-ticiqi": (Path("skills") / "zhizuo" / "mmb-ticiqi" / "assets" / "runtime", frozenset(ticiqi.RUNTIME_FILES)),
+    theme.THEME_ASSET: (Path("mmb") / "assets", theme.THEME_FILES),
+    theme.GRAPH_ASSET: (Path("mmb") / "assets" / "vendor", theme.GRAPH_FILES),
 }
 
 # 审查页的本地回写接口：只绑 127.0.0.1，校验同源 + 已出审查页的工程目录白名单，把网页标记写进 <工程>/review-marks.json。
@@ -85,8 +88,16 @@ _MARKS_LOCK = threading.Lock()
 ZHUIZIGAO_SAVE_API = "/api/zhuizigao/save"
 MAX_ZHUIZIGAO_POST_BYTES = 2 * 1024 * 1024
 
+# 创作台复盘台账的本地回写接口：标签点改后经同源接口写回大脑内容记录（票 74）。
+FUPAN_TAGS_API = "/api/fupan/tags"
+MAX_FUPAN_POST_BYTES = 64 * 1024
+
 # 大脑记录浏览的页面：样式与脚本全内联，里面的内容是会员自己的记录——不许任何脚本从别处来。
-BRAIN_CSP = "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
+# connect-src 只放行工作台自己（同源），台账页的标签写回走它；别的站点一律连不上。
+BRAIN_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; "
+    "connect-src 'self'; img-src data:; font-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'"
+)
 
 
 def allowed_shencha_projects(home: Path) -> set[Path]:
@@ -181,229 +192,35 @@ def scan(home: Path) -> tuple[list[dict[str, Any]], list[str]]:
 def menu(home: Path) -> dict[str, Any]:
     """/menu.json 的内容：壳页面的 JS 每次现取它。
 
-    「块」是左菜单固定的四块（项目 / 关于我 / 我的大脑 / 全部产物）；「组」保留原交付物按类型的分组，
-    供旧客户端与测试读取；「未归类」列出没挂项目的产物。
+    「块」是左菜单按定稿顺序拼出的块（本体 → 大脑 → 创作台 → 项目）；「组」保留交付物按类型的分组、
+    「未归类」列出没挂项目的产物，供旧客户端与统计读取；前端菜单只展示有页面的块。
     """
     grouped, complaints = scan(home)
     unclassified = workbench_pages.unclassified_items(home)
+    blocks = workbench_pages.menu_blocks(home, grouped)
+    project_block: dict[str, Any] = next((block for block in blocks if block["名称"] == "项目"), {"项": []})
     return {
         "工作台": MARKER,
-        "块": workbench_pages.menu_blocks(home, grouped),
+        "块": blocks,
         "组": grouped,
         "未归类": unclassified,
         "读不出来": complaints,
+        "统计": {
+            "内容": workbench_pages.brain_content_count(home),
+            "项目": len(project_block.get("项") or []),
+        },
     }
 
 
 # ---- 壳页面：顶部 + 左侧菜单 + 内容区（一个 iframe）。样式与脚本内联 ----
 
-SHELL = """<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MMB 工作台</title>
-<style>
-:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--accent:#0969da;--on:#ffffff}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409;--accent:#4493f8;--on:#0d1117}}
-*{box-sizing:border-box}
-html,body{height:100%;margin:0}
-body{display:flex;flex-direction:column;background:var(--soft);color:var(--ink);font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-.top{display:flex;align-items:center;gap:12px;padding:10px 16px;background:var(--paper);border-bottom:1px solid var(--line)}
-.top h1{margin:0;font-size:17px}
-.top .sub{color:var(--muted);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.top .spacer{flex:1}
-button{font:inherit;font-size:13px;padding:3px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft);color:var(--ink);cursor:pointer}
-button:hover{border-color:var(--muted)}
-#menu-toggle{display:none}
-.main{flex:1;display:flex;min-height:0}
-.side{width:290px;flex:none;overflow-y:auto;background:var(--paper);border-right:1px solid var(--line);padding:10px 0 30px}
-.side .empty{padding:18px 16px;color:var(--muted)}
-.group h2{margin:0;padding:12px 16px 4px;font-size:13px;color:var(--muted);letter-spacing:.08em}
-.group h3{margin:0;padding:10px 16px 2px;font-size:12.5px;color:var(--muted);font-weight:600}
-.nav{display:flex;flex-direction:column;padding:5px 16px;cursor:pointer;border-left:3px solid transparent}
-.nav:hover{background:var(--soft)}
-.nav.on{border-left-color:var(--accent);background:var(--soft)}
-.nav-title{font-size:14px;font-weight:600}
-.nav-note{font-size:12px;color:var(--muted)}
-.item{padding:6px 16px 2px;font-weight:600;cursor:pointer}
-.item small{font-weight:400;color:var(--muted)}
-.ver{display:flex;gap:8px;padding:3px 16px 3px 28px;font-size:13.5px;color:var(--muted);cursor:pointer;border-left:3px solid transparent}
-.ver .now{color:var(--accent);font-size:12px;border:1px solid var(--accent);border-radius:999px;padding:0 7px;line-height:1.5;align-self:center}
-.ver:hover{background:var(--soft)}
-.ver.on{border-left-color:var(--accent);background:var(--soft);color:var(--ink)}
-.item.on{color:var(--accent)}
-details.fold{margin:6px 0 0;border-top:1px solid var(--line)}
-details.fold > summary{cursor:pointer;padding:12px 16px 6px;font-size:13px;color:var(--muted);letter-spacing:.08em;list-style:none;display:flex;align-items:center;gap:6px}
-details.fold > summary::-webkit-details-marker{display:none}
-details.fold > summary::before{content:"▸";font-size:11px}
-details.fold[open] > summary::before{content:"▾"}
-details.fold .item{padding-left:22px}
-details.fold .ver{padding-left:32px}
-details.fold .nav{padding-left:22px}
-.note{padding:14px 16px 0;font-size:13px;color:var(--muted)}
-.content{flex:1;min-width:0;display:flex;flex-direction:column}
-.content iframe{flex:1;width:100%;border:0;background:var(--paper)}
-.blank{margin:auto;padding:30px;color:var(--muted);text-align:center;max-width:34em}
-.blank h2{color:var(--ink);font-size:17px}
-@media (max-width:720px){
-  #menu-toggle{display:inline-block}
-  .side{position:fixed;z-index:9;top:47px;bottom:0;left:0;transform:translateX(-100%);transition:transform .15s ease-out;box-shadow:0 0 24px rgba(0,0,0,.25)}
-  .side.open{transform:none}
-}
-</style>
-</head>
-<body>
-<header class="top">
-<button type="button" id="menu-toggle">菜单</button>
-<h1>MMB 工作台</h1>
-<span class="sub" id="where"></span>
-<span class="spacer"></span>
-<button type="button" id="refresh">刷新</button>
-</header>
-<div class="main">
-<nav class="side" id="side"></nav>
-<div class="content" id="content"></div>
-</div>
-<script>
-(function () {
-  var side = document.getElementById("side");
-  var content = document.getElementById("content");
-  var where = document.getElementById("where");
-  var blank =
-    '<div class="blank"><h2>从左边挑一项</h2>' +
-    "<p>项目、关于我和我的大脑都在左边；写出来的逐字稿、做好的报告在「全部产物」里。</p>" +
-    "<p>回到你正在用的 AI 软件，说一句「帮我写逐字稿」就有了第一份。</p></div>";
+SHELL_TEMPLATE = (Path(__file__).resolve().parent / "assets" / "shell.html").read_text(encoding="utf-8")
 
-  function el(tag, text, cls) {
-    var node = document.createElement(tag);
-    if (cls) { node.className = cls; }
-    if (text !== undefined && text !== null) { node.textContent = text; }
-    return node;
-  }
-  function pick(link, addr) {
-    var frame = content.querySelector("iframe");
-    if (!frame) {
-      content.textContent = "";
-      frame = el("iframe");
-      frame.setAttribute("title", "内容区");
-      // 提词器页要用麦克风（只在本机处理）；同源 iframe 也显式放行，全屏按钮才能用。
-      frame.setAttribute("allow", "microphone; fullscreen");
-      frame.setAttribute("allowfullscreen", "");
-      content.appendChild(frame);
-    }
-    frame.src = addr;
-    var chosen = side.querySelectorAll(".on"), index;
-    for (index = 0; index < chosen.length; index++) { chosen[index].classList.remove("on"); }
-    link.classList.add("on");
-    document.getElementById("side").classList.remove("open");
-  }
-  function navLine(item, box, cls) {
-    var line = el("div", null, cls || "nav");
-    line.appendChild(el("span", item["标题"], "nav-title"));
-    if (item["说明"]) { line.appendChild(el("span", item["说明"], "nav-note")); }
-    if (item["地址"]) {
-      line.setAttribute("data-addr", item["地址"]);
-      line.addEventListener("click", function () { pick(line, item["地址"]); });
-    }
-    box.appendChild(line);
-    return line;
-  }
-  function render(data) {
-    where.textContent = data["目录"] || "";
-    side.textContent = "";
-    var blocks = data["块"] || [];
-    var first = null;
-    blocks.forEach(function (block) {
-      if (block["折叠"]) {
-        var fold = document.createElement("details");
-        fold.className = "fold";
-        fold.appendChild(el("summary", block["名称"]));
-        var groups = block["组"] || [];
-        groups.forEach(function (group) {
-          var items = group["项"] || [];
-          if (!items.length) { return; }  // 空分类不显示
-          var box = el("div", null, "group");
-          box.appendChild(el("h3", group["类型"]));
-          items.forEach(function (item) {
-            var head = el("div", null, "item");
-            head.appendChild(document.createTextNode(item["标题"]));
-            head.appendChild(el("small", "　" + item["编号"]));
-            box.appendChild(head);
-            (item["版本"] || []).forEach(function (one) {
-              var line = el("div", null, "ver");
-              line.appendChild(el("span", "第 " + one["版本"] + " 版 · " + one["日期"]));
-              if (one["当前"]) { line.appendChild(el("span", "当前", "now")); }
-              line.title = one["摘要"] || "";
-              line.setAttribute("data-addr", one["地址"]);
-              line.addEventListener("click", function () { pick(line, one["地址"]); });
-              box.appendChild(line);
-              if (!first) { first = { line: line, addr: one["地址"] }; }
-            });
-          });
-          fold.appendChild(box);
-        });
-        var loose = block["未归类"] || [];
-        if (loose.length) {
-          var looseBox = el("div", null, "group");
-          looseBox.appendChild(el("h3", "未归类"));
-          loose.forEach(function (one) { navLine(one, looseBox, "ver"); });
-          fold.appendChild(looseBox);
-        }
-        if (!groups.length && !loose.length) {
-          fold.appendChild(el("p", "还没有产物。", "empty"));
-        }
-        side.appendChild(fold);
-      } else {
-        var blockBox = el("div", null, "group");
-        blockBox.appendChild(el("h2", block["名称"]));
-        (block["项"] || []).forEach(function (item) {
-          var line = navLine(item, blockBox, "nav");
-          if (!first) { first = { line: line, addr: item["地址"] }; }
-        });
-        side.appendChild(blockBox);
-      }
-    });
-    (data["读不出来"] || []).forEach(function (bad) {
-      side.appendChild(el("p", "有一份交付物读不出来：" + bad, "note"));
-    });
-    content.innerHTML = blank;
-    if (first) { pick(first.line, first.addr); }
-  }
-  function load(wantedAddr) {
-    fetch("menu.json", { cache: "no-store" }).then(function (answer) {
-      return answer.json();
-    }).then(function (data) {
-      render(data);
-      if (typeof wantedAddr === "string" && wantedAddr.charAt(0) === "/") {
-        var links = side.querySelectorAll("[data-addr]"), i;
-        for (i = 0; i < links.length; i++) {
-          if (links[i].getAttribute("data-addr") === wantedAddr) { pick(links[i], wantedAddr); break; }
-        }
-      }
-    }, function () {
-      content.innerHTML = '<div class="blank"><h2>菜单没读出来</h2><p>点一下上面的「刷新」再试。</p></div>';
-    });
-  }
-  window.mmbRefreshMenu = load;
-  window.addEventListener("message", function (event) {
-    if (event.origin !== window.location.origin) { return; }
-    var data = event.data;
-    if (!data || typeof data !== "object") { return; }
-    if (data.type === "mmb:refresh-menu" || data.type === "mmb:zhuizigao-saved" || data.refresh === true) {
-      load(data.addr || data["入口地址"] || "");
-    }
-  });
-  document.getElementById("refresh").addEventListener("click", function () { load(); });
-  document.getElementById("menu-toggle").addEventListener("click", function () {
-    document.getElementById("side").classList.toggle("open");
-  });
-  load();
-})();
-</script>
-</body>
-</html>
-"""
+# 壳页面：把共享设计系统样式、logo 与菜单脚本内联进去（不请求外网）。
+SHELL = (
+    SHELL_TEMPLATE.replace("__SHELL_CSS__", theme.shell_css())
+    .replace("__LOGO__", theme.logo_data_uri())
+)
 
 
 # ---- 服务：只端三样——壳页面、菜单 JSON、交付物目录里的文件 ----
@@ -472,7 +289,28 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/about":
             self.simple_page(workbench_pages.render_about)
             return
+        if path == "/about/dingwei":
+            self.dingwei_page(urlsplit(self.path).query)
+            return
+        if path == "/chuangzuotai/duibiao-zhanghao":
+            self.simple_page(creation.render_accounts)
+            return
+        if path == "/chuangzuotai/duibiao-shipin":
+            self.simple_page(creation.render_videos)
+            return
+        if path == "/chuangzuotai/xuanti":
+            self.simple_page(creation.render_topics)
+            return
+        if path == "/chuangzuotai/fupan":
+            self.simple_page(creation.render_fupan)
+            return
+        if path == "/chuangzuotai/zhuizigao":
+            self.simple_page(creation.render_scripts)
+            return
         if path == "/brain":
+            self.simple_page(brainmap.render_brain_map)
+            return
+        if path == "/brain/overview":
             self.simple_page(workbench_pages.render_brain)
             return
         if path == "/brain/sucai":
@@ -493,7 +331,7 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/assets/"):
             self.deliver_asset(path)
             return
-        self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+        self.error_page(404, "这里没有这个东西。")
 
     def brain_html(self, status: int, html_text: str) -> None:
         """端出大脑记录浏览的一页：自包含、只读、带内容安全策略（里面的字是会员的记录，不许外人来）。"""
@@ -510,31 +348,57 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # 会员半路关了页面：不算事
 
+    def error_page(self, status: int, message: str) -> None:
+        """端出一个正式的中文错误页面（400 / 403 / 404 / 500），不泄露内部路径。"""
+        try:
+            page = workbench_pages.render_error(status, message)
+        except OSError:
+            page = workbench_pages.render_error(status, "请稍后再试，或从工作台菜单重新进入。")
+        self.brain_html(status, page)
+
+    def dingwei_page(self, raw_query: str) -> None:
+        """GET /about/dingwei：看定位报告的最新版或指定历史版本（?v=版本号）。"""
+        try:
+            params = parse_qs(raw_query, keep_blank_values=False, max_num_fields=20)
+        except ValueError:
+            params = {}
+        values = params.get("v")
+        version = values[0] if values else ""
+        try:
+            page = workbench_pages.render_dingwei(self.server.home, version)
+        except workbench_pages.PositioningNotFound as error:
+            self.error_page(404, str(error))
+            return
+        except OSError as error:
+            self.error_page(500, f"内容暂时打不开（{error.strerror or error}）。")
+            return
+        self.brain_html(200, page)
+
     def simple_page(self, renderer: Any) -> None:
         """端出一个只读页面（项目列表、关于我、我的大脑总览等）；读不了如实回 500，不甩 traceback。"""
         try:
             page = renderer(self.server.home)
         except OSError as error:
-            self.answer(500, "text/plain; charset=utf-8", f"页面暂时打不开（{error.strerror or error}）。\n".encode("utf-8"))
+            self.error_page(500, f"内容暂时打不开（{error.strerror or error}）。")
             return
         self.brain_html(200, page)
 
     def project_page(self, raw_serial: str) -> None:
         """GET /projects/<编号>：一个项目页。编号不合规矩 400，大脑里没有这一项 404。"""
         if "/" in raw_serial or not raw_serial:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         serial = unquote(raw_serial)
         if not xiangmu.PAGE_PATTERN.match(serial):
-            self.answer(400, "text/plain; charset=utf-8", "项目编号要写成 p001 这样的样子。\n".encode("utf-8"))
+            self.error_page(400, "项目编号写法不对，请从项目列表里点开。")
             return
         try:
             page = workbench_pages.render_project(self.server.home, serial)
-        except xiangmu.XiangmuError as error:
-            self.answer(404, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+        except xiangmu.XiangmuError:
+            self.error_page(404, "没有找到这个项目。")
             return
         except OSError as error:
-            self.answer(500, "text/plain; charset=utf-8", f"页面暂时打不开（{error.strerror or error}）。\n".encode("utf-8"))
+            self.error_page(500, f"内容暂时打不开（{error.strerror or error}）。")
             return
         self.brain_html(200, page)
 
@@ -558,45 +422,48 @@ class Handler(BaseHTTPRequestHandler):
                 date=pick("date"),
             )
         except OSError as error:
-            self.answer(500, "text/plain; charset=utf-8", f"页面暂时打不开（{error.strerror or error}）。\n".encode("utf-8"))
+            self.error_page(500, f"内容暂时打不开（{error.strerror or error}）。")
             return
         self.brain_html(200, page)
 
     def sucai_detail(self, raw_identifier: str) -> None:
         """GET /brain/sucai/<编号>：一条素材的详情页。编号不规矩 400，素材库里没有 404。"""
         if "/" in raw_identifier or not raw_identifier:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         identifier = unquote(raw_identifier)
         if not workbench_pages.sucai_identifier_ok(identifier):
-            self.answer(400, "text/plain; charset=utf-8", "素材编号不合规矩。\n".encode("utf-8"))
+            self.error_page(400, "素材编号不合规矩。")
             return
         try:
             page = workbench_pages.render_sucai_detail(self.server.home, identifier)
-        except workbench_pages.SucaiNotFound as error:
-            self.answer(404, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+        except workbench_pages.SucaiNotFound:
+            self.error_page(404, "素材库里没有这条素材。")
             return
         except OSError as error:
-            self.answer(500, "text/plain; charset=utf-8", f"页面暂时打不开（{error.strerror or error}）。\n".encode("utf-8"))
+            self.error_page(500, f"内容暂时打不开（{error.strerror or error}）。")
             return
         self.brain_html(200, page)
 
     def brain_list(self, raw_domain: str) -> None:
         """GET /brain/list/<域>：这一域的表格页。名字不合规矩 400；大脑里没有这个域 404。"""
         if "/" in raw_domain:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         domain = unquote(raw_domain)
         try:
-            page = brainview.render_list(self.server.home, domain)
+            if domain == "dongcha":
+                page = workbench_pages.render_dongcha(self.server.home)
+            else:
+                page = brainview.render_list(self.server.home, domain)
         except brainview.BadName as error:
-            self.answer(400, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(400, str(error))
             return
         except brainview.NotFound as error:
-            self.answer(404, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(404, str(error))
             return
         except brainview.BrainViewError as error:
-            self.answer(403, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(403, str(error))
             return
         self.brain_html(200, page)
 
@@ -612,33 +479,36 @@ class Handler(BaseHTTPRequestHandler):
                 try:
                     page = brainview.render_root_page(self.server.home, name)
                 except brainview.BadName as error:
-                    self.answer(400, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+                    self.error_page(400, str(error))
                     return
                 except brainview.NotFound as error:
-                    self.answer(404, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+                    self.error_page(404, str(error))
                     return
                 except brainview.BrainViewError as error:
-                    self.answer(403, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+                    self.error_page(403, str(error))
                     return
                 self.brain_html(200, page)
                 return
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         if not raw_path:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         domain = unquote(raw_domain)
         relpath = "/".join(unquote(part) for part in raw_path.split("/"))
         try:
-            page = brainview.render_page(self.server.home, domain, relpath)
+            if domain == "dongcha":
+                page = workbench_pages.render_dongcha_detail(self.server.home, relpath)
+            else:
+                page = brainview.render_page(self.server.home, domain, relpath)
         except brainview.BadName as error:
-            self.answer(400, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(400, str(error))
             return
         except brainview.NotFound as error:
-            self.answer(404, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(404, str(error))
             return
         except brainview.BrainViewError as error:
-            self.answer(403, "text/plain; charset=utf-8", f"{error}\n".encode("utf-8"))
+            self.error_page(403, str(error))
             return
         self.brain_html(200, page)
 
@@ -666,6 +536,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == ZHUIZIGAO_SAVE_API:
             self.post_zhuizigao_save()
+            return
+        if path == FUPAN_TAGS_API:
+            self.post_fupan_tags()
             return
         self.answer_json(404, {"ok": False, "错误": "这里没有这个接口。"})
 
@@ -796,6 +669,31 @@ class Handler(BaseHTTPRequestHandler):
             "提示": f"已保存为《{draft.title}》第 {plan.version} 版；左边菜单刷新一下就能看到。",
         }
 
+    def post_fupan_tags(self) -> None:
+        """复盘台账里点改标签：校验同源、编号与标签合法后，写回大脑内容记录。"""
+        payload = self.read_json_body(MAX_FUPAN_POST_BYTES)
+        if payload is None:
+            return
+        serial = payload.get("记录")
+        if not isinstance(serial, str) or not serial.strip():
+            self.answer_json(400, {"ok": False, "错误": "缺少内容记录编号。"})
+            return
+        if "标签" not in payload or not isinstance(payload.get("标签"), list):
+            self.answer_json(400, {"ok": False, "错误": "标签要写成一组文字。"})
+            return
+        try:
+            tags = fupan.update_tags(self.server.home, serial, payload.get("标签"))
+        except fupan.FupanNotFound as error:
+            self.answer_json(404, {"ok": False, "错误": str(error)})
+            return
+        except fupan.FupanError as error:
+            self.answer_json(400, {"ok": False, "错误": str(error)})
+            return
+        except OSError as error:
+            self.answer_json(500, {"ok": False, "错误": f"标签写回时出了问题（{error}）。"})
+            return
+        self.answer_json(200, {"ok": True, "标签": list(tags), "提示": "标签已保存。"})
+
     def post_shencha_marks(self) -> None:
         payload = self.read_json_body(MAX_POST_BYTES)
         if payload is None:
@@ -864,7 +762,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "路径": str(target),
                 "条数": len(cleaned),
-                "提示": f"已提交 {len(cleaned)} 处标记到工程目录。回到 AI 对话里说「按我网页上标的继续剪」就行。",
+                "提示": f"已提交 {len(cleaned)} 处标记到工程目录。回到 AI 对话里说「按我标出的继续剪」就行。",
             },
         )
 
@@ -900,7 +798,7 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     target = None
         if target is None:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         self.answer_file(target)
 
@@ -924,7 +822,7 @@ class Handler(BaseHTTPRequestHandler):
                 except OSError:
                     target = None
         if target is None:
-            self.answer(404, "text/plain; charset=utf-8", "这里没有这个东西。\n".encode("utf-8"))
+            self.error_page(404, "这里没有这个东西。")
             return
         self.answer_file(target)
 

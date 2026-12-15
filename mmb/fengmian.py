@@ -40,7 +40,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from . import atomic, brain, deliverable, jianji, shipin, xiangmu
+from . import atomic, brain, deliverable, jianji, shipin, theme, xiangmu
 from .links import show
 from .tools import RESTART, find_tool
 from .usage import entry_command
@@ -1249,27 +1249,30 @@ def resolve_record(home: Path, asked: str, video: Path) -> str:
     return find_record(home, video)
 
 
-PAGE_CSS = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409}}
-*{box-sizing:border-box}
-body{margin:0 0 48px;background:var(--soft);color:var(--ink);font:15px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-header{padding:18px 22px 12px;background:var(--paper);border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:20px}
-h2{margin:22px 0 10px;font-size:16px}
-.meta{margin:6px 0 0;color:var(--muted);font-size:13.5px}
-main{padding:0 22px}
+PAGE_CSS = """
+body{margin:0 0 56px;background-color:var(--paper);color:var(--ink);font:15px/1.75 var(--body)}
+header{padding:20px 26px 16px;background:var(--card);border-bottom:1.5px solid var(--line-strong)}
+h1{margin:4px 0 0;font-size:clamp(28px,3.2vw,38px);line-height:1.15}
+h2{margin:24px 0 12px;font-size:22px;line-height:1.25}
+.meta{margin:7px 0 0;color:var(--muted);font-size:13.5px}
+main{padding:0 26px}
 .board{display:flex;flex-wrap:wrap;gap:22px;align-items:flex-start}
 figure{margin:0}
-.one img{display:block;height:540px;width:auto;background:#000;border:1px solid var(--line);border-radius:10px}
-figcaption{margin-top:8px;font-size:13.5px;color:var(--muted);max-width:440px}
-figcaption b{color:var(--ink)}
-.tiny img{display:block;width:100%;height:auto;background:#000;border:1px solid var(--line);border-radius:4px}
+.one{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow-hard)}
+.one img{display:block;height:540px;width:auto;max-width:100%;background:#000;border-radius:10px}
+figcaption{margin-top:10px;font-size:13.5px;color:var(--muted);max-width:440px;line-height:1.65}
+figcaption b{color:var(--ink);font-weight:700}
+.tiny{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:12px;box-shadow:var(--shadow-hard)}
+.tiny img{display:block;width:100%;height:auto;background:#000;border:1px solid var(--line-strong);border-radius:6px}
 .tiny .s{width:120px}
 .tiny .m{width:240px;margin-left:16px}
 .tiny .s,.tiny .m{display:inline-block;vertical-align:bottom}
+.notes{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);padding:18px 22px;margin:26px 0 0;box-shadow:var(--shadow-hard)}
+.notes h2{margin:0 0 10px;font-size:20px}
 .notes ul{margin:0;padding-left:22px}
-.notes li{margin:4px 0}
+.notes li{margin:6px 0}
 .notes b{color:var(--ink)}
+@media (max-width:760px){header,main{padding-left:14px;padding-right:14px}.one img{height:auto;max-height:540px}}
 """
 
 
@@ -1312,12 +1315,14 @@ def page_html(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
 <title>{escape(title)}</title>
 <style>
-{PAGE_CSS}
+{theme.css(True)}{PAGE_CSS}
 </style>
 </head>
 <body>
+<header class="dlv-bar"><div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt=""><b>Make Money Buddy</b><em>封面</em></div><div class="spacer"></div><span class="meta">第 {version} 版 · {brain.today()}</span></header>
 <header>
 <h1>{escape(title)}</h1>
 <p class="meta">编号 {escape(serial)} · 第 {version} 版 · {brain.today()} · {escape(platform.name)} · 成片：{escape(source_name)}</p>
@@ -1339,7 +1344,7 @@ def page_html(
 <section class="notes">
 <h2>这张封面是怎么来的</h2>
 <ul>
-<li><b>字是程序排的，不是画出来的</b>：底图取自成片里的那一帧，上面盖一层黑色半透明蒙版，再排字。</li>
+<li><b>字是自动排上去的，不是手画的</b>：底图取自成片里的那一帧，上面盖一层黑色半透明蒙版，再排字。</li>
 <li><b>文案</b>：{escape("；".join(copies))}（会员给了字就用会员的；没给就先出几个候选给会员挑）。</li>
 <li><b>同主题爆款校验</b>：{escape(checked)}</li>
 </ul>
@@ -1550,7 +1555,7 @@ def render(home: Path, platform: str, given: str, order: Order) -> str:
         "- 睁眼、表情自然、脸完整；标题没压脸（压了就换版式，或者用 --取景 挪一挪画面，重出一版）。",
         "- 安全区：自查图上标红的地方没有标题、没有脸。",
         "- 缩略图：缩到列表那么大，主标题还认得出来；认不出就把字改短、改大。",
-        "- 字一个没错（专名照账号档案），没有「待定」这类占位；同主题爆款校验做了就是做了、没做就说没做。",
+        "- 字一个没错（专名照账号档案），没有「待定」这类没写完的字；同主题爆款校验做了就是做了、没做就说没做。",
         "会员要改字：rewrite <封面页目录> --标题 …（不重新取帧，旧的一版不动）。",
     ]
     return "\n".join([line for line in lines if line != ""])
@@ -1853,8 +1858,25 @@ def build_prompt(style: Mapping[str, str], order: GeneratedOrder) -> str:
         "## 出图后检查\n\n"
         "- 比例是 3:4；标题字一个没错。\n"
         "- 人物的脸没被字挡住，手和脸正常。\n"
-        "- 没有「待定」这类占位。\n"
+        "- 没有「待定」这类没写完的字。\n"
     )
+
+
+GENERATED_CSS = """
+main.sheet{max-width:820px;margin:30px auto 64px;padding:38px 42px 34px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg)}
+h1{margin:0 0 6px;font-size:clamp(28px,4vw,38px);line-height:1.18}
+.meta{color:var(--muted);font-size:13.5px;margin:0 0 18px}
+figure{margin:0 0 18px}
+img{width:100%;border-radius:16px;display:block;border:1.5px solid var(--line-strong);box-shadow:var(--shadow-hard)}
+figcaption{color:var(--muted);font-size:12.5px;margin-top:8px;text-align:center}
+pre{white-space:pre-wrap;word-break:break-word;background:var(--paper);border:1.5px solid var(--line-strong);border-radius:14px;padding:16px;font:13px/1.75 var(--mono);margin:12px 0 0;box-shadow:var(--shadow-hard)}
+.actions{margin:0 0 4px}
+button.primary{background:var(--moss);border-color:var(--moss-deep);color:var(--cream)}
+button.primary:hover{background:var(--moss-deep)}
+.hint{background:rgba(232,176,46,.16);border:1.5px solid rgba(232,176,46,.5);border-radius:14px;padding:14px 16px;font-size:14.5px;line-height:1.75}
+code{background:var(--faint);padding:2px 6px;border-radius:6px;font-family:var(--mono)}
+@media (max-width:640px){main.sheet{margin:0;padding:24px 18px 30px;border:0;border-radius:0;box-shadow:none}}
+"""
 
 
 def generated_page(title: str, style_name: str, prompt: str, image_name: str) -> str:
@@ -1864,31 +1886,38 @@ def generated_page(title: str, style_name: str, prompt: str, image_name: str) ->
         f'<figcaption>生图版封面（{escape(style_name)}）</figcaption></figure>'
         if image_name
         else '<p class="hint">还没有出图：把下面的提示词交给你常用的生图工具（即梦、豆包、GPT image 等），'
-        "出好图后运行 <code>generate --图 图片路径</code>，它就会存进这一页。</p>"
+        "出好图后回到对话里说一声，它就会存进这里。</p>"
     )
     return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>{escape(title)}（生图版）</title>
-<style>
-body{{margin:0;background:#111;color:#eee;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif}}
-main{{max-width:760px;margin:0 auto;padding:28px 18px 60px}}
-h1{{font-size:22px;margin:0 0 6px}} .meta{{color:#aaa;font-size:13px;margin-bottom:18px}}
-figure{{margin:0 0 18px}} img{{width:100%;border-radius:12px;display:block}}
-figcaption{{color:#aaa;font-size:12px;margin-top:6px;text-align:center}}
-pre{{white-space:pre-wrap;word-break:break-word;background:#1c1c1c;border:1px solid #333;border-radius:10px;padding:14px;font-size:13px;line-height:1.7}}
-button{{background:#FDFFA7;color:#111;border:0;border-radius:8px;padding:9px 14px;font-size:14px;cursor:pointer;margin:0 0 12px}}
-.hint{{background:#1c1c1c;border:1px solid #333;border-radius:10px;padding:12px;font-size:14px;line-height:1.7}}
-code{{background:#333;padding:2px 5px;border-radius:4px}}
-</style></head><body><main>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
+<title>{escape(title)}（生图版）</title>
+<style>{theme.css(True)}{GENERATED_CSS}</style></head><body>
+<header class="dlv-bar"><div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">
+<b>Make Money Buddy</b><em>封面 · 生图版</em></div><div class="spacer"></div>
+<span class="meta">{brain.today()}</span></header>
+<main class="sheet">
+<p class="eyebrow">封面 · 生图版</p>
 <h1>{escape(title)}</h1>
-<div class="meta">小红书封面 · 生图版 · 风格：{escape(style_name)}</div>
+<p class="meta">小红书封面 · 生图版 · 风格：{escape(style_name)}</p>
 {image}
-<button id="copy" type="button">复制提示词</button>
+<p class="actions"><button id="copy" class="btn primary" type="button">复制提示词</button></p>
 <pre id="prompt">{escape(prompt)}</pre>
 </main>
 <script>
 document.getElementById("copy").addEventListener("click", function () {{
   var text = document.getElementById("prompt").textContent;
-  if (navigator.clipboard) {{ navigator.clipboard.writeText(text); }}
+  var button = document.getElementById("copy");
+  var done = function () {{
+    var old = button.textContent;
+    button.textContent = "已复制";
+    button.disabled = true;
+    setTimeout(function () {{ button.textContent = old; button.disabled = false; }}, 1500);
+  }};
+  if (navigator.clipboard && window.isSecureContext) {{
+    navigator.clipboard.writeText(text).then(done, function () {{}});
+  }}
 }});
 </script>
 </body></html>

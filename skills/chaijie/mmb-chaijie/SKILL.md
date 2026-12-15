@@ -78,6 +78,7 @@ python3 <本 skill 的目录>/scripts/chaijie.py --transcribe <工程目录>
 7. **判断与证据追踪**（`evidence_trace`）：每条核心判断对应时间区间、逐字稿原句、画面证据与置信度（高/中/低）。
 8. **复刻边界与成本**：拆清「可以复刻 / 不要照抄 / 复刻成本」，落到下一条怎么拍、怎么写、怎么剪。
 9. **清理后的完整逐字稿与分析边界**：按时间戳分段整理完整逐字稿，写清分析边界（单条拆解不是账号诊断、公开互动不等于播放量或成交）。
+10. **结构化信息（用于创作台对标视频表）**：把发布日期、互动数据、赛道、核心观点、金句、使用案例、名人名言、标签写进分析 JSON（字段写法见 [references/json-fields.md](references/json-fields.md)）；下载元数据里有的优先用元数据，缺的按页面/画面/转写如实补，拿不到写「未获取」，不估算。开头第一句话沿用钩子的「开头」，缺省用转写开头 3 秒原话。
 
 ## 第五步：杂志风 HTML + 成对 PDF 交付（同步写大脑与工作台）
 
@@ -134,3 +135,13 @@ python3 -m pytest tests/test_chaijie.py tests/test_render_editorial_report.py
 - [references/hooks-and-structure.md](references/hooks-and-structure.md)：开头 3 秒钩子类型、四维钩子、结构分段、节奏与信息密度、CTA、可复刻清单的规则。
 - [references/json-fields.md](references/json-fields.md)：`分析模板.json` 每个字段写什么、脚本怎么校验。
 - [NOTICE.md](NOTICE.md)：参考来源与收编说明。
+
+## 我的洞察（随时记一条）
+
+对话里听到会员明确的要求、判断、习惯、偏好或禁忌（包括他说「记住……」），当场记一条，不问要不要记：
+
+`python3 <本 skill 的目录>/scripts/dongcha.py add "<会员的原话>" --类别 要求 --对话 "<在哪次对话或哪件事里说的>"`
+
+- 类别写「要求 / 判断 / 偏好 / 禁忌 / 言传身教」；项目确定时再加 `--项目 <项目编号>`。
+- 会员说「以后 / 永远 / 都这样 / 每次」是长期规则：加 `--长期`（脚本也会自动识别这些词）；知道该改本体哪一栏就带 `--写回 <域.栏目>`（如 `pinwei.语气`、`shengyi.卖什么`、`zhanghao.定位`、`user.偏好`），没带也会按内容落到对应本体页。
+- 会员要你翻历史对话里说过的话：运行 `python3 <本 skill 的目录>/scripts/dongcha.py scan`——只读这台电脑上 Claude Code 与 Codex 的会话记录、只看会员自己说的话，内容只留在这台电脑。

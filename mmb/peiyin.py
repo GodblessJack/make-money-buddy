@@ -35,7 +35,7 @@ from html import escape
 from pathlib import Path
 from typing import Any, cast
 
-from . import atomic, brain, deliverable, tools, xiangmu
+from . import atomic, brain, deliverable, theme, tools, xiangmu
 from .links import show
 from .text import flatten
 
@@ -993,7 +993,7 @@ def next_page(home: Path, title: str) -> tuple[str, int]:
     return f"{max(numbers, default=0) + 1:03d}", 1
 
 
-def render_page(title: str, audio_name: str, data: Mapping[str, Any]) -> str:
+def render_page(title: str, audio_name: str, data: Mapping[str, Any], *, version: int = 1, date_text: str = "") -> str:
     """交付物入口页：一个音频播放器 + 带标注的分段稿。自包含，不引用外部资源。"""
     rows: list[str] = []
     items = data.get("分段")
@@ -1013,47 +1013,57 @@ def render_page(title: str, audio_name: str, data: Mapping[str, Any]) -> str:
                 "</tr>"
             )
     total = float(data.get("实际总时长", data.get("预计总时长", 0)) or 0)
+    shown_date = date_text or brain.today()
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
 <title>{escape(title)} · 配音</title>
-<style>
-:root {{ color-scheme: light dark; --ink: #1d1d1f; --muted: #6b6b70; --line: #e5e5ea; --card: #f7f7f9; --accent: #0a84ff; }}
-@media (prefers-color-scheme: dark) {{ :root {{ --ink: #f5f5f7; --muted: #a1a1a6; --line: #38383a; --card: #1c1c1e; }} }}
-* {{ box-sizing: border-box; }}
-body {{ margin: 0; padding: 32px 20px 64px; font: 16px/1.7 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--ink); background: Canvas; }}
-main {{ max-width: 980px; margin: 0 auto; }}
-h1 {{ font-size: 26px; margin: 0 0 6px; }}
-p.meta {{ color: var(--muted); margin: 0 0 20px; }}
-audio {{ width: 100%; margin: 8px 0 24px; }}
-h2 {{ font-size: 18px; margin: 28px 0 10px; }}
-table {{ width: 100%; border-collapse: collapse; font-size: 14px; }}
-th, td {{ text-align: left; vertical-align: top; padding: 10px 8px; border-bottom: 1px solid var(--line); }}
-th {{ color: var(--muted); font-weight: 600; white-space: nowrap; }}
-tbody tr:nth-child(odd) {{ background: var(--card); }}
-td:last-child {{ min-width: 240px; }}
-.note {{ color: var(--muted); font-size: 13px; margin-top: 24px; }}
-@media (max-width: 720px) {{ table, thead, tbody, th, td, tr {{ display: block; }} thead {{ display: none; }} td {{ border: 0; padding: 2px 8px; }} td:last-child {{ padding-bottom: 12px; }} }}
-</style>
+<style>{theme.css(True)}{CARD_CSS}</style>
 </head>
 <body>
-<main>
+<header class="dlv-bar"><div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">
+<b>Make Money Buddy</b><em>配音</em></div><div class="spacer"></div>
+<span class="meta">第 {version} 版 · {shown_date}</span></header>
+<main class="sheet">
+<p class="eyebrow">配音</p>
 <h1>{escape(title)}</h1>
-<p class="meta">配音 · 共 {len(rows)} 段 · {clock(total)} · SeedAudio 克隆本人音色 · 目标 −16 ~ −14 LUFS / 真峰值 ≤ −1 dBTP</p>
-<audio controls preload="metadata" src="{escape(audio_name)}"></audio>
+<p class="meta-line">共 {len(rows)} 段 · {clock(total)} · 克隆本人音色 · 响度已统一</p>
+<div class="player"><audio controls preload="metadata" src="{escape(audio_name)}"></audio></div>
 <h2>分段稿</h2>
-<table>
+<div class="table-wrap"><table>
 <thead><tr><th>段</th><th>时长</th><th>情绪</th><th>重音</th><th>停顿</th><th>换气</th><th>台词</th></tr></thead>
 <tbody>
 {''.join(rows)}
 </tbody>
-</table>
-<p class="note">这一页不持有状态：要改稿或重做某一段，回到对话里说；确认后的改动会重新生成一版。</p>
+</table></div>
+<p class="note">这份配音不持有状态：要改稿或重做某一段，回到对话里说；确认后的改动会重新生成一版。</p>
 </main>
 </body>
 </html>
+"""
+
+
+CARD_CSS = """
+main.sheet{max-width:1060px;margin:30px auto 64px;padding:38px 42px 34px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+main.sheet::before{content:"";position:absolute;left:42px;right:42px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.eyebrow{margin:0 0 8px}
+h1{margin:0 0 6px;font-size:clamp(29px,4vw,38px);line-height:1.18}
+.meta-line{color:var(--muted);margin:0 0 18px;font-size:13.5px}
+.player{background:var(--paper);border:1.5px solid var(--line-strong);border-radius:14px;padding:14px 16px;margin:0 0 22px;box-shadow:var(--shadow-hard)}
+audio{width:100%;display:block;accent-color:var(--moss)}
+h2{margin:0 0 12px;font-size:23px;line-height:1.25}
+.table-wrap{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius);box-shadow:var(--shadow-hard);overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px;min-width:760px}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:var(--muted);text-align:left;padding:11px 13px;border-bottom:1.5px solid var(--line-strong);white-space:nowrap}
+td{text-align:left;vertical-align:top;padding:11px 13px;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:nth-child(odd){background:rgba(232,176,46,.06)}
+td:last-child{min-width:240px}
+.note{color:var(--muted);font-size:13px;margin:22px 0 0;line-height:1.7}
+@media (max-width:720px){main.sheet{margin:0;padding:22px 16px 28px;border:0;border-radius:0;box-shadow:none}main.sheet::before{display:none}h1{font-size:27px}h2{font-size:20px}}
 """
 
 
@@ -1099,7 +1109,7 @@ def publish(
         SKILL,
         name,
         manifest,
-        render_page(title, audio_name, data),
+        render_page(title, audio_name, data, version=version, date_text=date.today().isoformat()),
         files={audio_name: audio},
     )
     if project_serial:

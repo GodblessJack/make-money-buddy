@@ -23,7 +23,7 @@ from datetime import date, datetime
 from html import escape
 from pathlib import Path
 
-from . import brain, deliverable, xiangmu
+from . import brain, deliverable, theme, xiangmu
 from .links import show
 from .text import flatten
 
@@ -1492,57 +1492,55 @@ def outline_rows(draft: Draft, parts: Sequence[Section], pace: Pace) -> list[str
 
 # ---- 给工作台看的页面：一个自包含的 HTML ----
 
-STYLE = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa;--mark:#fff1c2;--button:#f6f8fa;--button-ink:#24292f}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409;--mark:#3a2d00;--button:#21262d;--button-ink:#c9d1d9}}
-*{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--soft);color:var(--ink);font:17px/1.9 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-.sheet{max-width:780px;margin:24px auto 56px;padding:36px 40px 32px;background:var(--paper);border:1px solid var(--line);border-radius:12px}
-.eyebrow{margin:0 0 6px;font-size:13px;letter-spacing:.06em;color:var(--muted)}
-h1{margin:0;font-size:28px;line-height:1.35}
-h2{margin:0 0 12px;padding-top:26px;border-top:1px solid var(--line);font-size:18px}
-h3{margin:0;font-size:17px}
+STYLE = """
+body{background-color:var(--paper);color:var(--ink);font:16.5px/1.9 var(--body)}
+.sheet{max-width:880px;margin:30px auto 64px;padding:42px 48px 36px;background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);box-shadow:var(--shadow-hard-lg);position:relative}
+.sheet::before{content:"";position:absolute;left:48px;right:48px;top:0;height:3px;border-radius:0 0 3px 3px;background:var(--seam)}
+.eyebrow{margin:0 0 8px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;color:var(--moss)}
+h1{margin:0 0 6px;font-size:clamp(30px,4vw,40px);line-height:1.18}
+h2{margin:8px 0 14px;padding-top:22px;border-top:1.5px dashed var(--line-strong);font-size:23px;line-height:1.25}
+h3{margin:0;font-size:19px}
 .topic{margin:8px 0 0;color:var(--muted)}
 .note-line{margin:4px 0 0;color:var(--muted)}
-.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 20px;margin:20px 0 0}
-.facts div{background:var(--soft);border-radius:8px;padding:8px 12px}
-.facts dt{font-size:13px;color:var(--muted)}
-.facts dd{margin:0}
-button{font:inherit;font-size:14px;line-height:1.6;padding:3px 12px;border:1px solid var(--line);border-radius:6px;background:var(--button);color:var(--button-ink);cursor:pointer}
-button:hover{border-color:var(--muted)}
-button:disabled{cursor:default}
-.actions{margin:14px 0 0}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:20px 0 0}
+.facts div{background:var(--paper);border:1.5px solid var(--line-strong);border-left:4px solid var(--gold);border-radius:12px;padding:10px 13px}
+.facts dt{font-family:var(--mono);font-size:11px;letter-spacing:.07em;color:var(--muted)}
+.facts dd{margin:2px 0 0;font-weight:600}
+button{font:inherit;font-size:13.5px;line-height:1.5;padding:5px 13px;border:1.5px solid var(--line-strong);border-radius:10px;background:var(--paper);color:var(--ink);box-shadow:1.5px 1.5px 0 rgba(23,34,15,.14);cursor:pointer;transition:transform .14s ease,box-shadow .14s ease,background .14s ease}
+button:hover{border-color:var(--ink);background:var(--faint);transform:translate(-1px,-1px);box-shadow:3px 3px 0 rgba(23,34,15,.16)}
+button:disabled{opacity:.5;cursor:default;transform:none;box-shadow:none}
+.actions{margin:14px 0 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 ol{margin:0;padding:0;list-style:none}
-.outline li{display:flex;flex-wrap:wrap;gap:2px 14px;padding:8px 0;border-bottom:1px dashed var(--line)}
-.outline .name{font-weight:600}
-.outline .meta,.beat .meta{font-size:14px;color:var(--muted);white-space:nowrap}
+.outline li{display:flex;flex-wrap:wrap;gap:2px 14px;padding:10px 0;border-bottom:1px dashed var(--line-strong)}
+.outline .name{font-weight:700}
+.outline .meta,.beat .meta{font-family:var(--mono);font-size:11.5px;color:var(--muted);white-space:nowrap}
 .outline .point{flex-basis:100%;color:var(--muted)}
-.beat{margin:0 0 20px;padding:4px 0 4px 18px;border-left:3px solid var(--mark)}
-.beat-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-bottom:4px}
+.beat{margin:0 0 22px;padding:10px 0 10px 18px;border-left:4px solid var(--gold);background:linear-gradient(90deg,rgba(232,176,46,.08),transparent 55%);border-radius:0 10px 10px 0}
+.beat-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin-bottom:8px}
 .beat-head button,.titles button{margin-left:auto}
-.beat-body p{margin:0 0 12px}
+.beat-body p{margin:0 0 13px;font-size:17px}
 .beat-body p:last-child{margin-bottom:0}
-.titles li{display:flex;align-items:center;gap:14px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.titles li{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px dashed var(--line-strong)}
 .titles li:last-child{border-bottom:0}
-.titles li:first-child .title-text{font-weight:600}
+.titles li:first-child .title-text{font-weight:700}
 .tags{margin:0 0 10px}
-.tag{display:inline-block;margin:0 8px 8px 0;padding:1px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
-.hints li{margin:0 0 10px;padding-left:1em;text-indent:-1em}
-.hints code,.foot code{font:13px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace;background:var(--soft);padding:1px 5px;border-radius:4px}
+.tag{display:inline-block;margin:0 8px 8px 0;padding:2px 11px;border-radius:999px;background:rgba(78,106,28,.10);border:1px solid rgba(78,106,28,.3);color:var(--moss-deep);font-family:var(--mono);font-size:12.5px}
+.hints li{margin:0 0 11px;padding-left:1em;text-indent:-1em}
+.hints code,.foot code{font:13px/1.6 var(--mono);background:var(--faint);padding:1px 6px;border-radius:6px}
 .hooktabs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
-.hooktabs button.active{border-color:var(--ink);background:var(--mark);font-weight:600}
-.hookcards li{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:8px}
+.hooktabs button.active{border-color:var(--ink);background:var(--gold);font-weight:700}
+.hookcards li{margin:0 0 12px;padding:12px 15px;border:1.5px solid var(--line-strong);border-radius:13px;background:var(--paper);list-style:none}
 .hookcards li.hidden{display:none}
-.hookcards .pick{border-color:var(--mark);background:var(--mark)}
-.hookcards .way{font-weight:600}
-.hookcards .meta{font-size:14px;color:var(--muted)}
-.onscreen .line{display:inline-block;margin:0 8px 8px 0;padding:2px 12px;border:1px solid var(--line);border-radius:6px;background:var(--soft)}
-.save-note{font-size:14px;color:var(--muted);min-height:1.6em;margin:6px 0 0}
-.editor{width:100%;font:inherit;line-height:1.9;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--soft);color:var(--ink);resize:vertical}
-.note{margin:12px 0 0;font-size:14px;color:var(--muted)}
-.foot{margin:28px 0 0;font-size:14px;color:var(--muted)}
+.hookcards .pick{border-color:var(--gold);background:rgba(232,176,46,.18);box-shadow:var(--shadow-hard)}
+.hookcards .way{font-weight:700;color:var(--moss-deep)}
+.hookcards .meta{font-size:13.5px;color:var(--muted)}
+.onscreen .line{display:inline-block;margin:0 8px 8px 0;padding:3px 12px;border:1.5px solid var(--line-strong);border-radius:9px;background:var(--paper);font-weight:600}
+.save-note{font-size:14px;color:var(--moss-deep);min-height:1.6em;margin:8px 0 0;font-weight:600}
+.editor{width:100%;font:inherit;line-height:1.9;padding:11px 13px;border:1.5px solid var(--line-strong);border-radius:11px;background:var(--paper);color:var(--ink);resize:vertical}
+.note{margin:12px 0 0;font-size:13.5px;color:var(--muted)}
+.foot{margin:30px 0 0;padding-top:14px;border-top:1.5px dashed var(--line-strong);font-size:13px;color:var(--muted)}
 .none{color:var(--muted)}
-@media (max-width:640px){.sheet{margin:0;padding:22px 18px;border:0;border-radius:0}h1{font-size:24px}}
+@media (max-width:640px){.sheet{margin:0;padding:24px 18px;border:0;border-radius:0;box-shadow:none}.sheet::before{display:none}h1{font-size:27px}.beat-body p{font-size:16px}}
 """
 
 SCRIPT = """(function () {
@@ -1649,7 +1647,7 @@ SCRIPT = """(function () {
     return draft;
   }
   function draftMessage() {
-    return "这是我在逐字稿页面上改好的稿子。请把下面的 JSON 存成一个 UTF-8 的文件，先运行逐字稿脚本的 --check 核对，" +
+    return "这是我在逐字稿里改好的稿子。请把下面的 JSON 存成一个 UTF-8 的文件，先运行逐字稿脚本的 --check 核对，" +
       "改到没问题再 --save 存成下一版（稿号已经在里面，存出来是这一稿的下一版；" +
       "自查别照抄上一版的——照闸门把改过的这一版重新过一遍、重新记）：\\n\\n" + JSON.stringify(draftJSON(), null, 2);
   }
@@ -1667,7 +1665,7 @@ SCRIPT = """(function () {
   }
   function saveAsNewVersion(button) {
     if (!onWorkbench()) {
-      say("这页不是在工作台里打开的：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
+      say("这里不是在工作台里打开的：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
       return;
     }
     button.disabled = true;
@@ -1685,7 +1683,7 @@ SCRIPT = """(function () {
       var reason = (answer && answer["消息"]) ? answer["消息"] : "没存上";
       say(reason + "——用下面「复制修改后的稿子」，把话粘回对话里存。", true);
     }).catch(function () {
-      say("没存上（工作台没开着，或者这一页是双击打开的）：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
+      say("没存上（工作台没开着，或者这里是直接打开的）：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
     }).then(function () { button.disabled = false; });
   }
   function legacy(value) {
@@ -1799,10 +1797,17 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
         "<head>",
         '<meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        f'<link rel="icon" href="{theme.logo_data_uri()}">',
         f"<title>逐字稿：{e(draft.title)}（第 {plan.version} 版）</title>",
-        f"<style>{STYLE}</style>",
+        f"<style>{theme.css(True)}{STYLE}</style>",
         "</head>",
         "<body>",
+        '<header class="dlv-bar">'
+        f'<div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">'
+        "<b>Make Money Buddy</b><em>逐字稿</em></div>"
+        '<div class="spacer"></div>'
+        f'<span class="meta">第 {plan.version} 版 · {today}</span>'
+        "</header>",
         # 在线编辑的闭环要用的几样：稿号、选题、标题、关联选题、目标时长、备注、大纲、开头候选与屏上字。页面不存任何东西——
         # 改完点「保存为新一版」或导出成一份稿子文件（JSON），下一版不把它们弄丢。
         f'<main class="sheet" data-serial="{e(plan.serial)}" data-topic="{e(draft.topic)}" data-title="{e(draft.title)}"'
@@ -1830,8 +1835,8 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     out += ["</dl>", f'<p class="actions">{copy_button("beats", "复制全文")} <button type="button" data-save>保存为新一版</button> <button type="button" data-draft>复制修改后的稿子</button></p>']
     out.append('<p class="save-note" id="save-note"></p>')
     out.append(
-        '<p class="note">这页上就能改：点每一节右边的「改这一节」。改完点「保存为新一版」——在工作台里打开时直接存成下一版；'
-        '离线双击打开的存不上，点「复制修改后的稿子」，把复制到的话粘回对话里——AI 会把它存成下一版，这一页一个字不变（它自己不存任何东西）。</p>'
+        '<p class="note">在这里就能改：点每一节右边的「改这一节」。改完点「保存为新一版」——在工作台里打开时直接存成下一版；'
+        '不在工作台里打开时，点「复制修改后的稿子」，把复制到的话粘回对话里，我会把它存成下一版。这一版不会改动。</p>'
     )
     out.append("</header>")
 
@@ -1929,8 +1934,8 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     stored = show(page_at(home, plan))
     out += [
         '<footer class="foot">',
-        f"这一版存在你的电脑上：<code>{e(stored)}</code>。想改就回到对话里说，或者在这页上改了点「保存为新一版」，"
-        "改出来是下一版，这一页不变。这一稿的各版都在工作台的左菜单里（同一个编号下，新的在前）——那就是历史。",
+        "这一版已经存在你的电脑上。想改就回到对话里说，或者在这里改了点「保存为新一版」；"
+        "改出来是下一版，这一版不变。这一稿的各版都在工作台的左菜单里（同一个编号下，新的在前）——那就是历史。",
         "</footer>",
         "</main>",
         f"<script>{SCRIPT}</script>",

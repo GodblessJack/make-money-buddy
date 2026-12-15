@@ -38,7 +38,7 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from . import atomic, brain, deliverable, jianji
+from . import atomic, brain, deliverable, jianji, theme
 from .links import show
 from .zhuizigao import Name, Risk, account_tables, spans
 
@@ -1073,23 +1073,26 @@ def page_html(title: str, serial: str, version: int, copy: Copy, lines: Sequence
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="{theme.logo_data_uri()}">
 <title>{escape(title)}</title>
-<style>
-{PAGE_CSS}
-</style>
+<style>{theme.css(True)}{PAGE_CSS}</style>
 </head>
 <body>
-<header>
+<header class="dlv-bar"><div class="dlv-brand"><img src="{theme.logo_data_uri()}" alt="">
+<b>Make Money Buddy</b><em>海报</em></div><div class="spacer"></div>
+<span class="meta">第 {version} 版 · {brain.today()}</span></header>
+<main class="wrap">
+<header class="page-head">
+<p class="eyebrow">海报</p>
 <h1>{escape(title)}</h1>
-<p class="meta">编号 {escape(serial)} · 第 {version} 版 · {brain.today()} · {kind}海报 · {SERIES.size}（{SERIES.ratio}）</p>
-<p class="meta">海报图就在这个目录里，发活动、做嘉宾介绍时直接用。想改字：回到对话里说一声，不用从头重做。</p>
+<p class="meta">第 {version} 版 · {brain.today()} · {kind}海报 · {SERIES.size}（{SERIES.ratio}）</p>
+<p class="meta">海报图已经准备好，发活动、做嘉宾介绍时直接用。想改字：回到对话里说一声，不用从头重做。</p>
 </header>
-<main>
-<section>
+<section class="block">
 <h2>这一版的海报</h2>
 <figure class="one"><img src="{POSTER}" alt="{escape(title)}"><figcaption>{chr(10).join(details)}<br>{origin}</figcaption></figure>
 </section>
-<section>
+<section class="block">
 <h2>缩到手机上看</h2>
 <div class="tiny">
 <div class="s"><img src="{POSTER}" alt=""></div>
@@ -1100,8 +1103,8 @@ def page_html(title: str, serial: str, version: int, copy: Copy, lines: Sequence
 <section class="notes">
 <h2>这张海报是怎么来的</h2>
 <ul>
-<li><b>字是程序排的，不是画出来的</b>：人物照片在上半版，统一系列的文字面板在下半版；字号、边距、品牌位与配色跟同系列其他海报一样。</li>
-<li><b>文字可编辑</b>：排版源文件就是同目录的 <a href="{SOURCE}">源.html</a>（HTML/CSS）。要改文案，回对话里说，agent 用 rewrite 重出一版——不重新取帧，旧的一版一个字节不动。</li>
+<li><b>字是自动排上去的，不是手画的</b>：人物照片在上半版，统一系列的文字面板在下半版；字号、边距、品牌位与配色跟同系列其他海报一样。</li>
+<li><b>文字可编辑</b>：打开<a href="{SOURCE}">排版源稿</a>可以手改样式；要改文案，回对话里说一声，它会用新文案重出一版——不重新取帧，旧的一版一个字节不动。</li>
 <li><b>人物是主角</b>：脸和头部完整，文字面板不压脸；手机缩略图上姓名/标题仍然清楚。</li>
 </ul>
 </section>
@@ -1111,26 +1114,28 @@ def page_html(title: str, serial: str, version: int, copy: Copy, lines: Sequence
 """
 
 
-PAGE_CSS = """:root{--paper:#ffffff;--ink:#1f2328;--muted:#59636e;--line:#d8dee4;--soft:#f6f8fa}
-@media (prefers-color-scheme:dark){:root{--paper:#0d1117;--ink:#e6edf3;--muted:#8d96a0;--line:#30363d;--soft:#010409}}
-*{box-sizing:border-box}
-body{margin:0 0 48px;background:var(--soft);color:var(--ink);font:15px/1.8 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
-header{padding:18px 22px 12px;background:var(--paper);border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:20px}
-h2{margin:22px 0 10px;font-size:16px}
-.meta{margin:6px 0 0;color:var(--muted);font-size:13.5px}
-main{padding:0 22px}
+PAGE_CSS = """
+main.wrap{max-width:1080px;margin:0 auto;padding:30px 32px 64px}
+.page-head{margin:0 0 26px}
+.page-head .eyebrow{margin:0 0 8px}
+h1{margin:4px 0 8px;font-size:clamp(30px,4vw,42px);line-height:1.1}
+h2{margin:0 0 14px;font-size:23px;line-height:1.25}
+.meta{margin:6px 0 0;color:var(--muted);font-size:13.5px;line-height:1.7}
+.block{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);padding:22px 24px;margin:0 0 22px;box-shadow:var(--shadow-hard)}
 figure{margin:0}
-.one img{display:block;height:600px;width:auto;background:#141210;border:1px solid var(--line);border-radius:10px}
-figcaption{margin-top:8px;font-size:13.5px;color:var(--muted);max-width:520px}
+.one img{display:block;height:600px;width:auto;max-width:100%;background:#141210;border:1.5px solid var(--line-strong);border-radius:12px;box-shadow:var(--shadow-hard)}
+figcaption{margin-top:10px;font-size:13.5px;color:var(--muted);max-width:520px;line-height:1.7}
 figcaption b{color:var(--ink)}
+.tiny{display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start}
 .tiny .s,.tiny .m{display:inline-block;vertical-align:bottom}
-.tiny img{display:block;width:100%;height:auto;background:#141210;border:1px solid var(--line);border-radius:4px}
+.tiny img{display:block;width:100%;height:auto;background:#141210;border:1.5px solid var(--line-strong);border-radius:6px;box-shadow:var(--shadow-hard)}
 .tiny .s{width:160px}
-.tiny .m{width:320px;margin-left:16px}
+.tiny .m{width:320px}
+.notes{background:var(--card);border:1.5px solid var(--line-strong);border-radius:var(--radius-lg);padding:22px 24px;box-shadow:var(--shadow-hard)}
 .notes ul{margin:0;padding-left:22px}
-.notes li{margin:4px 0}
+.notes li{margin:7px 0;line-height:1.75}
 .notes b{color:var(--ink)}
+@media (max-width:760px){main.wrap{padding:20px 16px 44px}.one img{height:auto;max-height:600px}.block,.notes{padding:18px 16px}}
 """
 
 

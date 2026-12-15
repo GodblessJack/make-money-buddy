@@ -1,22 +1,22 @@
 :root {
-  --bg: #0b0d0d;
-  --bg-soft: #111414;
-  --panel: #171a19;
-  --panel-raised: #202422;
-  --line: rgba(255, 255, 255, 0.11);
-  --line-strong: rgba(255, 255, 255, 0.2);
-  --text: #f4f5ee;
-  --muted: #929993;
-  --quiet: #5f6761;
-  --accent: #d9ff63;
-  --accent-soft: rgba(217, 255, 99, 0.14);
-  --danger: #ff9b8f;
+  --bg: #141d10;
+  --bg-soft: #182414;
+  --panel: #1E2A13;
+  --panel-raised: #28371A;
+  --line: rgba(244, 239, 223, 0.16);
+  --line-strong: rgba(232, 176, 46, 0.42);
+  --text: #F4EFDF;
+  --muted: #B7BFA6;
+  --quiet: #8A9379;
+  --accent: #E8B02E;
+  --accent-soft: rgba(232, 176, 46, 0.14);
+  --danger: #F08A6B;
   --script-size: 46px;
   --script-leading: 1.72;
   --reader-width: 1060px;
   --dock-height: 92px;
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font: "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Source Han Sans SC", sans-serif;
 }
 
 * {
@@ -67,8 +67,8 @@ label:focus-within {
   height: 100dvh;
   overflow: hidden;
   background:
-    radial-gradient(circle at 50% 44%, rgba(217, 255, 99, 0.045), transparent 34%),
-    linear-gradient(180deg, #0b0d0d 0%, #0c0f0e 55%, #090b0b 100%);
+    radial-gradient(circle at 50% 44%, rgba(232, 176, 46, 0.045), transparent 34%),
+    linear-gradient(180deg, #141d10 0%, #0c0f0e 55%, #090b0b 100%);
 }
 
 .topbar {
@@ -92,7 +92,7 @@ label:focus-within {
   height: 126px;
   content: "";
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(11, 13, 13, 0.98) 0%, rgba(11, 13, 13, 0.7) 48%, transparent 100%);
+  background: linear-gradient(180deg, rgba(20, 29, 16, 0.98) 0%, rgba(20, 29, 16, 0.7) 48%, transparent 100%);
 }
 
 .brand,
@@ -174,7 +174,7 @@ label:focus-within {
   letter-spacing: 0.03em;
   border: 1px solid rgba(255, 255, 255, 0.075);
   border-radius: 999px;
-  background: rgba(17, 20, 19, 0.7);
+  background: rgba(23, 34, 15, 0.7);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
 }
@@ -214,7 +214,7 @@ label:focus-within {
 
 .voice-status.is-live .voice-status__dot {
   background: var(--accent);
-  box-shadow: 0 0 0 4px rgba(217, 255, 99, 0.1);
+  box-shadow: 0 0 0 4px rgba(232, 176, 46, 0.1);
   animation: status-pulse 1.8s ease-in-out infinite;
 }
 
@@ -267,7 +267,7 @@ label:focus-within {
 
 .icon-button.is-active {
   color: var(--accent);
-  border-color: rgba(217, 255, 99, 0.22);
+  border-color: rgba(232, 176, 46, 0.22);
   background: var(--accent-soft);
 }
 
@@ -314,7 +314,7 @@ label:focus-within {
   font-weight: 510;
   line-height: var(--script-leading);
   letter-spacing: 0.012em;
-  color: rgba(244, 245, 238, 0.82);
+  color: rgba(244, 239, 223, 0.82);
   transform-origin: center center;
   transition: font-size 180ms ease, transform 220ms ease;
 }
@@ -340,14 +340,14 @@ label:focus-within {
 }
 
 .script-reader .word.is-read {
-  color: rgba(244, 245, 238, 0.2);
+  color: rgba(244, 239, 223, 0.2);
 }
 
 .script-reader .word.is-active {
   z-index: 2;
   color: var(--accent);
-  text-shadow: 0 0 30px rgba(217, 255, 99, 0.42);
-  background: linear-gradient(180deg, transparent 63%, rgba(217, 255, 99, 0.12) 63%);
+  text-shadow: 0 0 30px rgba(232, 176, 46, 0.42);
+  background: linear-gradient(180deg, transparent 63%, rgba(232, 176, 46, 0.12) 63%);
 }
 
 .script-reader .empty-line {
@@ -373,9 +373,9 @@ label:focus-within {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(217, 255, 99, 0.05) 12%,
-    rgba(217, 255, 99, 0.18) 48%,
-    rgba(217, 255, 99, 0.05) 88%,
+    rgba(232, 176, 46, 0.05) 12%,
+    rgba(232, 176, 46, 0.18) 48%,
+    rgba(232, 176, 46, 0.05) 88%,
     transparent 100%
   );
 }
@@ -386,7 +386,7 @@ label:focus-within {
   width: 1px;
   height: 9px;
   background: var(--accent);
-  box-shadow: 0 0 18px rgba(217, 255, 99, 0.62);
+  box-shadow: 0 0 18px rgba(232, 176, 46, 0.62);
 }
 
 .guide__tick--left {
@@ -401,7 +401,7 @@ label:focus-within {
   position: absolute;
   left: max(24px, calc((100% - var(--reader-width)) / 2 - 28px));
   bottom: 11px;
-  color: rgba(217, 255, 99, 0.58);
+  color: rgba(232, 176, 46, 0.58);
   font-size: 9px;
   font-weight: 600;
   letter-spacing: 0.18em;
@@ -419,13 +419,13 @@ label:focus-within {
 .edge-fade--top {
   top: 0;
   height: 19vh;
-  background: linear-gradient(180deg, var(--bg) 0%, rgba(11, 13, 13, 0.86) 38%, transparent 100%);
+  background: linear-gradient(180deg, var(--bg) 0%, rgba(20, 29, 16, 0.86) 38%, transparent 100%);
 }
 
 .edge-fade--bottom {
   bottom: 0;
   height: 21vh;
-  background: linear-gradient(0deg, var(--bg) 0%, rgba(11, 13, 13, 0.88) 36%, transparent 100%);
+  background: linear-gradient(0deg, var(--bg) 0%, rgba(20, 29, 16, 0.88) 36%, transparent 100%);
 }
 
 .progress-rail {
@@ -459,7 +459,7 @@ label:focus-within {
   height: 0;
   border-radius: inherit;
   background: var(--accent);
-  box-shadow: 0 0 12px rgba(217, 255, 99, 0.55);
+  box-shadow: 0 0 12px rgba(232, 176, 46, 0.55);
   transition: height 160ms linear;
 }
 
@@ -481,9 +481,9 @@ label:focus-within {
   width: max-content;
   max-width: calc(100% - 40px);
   padding: 11px 12px 11px 15px;
-  border: 1px solid rgba(217, 255, 99, 0.16);
+  border: 1px solid rgba(232, 176, 46, 0.16);
   border-radius: 14px;
-  background: rgba(21, 25, 23, 0.88);
+  background: rgba(23, 34, 15, 0.88);
   box-shadow: 0 14px 40px rgba(0, 0, 0, 0.26);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -540,11 +540,11 @@ label:focus-within {
   width: min(420px, calc(100% - 40px));
   padding: 28px 30px 26px;
   text-align: center;
-  border: 1px solid rgba(217, 255, 99, 0.15);
+  border: 1px solid rgba(232, 176, 46, 0.15);
   border-radius: 26px;
   background:
-    radial-gradient(circle at 50% 0%, rgba(217, 255, 99, 0.08), transparent 42%),
-    rgba(18, 22, 20, 0.92);
+    radial-gradient(circle at 50% 0%, rgba(232, 176, 46, 0.08), transparent 42%),
+    rgba(23, 34, 15, 0.92);
   box-shadow: 0 28px 100px rgba(0, 0, 0, 0.6);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
@@ -559,9 +559,9 @@ label:focus-within {
   width: 68px;
   height: 68px;
   margin: 0 auto 17px;
-  border: 1px solid rgba(217, 255, 99, 0.22);
+  border: 1px solid rgba(232, 176, 46, 0.22);
   border-radius: 50%;
-  background: rgba(217, 255, 99, 0.08);
+  background: rgba(232, 176, 46, 0.08);
 }
 
 .wake-card__orb::before,
@@ -570,7 +570,7 @@ label:focus-within {
   position: absolute;
   inset: -1px;
   content: "";
-  border: 1px solid rgba(217, 255, 99, 0.17);
+  border: 1px solid rgba(232, 176, 46, 0.17);
   border-radius: 50%;
   animation: listening-ring 2.6s ease-out infinite;
 }
@@ -642,7 +642,7 @@ label:focus-within {
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
-  box-shadow: 0 0 10px rgba(217, 255, 99, 0.45);
+  box-shadow: 0 0 10px rgba(232, 176, 46, 0.45);
   transition: width 180ms ease;
 }
 
@@ -680,9 +680,9 @@ label:focus-within {
   height: 54px;
   margin: 0 auto 15px;
   border-radius: 50%;
-  color: #11150d;
+  color: #1d2a12;
   background: var(--accent);
-  box-shadow: 0 0 55px rgba(217, 255, 99, 0.22);
+  box-shadow: 0 0 55px rgba(232, 176, 46, 0.22);
   font-size: 24px;
   font-weight: 700;
 }
@@ -712,7 +712,7 @@ label:focus-within {
   left: 0;
   height: 170px;
   content: "";
-  background: linear-gradient(0deg, rgba(11, 13, 13, 0.98) 25%, rgba(11, 13, 13, 0.72) 62%, transparent 100%);
+  background: linear-gradient(0deg, rgba(20, 29, 16, 0.98) 25%, rgba(20, 29, 16, 0.72) 62%, transparent 100%);
 }
 
 .dock__inner {
@@ -724,7 +724,7 @@ label:focus-within {
   padding: 9px 12px;
   border: 1px solid var(--line);
   border-radius: 20px;
-  background: rgba(24, 28, 26, 0.92);
+  background: rgba(27, 42, 19, 0.92);
   box-shadow: 0 18px 55px rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
@@ -772,7 +772,7 @@ label:focus-within {
 
 .dock-button--mic.is-on {
   color: var(--accent);
-  border-color: rgba(217, 255, 99, 0.25);
+  border-color: rgba(232, 176, 46, 0.25);
   background: var(--accent-soft);
 }
 
@@ -832,7 +832,7 @@ label:focus-within {
   border-radius: 14px;
   color: #12160e;
   background: var(--accent);
-  box-shadow: 0 8px 24px rgba(217, 255, 99, 0.11);
+  box-shadow: 0 8px 24px rgba(232, 176, 46, 0.11);
   cursor: pointer;
   transition: filter 160ms ease, transform 160ms ease;
 }
@@ -939,7 +939,7 @@ label:focus-within {
   position: fixed;
   inset: 0;
   z-index: 70;
-  background: rgba(2, 4, 4, 0.68);
+  background: rgba(11, 18, 7, 0.68);
   backdrop-filter: blur(7px);
   -webkit-backdrop-filter: blur(7px);
   animation: fade-in 180ms ease-out both;
@@ -957,7 +957,7 @@ label:focus-within {
   padding: 30px 34px calc(26px + var(--safe-bottom));
   border-left: 1px solid var(--line);
   background:
-    radial-gradient(circle at 80% -10%, rgba(217, 255, 99, 0.055), transparent 32%),
+    radial-gradient(circle at 80% -10%, rgba(232, 176, 46, 0.055), transparent 32%),
     #111413;
   box-shadow: -28px 0 80px rgba(0, 0, 0, 0.42);
   transform: translateX(104%);
@@ -1039,9 +1039,9 @@ label:focus-within {
 }
 
 #scriptInput:focus {
-  border-color: rgba(217, 255, 99, 0.3);
+  border-color: rgba(232, 176, 46, 0.3);
   outline: 0;
-  box-shadow: 0 0 0 3px rgba(217, 255, 99, 0.06);
+  box-shadow: 0 0 0 3px rgba(232, 176, 46, 0.06);
 }
 
 .editor-meta {
@@ -1066,10 +1066,10 @@ label:focus-within {
 
 .text-button {
   padding: 7px 11px;
-  border: 1px solid rgba(217, 255, 99, 0.16);
+  border: 1px solid rgba(232, 176, 46, 0.16);
   border-radius: 8px;
   color: var(--accent);
-  background: rgba(217, 255, 99, 0.06);
+  background: rgba(232, 176, 46, 0.06);
   font-size: 10px;
   cursor: pointer;
 }
@@ -1118,7 +1118,7 @@ label:focus-within {
 .save-button {
   flex: 1;
   border: 0;
-  color: #11150d;
+  color: #1d2a12;
   background: var(--accent);
   font-weight: 620;
 }
@@ -1135,7 +1135,7 @@ label:focus-within {
   border: 1px solid var(--line);
   border-radius: 24px;
   background:
-    radial-gradient(circle at 78% 0%, rgba(217, 255, 99, 0.07), transparent 35%),
+    radial-gradient(circle at 78% 0%, rgba(232, 176, 46, 0.07), transparent 35%),
     #151817;
   box-shadow: 0 30px 110px rgba(0, 0, 0, 0.62);
   transform: translate(-50%, -50%);
@@ -1195,7 +1195,7 @@ label:focus-within {
 
 .help-note {
   padding: 12px 14px;
-  border-left: 2px solid rgba(217, 255, 99, 0.35);
+  border-left: 2px solid rgba(232, 176, 46, 0.35);
   background: rgba(255, 255, 255, 0.02);
 }
 
@@ -1207,7 +1207,7 @@ label:focus-within {
   width: 100%;
   margin-top: 18px;
   border: 0;
-  color: #11150d;
+  color: #1d2a12;
   background: var(--accent);
   font-weight: 620;
 }
@@ -1222,7 +1222,7 @@ label:focus-within {
   border: 1px solid var(--line);
   border-radius: 10px;
   color: var(--text);
-  background: rgba(28, 33, 30, 0.96);
+  background: rgba(30, 42, 19, 0.96);
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
   font-size: 11px;
   line-height: 1.5;
@@ -1695,7 +1695,7 @@ label:focus-within {
 
 .mmb-source.is-final {
   color: var(--accent);
-  border-color: rgba(217, 255, 99, 0.45);
+  border-color: rgba(232, 176, 46, 0.45);
 }
 
 .mmb-note {
@@ -1722,4 +1722,37 @@ label:focus-within {
   min-width: 34px;
   padding: 0 7px;
   font-size: 10px;
+}
+
+
+/* 共享设计系统：交付物顶栏与品牌标志 */
+.topbar.dlv-bar {
+  background: linear-gradient(180deg, rgba(23, 34, 15, 0.98) 0%, rgba(23, 34, 15, 0.86) 70%, transparent 100%);
+  border-bottom: 2px solid var(--gold);
+  box-shadow: 0 18px 40px -28px rgba(23, 34, 15, 0.8);
+}
+.brand__mark--logo {
+  overflow: hidden;
+  padding: 0;
+  border-color: rgba(232, 176, 46, 0.55);
+  background: rgba(253, 248, 233, 0.06);
+}
+.brand__mark--logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.brand__text strong {
+  font-family: var(--display);
+  font-weight: 400;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+}
+.brand__text span {
+  color: var(--gold-soft);
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.16em;
 }
