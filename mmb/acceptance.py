@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -234,8 +235,17 @@ def check_repo(repo: Path) -> list[Violation]:
     return problems
 
 
+def configure_stdio() -> None:
+    """输出统一用 UTF-8，Windows 管道默认编码写不出中文时也不让命令崩掉。"""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: list[str] | None = None) -> int:
     """验收闸门入口：返回退出码，0 通过、1 有违规。"""
+    configure_stdio()
     parser = argparse.ArgumentParser(
         prog="python3 acceptance.py",
         description="检查验收标准清单与票据是否守住完成标准。",
