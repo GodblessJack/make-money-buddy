@@ -57,7 +57,8 @@ def check_snap(proj: Path, rec: dict[str, Any]) -> None:
 
 
 def test_awesome(rec: dict[str, Any], out: Path) -> None:
-    tdir = Path(rec.get("path", ""))
+    raw = Path(rec.get("path", ""))
+    tdir = raw if raw.is_absolute() else SKILL / "library" / raw
     rec["spec_ok"] = bool((tdir / "prompt.md").exists())
     if not rec.get("usable"):
         rec["status"] = "提示词模板（仅提示词/演示页，照提示词重建）"
@@ -122,9 +123,9 @@ def test_pickers(index: Path, out: Path) -> list[dict[str, Any]]:
         d.mkdir(parents=True, exist_ok=True)
         (d / "candidates.json").write_text(json.dumps(cands), encoding="utf-8")
         (d / "context.json").write_text(json.dumps(ctx, ensure_ascii=False), encoding="utf-8")
-        code, _ = run([sys.executable, str(SKILL / "scripts/build_picker.py"),
+        code, _ = run([sys.executable, str(SKILL / "scripts/build_picker_hyperframes.py"),
                        "--index", str(index), "--candidates", str(d / "candidates.json"),
-                       "--context", str(d / "context.json"), "--out", str(d / "picker.html")], 60)
+                       "--context", str(d / "context.json"), "--out", str(d / "picker.html"), "--no-open"], 60)
         rows.append({"case": name, "ok": code == 0 and (d / "picker.html").exists()})
     return rows
 
@@ -140,7 +141,7 @@ def main() -> None:
         recs = [json.loads(line) for line in fh if line.strip()]
     for i, rec in enumerate(recs, 1):
         rec = dict(rec)
-        (test_awesome if rec["source"].startswith("awesome") else test_official)(rec, out)
+        (test_awesome if rec["source"].startswith("awesome") or rec["source"] == "Make Money Buddy" else test_official)(rec, out)
         RES[str(rec["id"])] = rec
         print(f"[{i}/{len(recs)}] {rec['id']} -> {rec['status']}", flush=True)
     picks = test_pickers(Path(a.index), out)

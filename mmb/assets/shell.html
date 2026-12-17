@@ -82,6 +82,12 @@ __SHELL_CSS__
     var chosen = side.querySelectorAll(".on"), i;
     for (i = 0; i < chosen.length; i++) { chosen[i].classList.remove("on"); }
   }
+  function frameAddress(addr) {
+    var hashAt = addr.indexOf("#");
+    var hash = hashAt >= 0 ? addr.slice(hashAt) : "";
+    var base = hashAt >= 0 ? addr.slice(0, hashAt) : addr;
+    return base + (base.indexOf("?") >= 0 ? "&" : "?") + "embed=1" + hash;
+  }
   function pick(link, addr, title) {
     if (!addr) { return; }
     var frame = content.querySelector("iframe");
@@ -93,12 +99,15 @@ __SHELL_CSS__
       frame.setAttribute("allowfullscreen", "");
       content.appendChild(frame);
     }
-    frame.src = addr;
+    frame.src = frameAddress(addr);
     currentAddr = addr;
     currentTitle = title || "";
     if (title) { where.textContent = title; }
     clearOn();
     if (link) { link.classList.add("on"); }
+    try {
+      history.replaceState(null, "", "/?page=" + encodeURIComponent(addr));
+    } catch (error) {}
     closeDrawer();
   }
   function lineFor(item, box) {
@@ -112,6 +121,7 @@ __SHELL_CSS__
     }
     btn.title = item["说明"] || item["标题"] || "";
     btn.setAttribute("data-addr", item["地址"] || "");
+    btn.setAttribute("data-title", item["标题"] || "");
     if (item["地址"]) {
       btn.addEventListener("click", function () {
         pick(btn, item["地址"], item["标题"]);
@@ -120,7 +130,7 @@ __SHELL_CSS__
     box.appendChild(btn);
     return btn;
   }
-  function render(data) {
+  function render(data, wantedAddr) {
     if (data["统计"]) {
       counts.textContent = (data["统计"]["内容"] || 0) + " 条内容 · " + (data["统计"]["项目"] || 0) + " 个项目";
     }
@@ -139,6 +149,7 @@ __SHELL_CSS__
       main.appendChild(txt);
       if (block["地址"]) {
         main.setAttribute("data-addr", block["地址"]);
+        main.setAttribute("data-title", block["名称"] || "");
         main.addEventListener("click", function () {
           pick(main, block["地址"], block["名称"]);
         });
@@ -155,35 +166,37 @@ __SHELL_CSS__
       });
       side.appendChild(sub);
     });
-    if (!first) {
-      content.innerHTML = '<div class="empty-state"><h2>从左边挑一项</h2><p>你的设定、大脑和项目都在左边。写好的稿子、做好的报告会在项目里出现。</p></div>';
-      return;
-    }
-    pick(first.line, first.addr, first.title);
-    if (currentAddr && currentAddr !== first.addr) {
+    var hasWanted = typeof wantedAddr === "string" && wantedAddr.charAt(0) === "/";
+    var chosen = hasWanted ? null : first;
+    var wantedTitle = "";
+    if (hasWanted) {
       var links = side.querySelectorAll("[data-addr]"), i;
       for (i = 0; i < links.length; i++) {
-        if (links[i].getAttribute("data-addr") === currentAddr) {
-          pick(links[i], currentAddr, currentTitle);
+        if (links[i].getAttribute("data-addr") === wantedAddr) {
+          chosen = {
+            line: links[i],
+            addr: wantedAddr,
+            title: links[i].getAttribute("data-title") || links[i].getAttribute("title") || where.textContent
+          };
           break;
         }
       }
+      if (!chosen && wantedAddr) {
+        pick(null, wantedAddr, wantedTitle);
+        return;
+      }
     }
+    if (!chosen) {
+      content.innerHTML = '<div class="empty-state"><h2>从左边挑一项</h2><p>你的设定、大脑和项目都在左边。写好的稿子、做好的报告会在项目里出现。</p></div>';
+      return;
+    }
+    pick(chosen.line, chosen.addr, chosen.title);
   }
   function load(wantedAddr) {
     fetch("menu.json", { cache: "no-store" }).then(function (answer) {
       return answer.json();
     }).then(function (data) {
-      render(data);
-      if (typeof wantedAddr === "string" && wantedAddr.charAt(0) === "/") {
-        var links = side.querySelectorAll("[data-addr]"), i;
-        for (i = 0; i < links.length; i++) {
-          if (links[i].getAttribute("data-addr") === wantedAddr) {
-            pick(links[i], wantedAddr, where.textContent);
-            break;
-          }
-        }
-      }
+      render(data, wantedAddr);
     }, function () {
       content.innerHTML = '<div class="empty-state"><h2>菜单没读出来</h2><p>点一下上面的刷新按钮再试。</p></div>';
     });
@@ -206,7 +219,8 @@ __SHELL_CSS__
   document.getElementById("menu-toggle").addEventListener("click", openDrawer);
   document.getElementById("rail-close").addEventListener("click", closeDrawer);
   scrim.addEventListener("click", closeDrawer);
-  load();
+  var initialPage = new URLSearchParams(window.location.search).get("page") || "";
+  load(initialPage);
 })();
 </script>
 </body>

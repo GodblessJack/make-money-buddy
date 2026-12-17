@@ -20,6 +20,7 @@ import base64
 import json
 import re
 import sys
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -336,7 +337,16 @@ def build(args: argparse.Namespace) -> int:
         print(f"问题：{error}", file=sys.stderr)
         return 1
     print(f"已写入工作台选单页：{target / 'index.html'}（{len(cards)} 个候选，随页文件 {len(carried_files)} 个）")
-    print("打开工作台查看：python3 install.py workbench")
+    picker_file = target / "index.html"
+    if not args.no_open:
+        opened = webbrowser.open(picker_file.resolve().as_uri(), new=1)
+        if opened:
+            print("已在浏览器中打开选单页，等待会员选择。")
+        else:
+            print("没能自动拉起浏览器；请打开这个文件完成选择：")
+            print(picker_file)
+    else:
+        print("已跳过自动打开浏览器（--no-open）。")
 
     if args.out:
         cards_inline, _ = build_cards(index, cand_ids, skill_dir, media_root, inline_only=True)
@@ -431,7 +441,7 @@ textarea{min-height:86px;resize:vertical}
  <div class="req" id="req"></div>
  <div class="brand-line" id="brand"></div>
  <div class="legend"><span class="l1"><i></i>推荐</span><span class="l3"><i></i>现成工程模板（开箱直接套用）</span><span class="l2"><i></i>提示词模板（照提示词生成）</span></div>
- <div class="libnote">共 37 条模板：14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示的 15 条 + 只有提示词的 8 条）。</div>
+ <div class="libnote">共 38 条模板：15 条现成工程模板（MMB 自有 1 条 + 外部 14 条）+ 23 条提示词模板（带演示的 15 条 + 只有提示词的 8 条）。</div>
 </header>
 <div id="grid"></div>
 <div class="sheet" id="sheet">
@@ -665,6 +675,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--home", help="家目录（默认当前用户家目录，测试用）")
     ap.add_argument("--out", help="写出单个自包含 HTML 路径")
     ap.add_argument("--deliverable", action="store_true", help="同时写入工作台交付物（未指定 --out 时默认写入）")
+    ap.add_argument(
+        "--no-open",
+        action="store_true",
+        help="只生成选单页，不自动打开浏览器（自动化测试使用）",
+    )
     return build(ap.parse_args(argv))
 
 

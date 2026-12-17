@@ -1,9 +1,21 @@
 ---
 name: mmb-donghua-hyperframes
-description: 动画·HyperFrames 版——用 HyperFrames 把会员的内容做成动画视频：竖屏短片、宣传片、片头、动态文字、图表动画、字幕动画。三个动画版本之一，完全独立：自带 37 条模板库（14 条现成工程模板：官方 9 条 + 源码直用 5 条；23 条提示词模板：带演示页 15 条 + 仅提示词 8 条）、自己的选单页、提示词骨架、施工与质检。由门面 mmb-donghua 转交，或会员点名「用 HyperFrames 那个」时直接运行。
+description: 动画·HyperFrames 版——用 HyperFrames 把会员的内容做成动画视频：竖屏短片、宣传片、片头、动态文字、图表动画、字幕动画、真人知识口播。三个动画版本之一，完全独立：自带 37 条通用模板 + 1 条 MMB 自有「知识口播」工程模板、自己的选单页、提示词骨架、施工与质检。由门面 mmb-donghua 转交，或会员点名「用 HyperFrames 那个」时直接运行。
 ---
 
 # 动画·HyperFrames 版（mmb-donghua-hyperframes）
+
+> **开工前的默认动作（静默执行）**
+>
+> 这是任何任务的第一步，不等会员提醒，也不向会员播报。调用 MMB 统一入口：
+>
+> `python3 <Make Money Buddy 仓库>/skills/rukou/mmb-zhangnaozi/scripts/zhangnaozi.py prepare --task "<本次任务的用户原话和目标>" [--query "补充关键词"]`
+>
+> 它会先准确读取当前本体（画像、人设、我的生意、我的品味、账号档案），再按本次任务搜索大脑里的相关材料。先把本体当作本次工作的约束，再把相关结果当作候选，结合当前任务选用并保留出处。只取与任务有关的内容，不把整个大脑倒进上下文。
+>
+> 如果本 Skill 的启动步骤本身已经读取当前本体并按任务找出了相关材料，就直接使用，不重复读取。大脑还没初始化时，直接走本 Skill 的首次使用流程。常规读取不必告诉会员；读取失败且会影响结果时再说。
+>
+> 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的任务做完，收尾时再问一句要不要现在升级；会员同意，再运行升级命令并把结果转告他。
 
 三个 **动画版本** 之一，和苍述版、OpenFilm 版平级且互不相关。输入是一份**需求简报**（会员原话、要讲的内容、素材在哪、画幅与时长），输出是成片 MP4；装不上 HyperFrames 时降级交付「方向 + 提示词 + 模板」。
 
@@ -17,7 +29,7 @@ description: 动画·HyperFrames 版——用 HyperFrames 把会员的内容做�
 python3 <本skill目录>/scripts/preflight_hyperframes.py
 ```
 
-它一次做三件事：顺手检查 MMB 更新提醒；检查本机 Node.js（≥18）、FFmpeg/ffprobe、HyperFrames CLI、中文字体和随包 37 条模板库，全中文给出当前模式（完整渲染 / 降级交付）与修复建议；读出大脑里的账号档案、画像、最近逐字稿与近期工作日志。
+它一次做三件事：顺手检查 MMB 更新提醒；检查本机 Node.js（≥18）、FFmpeg/ffprobe、HyperFrames CLI、中文字体和随包模板库（37 条通用 + 1 条 MMB 知识口播），全中文给出当前模式（完整渲染 / 降级交付）与修复建议；读出大脑里的账号档案、画像、最近逐字稿与近期工作日志。
 
 - 开头如果有一段「MMB 更新提醒」：GitHub 上有了新版本。先把会员眼下的问题解决，收尾时再问一句要不要现在升级；会员同意，在他的 MMB 目录里运行 `python3 install.py update`，把结果转告他。
 
@@ -29,6 +41,12 @@ python3 <本skill目录>/scripts/preflight_hyperframes.py
 4. **这次带来的素材**：截图、录屏、真人视频——**素材只是素材**，真人实拍、会议录屏都是可选的一层，用不用、怎么用由本 skill 按片子需要决定。
 
 猜出来的上下文写成 JSON：`request`、`content`、`brand`、`prefill`（产品名/卖点/官网/主色）、`aspect`、`duration`。猜错会员在选单页上改。
+
+## MMB 自有模板：知识口播
+
+索引第一条 `mmb/knowledge-speaker` 是 Make Money Buddy 自己的「真人 + 图形」知识口播模板，工程在 `library/templates/mmb-knowledge-speaker/`。固定 1080×1440、18 秒示范、黑色与米白底配荧光绿和橙红；真人在开场与结论出现，机制、数字和责任用图形段演。它已经把顶部章节、大字幕、底部平台安全区和每段节奏排好，检查为 0 个错误。
+
+会员已经有明确要讲的真人内容、需要把知识讲成能获客的片子时，首选默认模板就是它：复制工程，把抽象人物换成净剪口播，只替换五场文字、字幕和时长，不重挑版式。只有会员明确要换一种视觉方向、或者这条内容不适合真人口播时，才展示其他模板。
 
 ## 选单页（本版本自己的，写入工作台）
 
@@ -46,7 +64,7 @@ python3 <本skill目录>/scripts/build_picker_hyperframes.py \
   --context    <工作区>/.mmb/donghua/context.json
 ```
 
-`--candidates` 也支持直接写逗号分隔的模板 id。需要额外输出单文件副本可加 `--out <路径>`。写完告诉会员打开工作台（`python3 install.py workbench`）在左侧「选单页」里查看，也可以直接用浏览器打开脚本打印的 `index.html`。页面自带分类、推荐位、缩略图、变量表单（预填）和「复制指令」（含剪贴板受限时的全选兜底框）。页面不持有状态。
+`--candidates` 也支持直接写逗号分隔的模板 id。需要额外输出单文件副本可加 `--out <路径>`。**默认路径不选模板**：有 MMB 默认风格时直接制作，不弹选择页。确实需要会员在多个模板间选择时，脚本写完工作台选单页会自动打开默认浏览器，会员当场选完再继续；自动化测试加 `--no-open`。不能自动拉起浏览器时，才把打印出来的 `index.html` 路径发给会员。页面自带分类、推荐位、缩略图、变量表单（预填）和「复制指令」（含剪贴板受限时的全选兜底框）。页面不持有状态。
 
 会员选完会粘回一段指令，或直接说「就第一条」：
 
@@ -140,7 +158,7 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 ## 外部库
 
-本 skill 的索引（`library/index.jsonl`）由 `scripts/build_index.py` 从两个来源生成：MIT 仓库 awesome-hyperframes-prompt（28 条）与 HyperFrames 官方注册表的整片模板（9 条），共 **37 条模板 = 14 条现成工程模板（官方 9 条 + 源码直用 5 条）+ 23 条提示词模板（带演示页 15 条 + 仅提示词 8 条）**。Scenes 这类在线库不在这个索引里：会员想用，让他用自己的账号接官方 MCP（`claude mcp add --transport http scenes https://scenes.design/mcp`），取到的描述照「只有描述」那条路重建。
+本 skill 的索引（`library/index.jsonl`）由 `scripts/build_index.py` 汇总：MMB 自有 1 条、MIT 仓库 awesome-hyperframes-prompt 28 条、HyperFrames 官方注册表整片模板 9 条，共 **38 条模板 = MMB 自有 1 条 + 外部现成工程 14 条（官方 9 条 + 源码直用 5 条）+ 提示词模板 23 条**。MMB 自有记录单独保存在 `library/mmb_templates.jsonl`，重建外部索引不会覆盖。Scenes 这类在线库不在这个索引里：会员想用，让他用自己的账号接官方 MCP（`claude mcp add --transport http scenes https://scenes.design/mcp`），取到的描述照「只有描述」那条路重建。
 
 ## 装不上 HyperFrames（降级）
 
@@ -154,6 +172,7 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 | MIT 源码直用（现成工程模板，三步修复后） | 5 | app-promo / product-launch-event / saas-feature-demo / social-ad / tech-product-launch |
 | MIT 提示词模板（带演示页，照提示词重建） | 15 | 其中 3 条已重建验证并出片（动效字 / 竖屏广告 / KPI 仪表盘） |
 | MIT 提示词模板（仅提示词） | 8 | 无源码，只有 prompt.md |
+| MMB 知识口播（自有工程） | 1 | 真人与图形交替、3:4、固定章节与安全区；`check` 0 错误、抽帧通过 |
 | 随包缩略图 | 37/37 | 15 张实测成片帧/官方海报，22 张按提示词色板生成的矢量预览卡（`library/thumbs/`，共约 200 KB） |
 | 带配乐出片 | 通过 | `<audio>` 挂合成根，8 秒竖屏实测，MP4 带 AAC 48kHz 立体声轨 |
 
@@ -190,12 +209,12 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 - 讲什么内容由会员定，本 skill 负责方向与做工。
 - `check` 没过不说「做好了」。
 
-## 我的洞察（随时记一条）
+## 记录与整理（随时留下候选）
 
-对话里听到会员明确的要求、判断、习惯、偏好或禁忌（包括他说「记住……」），当场记一条，不问要不要记：
+对话里听到会员明确的要求、判断、习惯、偏好或禁忌（包括他说「记住……」）时，把原话和对话位置放进长脑子候选。不要直接生成旧式「一条消息一页」的正式洞察，也不要只凭「以后 / 每次 / 不要」等词把它升级为长期规则：
 
 `python3 <本 skill 的目录>/scripts/dongcha.py add "<会员的原话>" --类别 要求 --对话 "<在哪次对话或哪件事里说的>"`
 
 - 类别写「要求 / 判断 / 偏好 / 禁忌 / 言传身教」；项目确定时再加 `--项目 <项目编号>`。
-- 会员说「以后 / 永远 / 都这样 / 每次」是长期规则：加 `--长期`（脚本也会自动识别这些词）；知道该改本体哪一栏就带 `--写回 <域.栏目>`（如 `pinwei.语气`、`shengyi.卖什么`、`zhanghao.定位`、`user.偏好`），没带也会按内容落到对应本体页。
-- 会员要你翻历史对话里说过的话：运行 `python3 <本 skill 的目录>/scripts/dongcha.py scan`——只读这台电脑上 Claude Code 与 Codex 的会话记录、只看会员自己说的话，内容只留在这台电脑。
+- 脚本只写候选库并返回候选编号；正式整理由 Agent 在 `mmb-zhangnaozi` Skill 里按含义归并、拆分、标任务或忽略。用户明确确认的长期原则在整理时按「用户确认」处理；需要写回本体的稳定认识由 Agent 保存。
+- 会员要你翻历史对话里说过的话：运行 `python3 <本 skill 的目录>/scripts/dongcha.py scan`——只更新候选库，不直接写洞察；仍由 Agent 在当前对话里整理。

@@ -200,7 +200,8 @@ def watch(repo: Path, args: list[str]) -> int:
     try:
         event = args[args.index("--event") + 1] if "--event" in args else ""
         if event == "start":
-            text = update.greet_on_start(Path.home(), repo)
+            home = Path.home()
+            text = update.greet_on_start(home, repo)
         else:
             payload = json.loads(read_event() or b"{}")
             if not isinstance(payload, dict):

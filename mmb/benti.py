@@ -1044,6 +1044,13 @@ def _card_html(card: SettingCard) -> str:
 
 def render_about(home: Path) -> str:
     """本体页：六块设定从真实大脑读取，带人形、成长三档、关系金线与卡片详情。"""
+    from . import benti_growth
+
+    return benti_growth.render(home)
+
+
+def _legacy_render_about(home: Path) -> str:
+    """旧的舞台版本暂留作迁移参考，不再由工作台调用。"""
     insights = _insight_items(home)
     cards = [_build_card(home, spec, insights) for spec in CARDS]
     brain_count = brain_accumulation(home)

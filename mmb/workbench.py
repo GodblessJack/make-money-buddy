@@ -12,21 +12,26 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import http.client
 import inspect
 import json
 import math
+import os
 import re
+import signal
+import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
-from . import atomic, brain, brainmap, brainview, creation, deliverable, fupan, theme, ticiqi, update, workbench_pages, xiangmu, zhuizigao
+from . import atomic, brain, brainmap, brainview, creation, deliverable, fupan, growth, theme, ticiqi, update, workbench_pages, xiangmu, zhuizigao
 from .manifest import SKILL_NAME
 
 # 默认从这个端口起；被占了就挨着往后试这么多个。
@@ -35,6 +40,21 @@ PORT_TRIES = 20
 
 # 菜单 JSON 里的记号：占用着端口的那个服务是不是我们自己的工作台，靠它认。
 MARKER = "MMB"
+
+
+def build_version() -> str:
+    """当前工作台代码指纹；源码变化后旧进程不会继续被当成当前版本。"""
+    digest = hashlib.sha256()
+    root = Path(__file__).resolve().parents[1]
+    for path in sorted(root.rglob("*")):
+        if path.is_file() and path.suffix in {".py", ".html", ".css"} and "__pycache__" not in path.parts:
+            info = path.stat()
+            digest.update(path.relative_to(root).as_posix().encode("utf-8"))
+            digest.update(f":{info.st_size}:{info.st_mtime_ns}\n".encode("ascii"))
+    return digest.hexdigest()[:16]
+
+
+BUILD_VERSION = build_version()
 
 # 一次往页面送这么大一块：大件视频不整个读进内存。
 CHUNK = 65536
@@ -67,6 +87,7 @@ TYPES = {
     ".gz": "application/gzip",
     ".txt": "text/plain; charset=utf-8",
     ".woff2": "font/woff2",
+    ".glb": "model/gltf-binary",
 }
 
 # 提词器页的运行资产：由工作台从 skill 目录端出来，不复制进每一份交付物。
@@ -75,6 +96,7 @@ ASSET_DIRS: dict[str, tuple[Path, frozenset[str]]] = {
     "mmb-ticiqi": (Path("skills") / "zhizuo" / "mmb-ticiqi" / "assets" / "runtime", frozenset(ticiqi.RUNTIME_FILES)),
     theme.THEME_ASSET: (Path("mmb") / "assets", theme.THEME_FILES),
     theme.GRAPH_ASSET: (Path("mmb") / "assets" / "vendor", theme.GRAPH_FILES),
+    theme.THREE_ASSET: (Path("mmb") / "assets" / "vendor", theme.THREE_FILES),
 }
 
 # 审查页的本地回写接口：只绑 127.0.0.1，校验同源 + 已出审查页的工程目录白名单，把网页标记写进 <工程>/review-marks.json。
@@ -82,15 +104,11 @@ SHENCHA_MARKS_API = "/api/shencha/marks"
 SHENCHA_SKILL = "mmb-jianji-koubo"
 MARKS_FILE = "review-marks.json"
 MAX_POST_BYTES = 1024 * 1024
+MAX_FUPAN_POST_BYTES = 64 * 1024
+MAX_ZHUIZIGAO_POST_BYTES = 2 * 1024 * 1024
 _MARKS_LOCK = threading.Lock()
 
-# 逐字稿页的本地回写接口：改完点「保存为新一版」，同源校验后委托 zhuizigao 存成下一版（票 43）。
-ZHUIZIGAO_SAVE_API = "/api/zhuizigao/save"
-MAX_ZHUIZIGAO_POST_BYTES = 2 * 1024 * 1024
-
-# 创作台复盘台账的本地回写接口：标签点改后经同源接口写回大脑内容记录（票 74）。
-FUPAN_TAGS_API = "/api/fupan/tags"
-MAX_FUPAN_POST_BYTES = 64 * 1024
+GROWTH_STATUS_API = "/api/growth/status"
 
 # 大脑记录浏览的页面：样式与脚本全内联，里面的内容是会员自己的记录——不许任何脚本从别处来。
 # connect-src 只放行工作台自己（同源），台账页的标签写回走它；别的站点一律连不上。
@@ -266,8 +284,30 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         pass  # 会员不看访问记录；安安静静地跑
 
+    def embedded_request(self, query: str) -> bool:
+        """是不是工作台内容区的内嵌请求。"""
+        if (self.headers.get("Sec-Fetch-Dest") or "").lower() == "iframe":
+            return True
+        return parse_qs(query, keep_blank_values=True).get("embed", [""])[0] == "1"
+
+    def redirect_to_shell(self, path: str, query: str) -> None:
+        """内容只能在工作台壳里打开；直接访问时换成带侧栏和顶栏的地址。"""
+        params = parse_qs(query, keep_blank_values=True)
+        params.pop("embed", None)
+        original = path + (("?" + urlencode(params, doseq=True)) if params else "")
+        target = "/?page=" + quote(original, safe="/")
+        try:
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+        except OSError:
+            pass
+
     def do_GET(self) -> None:  # noqa: N802 —— 名字是标准库定的
-        path = urlsplit(self.path).path
+        parsed = urlsplit(self.path)
+        path, query = parsed.path, parsed.query
         if path in ("/", "/index.html"):
             self.answer(200, "text/html; charset=utf-8", SHELL.encode("utf-8"))
             return
@@ -276,9 +316,31 @@ class Handler(BaseHTTPRequestHandler):
             listing["目录"] = str(deliverable.folder(self.server.home))
             self.answer(200, "application/json; charset=utf-8", json.dumps(listing, ensure_ascii=False).encode("utf-8"))
             return
+        if path == "/api/version":
+            self.answer_json(200, {"工作台": MARKER, "版本": BUILD_VERSION})
+            return
         if path == "/api/brain/menu":
             listing = {"工作台": MARKER, "域": brainview.menu_data(self.server.home)}
             self.answer(200, "application/json; charset=utf-8", json.dumps(listing, ensure_ascii=False).encode("utf-8"))
+            return
+        if path == GROWTH_STATUS_API:
+            state = growth.describe(self.server.home)
+            self.answer_json(
+                200,
+                {
+                    "ok": True,
+                    "正在运行": state["正在运行"],
+                    "当前步骤": state.get("当前步骤") or "",
+                    "修订": int(state.get("修订") or 0),
+                    "最近完成": state.get("最近完成") or "",
+                    "最近结果": state.get("最近结果") or "",
+                },
+            )
+            return
+        embedded = self.embedded_request(query)
+        public = path.startswith("/assets/") or path.startswith("/api/")
+        if not embedded and not public:
+            self.redirect_to_shell(path, query)
             return
         if path == "/projects":
             self.simple_page(workbench_pages.render_projects)
@@ -312,6 +374,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/brain/overview":
             self.simple_page(workbench_pages.render_brain)
+            return
+        if path == "/brain/growth":
+            self.simple_page(workbench_pages.render_growth)
             return
         if path == "/brain/sucai":
             self.sucai_page(urlsplit(self.path).query)
@@ -452,7 +517,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         domain = unquote(raw_domain)
         try:
-            if domain == "dongcha":
+            if domain == "ziliao":
+                page = workbench_pages.render_ziliao(self.server.home)
+            elif domain == "dongcha":
                 page = workbench_pages.render_dongcha(self.server.home)
             else:
                 page = brainview.render_list(self.server.home, domain)
@@ -497,7 +564,9 @@ class Handler(BaseHTTPRequestHandler):
         domain = unquote(raw_domain)
         relpath = "/".join(unquote(part) for part in raw_path.split("/"))
         try:
-            if domain == "dongcha":
+            if domain == "ziliao":
+                page = workbench_pages.render_ziliao_detail(self.server.home, relpath)
+            elif domain == "dongcha":
                 page = workbench_pages.render_dongcha_detail(self.server.home, relpath)
             else:
                 page = brainview.render_page(self.server.home, domain, relpath)
@@ -530,16 +599,7 @@ class Handler(BaseHTTPRequestHandler):
         return referer.startswith(expected_origin + "/") or referer == expected_origin
 
     def do_POST(self) -> None:  # noqa: N802 —— 名字是标准库定的
-        path = urlsplit(self.path).path
-        if path == SHENCHA_MARKS_API:
-            self.post_shencha_marks()
-            return
-        if path == ZHUIZIGAO_SAVE_API:
-            self.post_zhuizigao_save()
-            return
-        if path == FUPAN_TAGS_API:
-            self.post_fupan_tags()
-            return
+        """工作台是只读视图；所有任务和修改都由 Agent 发起。"""
         self.answer_json(404, {"ok": False, "错误": "这里没有这个接口。"})
 
     def read_json_body(self, max_bytes: int) -> dict[str, Any] | None:
@@ -884,12 +944,12 @@ class WorkbenchServer(ThreadingHTTPServer):
 
     repo 是这份 Make Money Buddy 的目录：提词器页的运行资产从它的 skill 目录里端出来（不复制进交付物）。
 
-    allow_reuse_address 必须是 False：Windows 与部分 BSD/macOS 上，带 SO_REUSEADDR 的第二个 bind
-    能把别人正占着的端口「抢」过来，于是端口被占时我们不但不换下一个，还会把别人的服务顶掉。
+    非 Windows 上保留地址复用，旧进程刚停时浏览器连接留下的 TIME_WAIT / FIN_WAIT 不会把同一个
+    地址卡住。macOS 实测第二个监听仍会被拒绝；Windows 的复用语义不同，保持关闭，避免顶掉别的服务。
     关掉它，端口被占时 bind 会老老实实报 EADDRINUSE，run() 才能挨着往后试。
     """
 
-    allow_reuse_address = False
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
 
     def __init__(self, home: Path, port: int, repo: Path | None = None) -> None:
@@ -909,10 +969,10 @@ def start(home: Path, port: int = 0, repo: Path | None = None) -> WorkbenchServe
 
 
 def already_running(port: int, timeout: float = 2.0) -> bool:
-    """占用着这个端口的是不是我们自己的工作台：问一句 /menu.json，认记号。"""
+    """占用端口的是不是当前版本的 MMB 工作台。"""
     try:
         conn = http.client.HTTPConnection("127.0.0.1", port, timeout=timeout)
-        conn.request("GET", "/menu.json")
+        conn.request("GET", "/api/version")
         response = conn.getresponse()
         body = response.read()
         conn.close()
@@ -924,7 +984,49 @@ def already_running(port: int, timeout: float = 2.0) -> bool:
         data = json.loads(body.decode("utf-8"))
     except ValueError:
         return False
-    return isinstance(data, dict) and data.get("工作台") == MARKER
+    return isinstance(data, dict) and data.get("工作台") == MARKER and data.get("版本") == BUILD_VERSION
+
+
+def _service_state(home: Path) -> Path:
+    return home.expanduser() / ".mmb" / "workbench.json"
+
+
+def _owned_process(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name != "nt":
+        try:
+            text = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=2).stdout
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return (
+            "mmb.workbench" in text
+            or ("install.py" in text and "workbench" in text)
+            or ("workbench" in text and "make-money-buddy" in text)
+        )
+    return False
+
+
+def _replace_old(home: Path, port: int) -> bool:
+    """只结束由本机 MMB 登记、且命令确实是工作台的旧进程。"""
+    try:
+        data = json.loads(_service_state(home).read_text(encoding="utf-8"))
+        pid = int(data.get("pid") or 0)
+    except (OSError, ValueError, TypeError):
+        return False
+    if int(data.get("port") or 0) != port or not _owned_process(pid):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    for _ in range(30):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def open_browser(address: str, timeout: float = 5.0) -> bool:
@@ -968,7 +1070,7 @@ def run(repo: Path, home: Path, port: int | None, no_open: bool, notice: str | N
         print(notice)
         print()
     if not deliverable.folder(home).is_dir():
-        print("你还没有任何交付物。工作台照样打开：写出第一份逐字稿（说「帮我写逐字稿」），它就会出现在左边的菜单里。")
+        print("你还没有任何交付物。工作台照样打开：左边会一直列出创作台的各个入口，还没内容的地方会直接告诉你下一步怎么做。")
         print()
     server: WorkbenchServer | None = None
     current = wanted
@@ -986,11 +1088,22 @@ def run(repo: Path, home: Path, port: int | None, no_open: bool, notice: str | N
                 if not no_open:
                     open_browser(address)
                 return 0
+            if _replace_old(home, current):
+                try:
+                    server = start(home, current, repo)
+                    break
+                except OSError:
+                    pass
             current += 1
     if server is None:
         print(f"从 {wanted} 起连着 {PORT_TRIES} 个端口都被占着。看看是什么在占，或者用 --port 另指定一个。")
         return 1
     actual = server.server_address[1]
+    _service_state(home).parent.mkdir(parents=True, exist_ok=True)
+    atomic.write(
+        _service_state(home),
+        json.dumps({"pid": os.getpid(), "port": actual, "版本": BUILD_VERSION}, ensure_ascii=False).encode("utf-8"),
+    )
     address = f"http://127.0.0.1:{actual}/"
     print("工作台开好了（本机服务）：")
     # 地址先冲出去：后面就算叫浏览器卡住、或者会员马上按了 Ctrl+C，地址也已经看得到。
@@ -1007,6 +1120,12 @@ def run(repo: Path, home: Path, port: int | None, no_open: bool, notice: str | N
         pass
     finally:
         server.server_close()
+        try:
+            state = json.loads(_service_state(home).read_text(encoding="utf-8"))
+            if int(state.get("pid") or 0) == os.getpid():
+                _service_state(home).unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError):
+            pass
     print()
     print("工作台已经停下来。下次想再打开，还是这条命令。")
     return 0

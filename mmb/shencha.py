@@ -32,9 +32,8 @@ VIDEO_NAME = "成片.mp4"
 AUDIO_NAME = "剪后音频.m4a"
 SOURCE_AUDIO_NAME = "原片音频.m4a"
 
-# 工作台同源本地接口：会员在审查页点「提交给 AI 补剪」时把标记直接写入工程目录的 review-marks.json。
-LOCAL_API = "/api/shencha/marks"
-LOCAL_APIS = (LOCAL_API,)
+# 工作台只读：审查页只导出一份可复制的回改指令，标记由 Agent 收到指令后再写入工程。
+LOCAL_APIS: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -197,8 +196,8 @@ button.primary:hover:not(:disabled){background:var(--moss-deep)}
 }
 """
 
-# 页面里的全部交互：点行定位、筛选对比、已剪行试听原片音频、划词精确标错、一键同源提交工作台（并保留离线复制兜底）。
-# 工程与启动脚本的位置写在 <body> 的 data 属性上，指令与提交照它们拼。
+# 页面里的全部交互：点行定位、筛选对比、已剪行试听原片音频、划词精确标错、一键复制回改指令。
+# 工程与启动脚本的位置写在 <body> 的 data 属性上，回改指令照它们拼。
 SCRIPT = """(function () {
   var body = document.body;
   var player = document.querySelector(".stage video, .stage .audio-card audio");
@@ -471,54 +470,6 @@ SCRIPT = """(function () {
     }
     if (legacy(value)) { done(); }
   }
-  function setStatus(text, isErr) {
-    if (!submitStatus) { return; }
-    submitStatus.textContent = text;
-    submitStatus.className = isErr ? "status err" : "status";
-  }
-  if (submitBtn) {
-    submitBtn.addEventListener("click", function () {
-      var items = collectMarks();
-      if (!items.length) { return; }
-      var payload = {
-        project: body.getAttribute("data-project"),
-        marks: items.map(function (item) {
-          return { action: item.action, from: item.from, to: item.to, text: item.text, kind: item.kind, source: item.source };
-        })
-      };
-      if (window.location.protocol === "file:") {
-        var offlineText = instruction();
-        out.textContent = offlineText;
-        outbox.hidden = false;
-        setStatus("这里不是在工作台里打开的——已展开指令，点「复制回改指令」粘回对话即可。", true);
-        return;
-      }
-      submitBtn.disabled = true;
-      setStatus("正在提交…", false);
-      fetch("/api/shencha/marks", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      }).then(function (resp) {
-        return resp.json().then(function (data) { return { ok: resp.ok, data: data }; });
-      }).then(function (res) {
-        submitBtn.disabled = false;
-        if (res.ok && res.data && res.data.ok) {
-          setStatus(res.data["提示"] || ("已提交 " + items.length + " 处，回到 AI 对话里说「按我标出的继续剪」就行。"), false);
-        } else {
-          var msg = (res.data && res.data["错误"]) || "提交失败";
-          setStatus(msg + "——也可点「复制回改指令」粘回对话。", true);
-          out.textContent = instruction();
-          outbox.hidden = false;
-        }
-      }, function () {
-        submitBtn.disabled = false;
-        setStatus("连不上工作台接口——已展开指令，点「复制回改指令」粘回对话即可。", true);
-        out.textContent = instruction();
-        outbox.hidden = false;
-      });
-    });
-  }
   lines.addEventListener("click", function (event) {
     var target = event.target;
     if (!target || !target.closest) { return; }
@@ -692,9 +643,7 @@ def render(
 </div>
 <footer class="dock">
 <span class="count" id="count">还没标记</span>
-<button type="button" id="submit" class="primary" disabled>提交给 AI 补剪</button>
 <button type="button" id="make" disabled>复制回改指令</button>
-<span class="status" id="submit-status"></span>
 </footer>
 <script>
 {SCRIPT}</script>

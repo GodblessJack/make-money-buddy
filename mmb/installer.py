@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
-from . import REPO, feedback as feedback_command, gbrain as gbrain_command, harnesses as harness_table, hosthooks
+from . import REPO, feedback as feedback_command, growth as growth_command, harnesses as harness_table, hosthooks
 from . import update as update_command
 from .diagnose import collect, render
 from .hook import hook_command, hook_spot, read_hook_status, set_up_hook
@@ -453,6 +453,7 @@ def check(skills: list[Skill], overrides: Mapping[str, Path] | None = None) -> i
         print("自动同步（git pull 之后）：已开启")
     else:
         print(f"自动同步（git pull 之后）：未开启——{hook.detail}")
+    print(growth_command.status_line(Path.home()))
     # 监工在不在只是告知，不算安装问题
     for line in hosthooks.status_lines(REPO):
         print(line)
@@ -483,6 +484,7 @@ def selfcheck_lines(skills: list[Skill], overrides: Mapping[str, Path] | None = 
     lines += hosthooks.status_lines(REPO)
     hook = read_hook_status(hook_spot())
     lines.append("自动同步（git pull 之后）：已开启" if hook.on else f"自动同步（git pull 之后）：未开启——{hook.detail}")
+    lines.append(growth_command.status_line(Path.home()))
     return lines
 
 
@@ -534,11 +536,6 @@ def main(argv: list[str] | None = None) -> int:
         from . import workbench as workbench_command
 
         return workbench_command.run(REPO, Path.home(), args.port, bool(args.no_open), notice=None)
-    if args.command == "gbrain":
-        # gbrain 是必装的大脑索引层：不读清单、不动链接；装不上按失败处理，不降级
-        if notice:
-            print(notice)
-        return gbrain_command.run(Path.home(), yes=bool(args.yes), check_only=bool(args.check))
     try:
         skills = read_manifest_skills(REPO)
     except PackageError as error:
@@ -566,31 +563,8 @@ def broken_manifest(error: PackageError, overrides: Mapping[str, Path]) -> int:
     return 1
 
 
-def ensure_brain_index(report: Report) -> None:
-    """默认安装的一部分：大脑索引组件（gbrain）必须装好；失败算安装失败，不降级。"""
-    home = Path.home()
-    try:
-        config = gbrain_command.load_config()
-        binary = gbrain_command.locate(home)
-        if binary is None or not gbrain_command.same_version(gbrain_command.version_of(binary), config.version):
-            report.notes.append(gbrain_command.install_advice(config))
-    except gbrain_command.GbrainError:
-        pass
-    result = gbrain_command.ensure_installed(home)
-    if result.ok:
-        if result.message:
-            report.notes.append(result.message)
-        return
-    report.problems.append(
-        Problem(
-            result.message or "大脑索引组件没准备好。",
-            "检查网络后重新运行安装命令；已经装好的部分不受影响。",
-        )
-    )
-
-
 def install_again(overrides: Mapping[str, Path], saved: Mapping[str, Path], notice: str, quiet: bool = False) -> int:
-    """安装或更新：链接 skill、开自动同步、装监工、装好大脑索引，再把这次运行里发生的事说给会员听。
+    """安装或更新：链接 skill、开自动同步、装监工，再把这次运行里发生的事说给会员听。
 
     每次都重新读清单：升级之后要以新版本的清单为准——新增的 skill 链上，下架的拆掉。
     """
@@ -599,7 +573,6 @@ def install_again(overrides: Mapping[str, Path], saved: Mapping[str, Path], noti
     except PackageError as error:
         return broken_manifest(error, overrides)
     report = link(skills, overrides, previous=saved)
-    ensure_brain_index(report)
     if notice:
         report.notes.append(notice)
     print_report(report, skills, overrides, quiet=quiet)

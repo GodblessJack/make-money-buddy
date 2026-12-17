@@ -1809,9 +1809,10 @@ def editorial_model_to_analysis(model: Mapping[str, object], work: Work) -> Anal
             weight = 0
         dimensions.append(HookDimension(name=name, weight=weight, reason=_optional_text(item.get("note"))))
 
+    stated_opening = _optional_text(model.get("开头第一句话")) or _optional_text(model.get("opening"))
     hook = Hook(
         kind=_optional_text(hook_raw.get("name")) or "综合钩子",
-        opening=_optional_text(model.get("quote")),
+        opening=stated_opening,
         analysis=_optional_text(hook_raw.get("insight")) or verdict,
         dimensions=tuple(dimensions),
     )
@@ -2172,9 +2173,16 @@ def _next_report_link(home: Path, source: Path) -> str:
 
 
 def _save_brain(
-    home: Path, work: Work, metrics: Metrics, analysis: Analysis, report_link: str
+    home: Path,
+    work: Work,
+    metrics: Metrics,
+    analysis: Analysis,
+    report_link: str,
+    *,
+    when: str | None = None,
 ) -> tuple[Path, Path]:
     """写对标视频页与对标账号页：新视频建页，重复拆解更新同一页并追加时间线。"""
+    day = when or brain.today()
     root = brain.folder(home) / "duibiao"
     try:
         root.mkdir(parents=True, exist_ok=True)
@@ -2212,16 +2220,24 @@ def _save_brain(
         "钩子类型": analysis.hook.kind,
         "结构骨架": analysis.structure.skeleton,
         "CTA位置": analysis.structure.cta.position,
-        "拆解日期": brain.today(),
-        "更新": brain.today(),
+        "拆解日期": day,
+        "更新": day,
         "对标账号": account_name,
         "报告": report_link,
-        "工程": f"{WORK_IN_MMB.as_posix()}/{work.key}",
-        "转写": f"{WORK_IN_MMB.as_posix()}/{work.key}/转写.json",
+        "工程": (
+            f"{WORK_IN_MMB.as_posix()}/{work.key}"
+            if when is None
+            else show(work.directory)
+        ),
+        "转写": (
+            f"{WORK_IN_MMB.as_posix()}/{work.key}/转写.json"
+            if when is None
+            else (show(work.transcript) if work.transcript is not None and work.transcript.is_file() else "未获取")
+        ),
     }
     video_sections = _video_sections(work, metrics, analysis, facts)
     video_timeline = (
-        f"{brain.today()} {LOG_ACTOR}：拆了《{analysis.title}》（{work.label}，{work.duration:.1f} 秒），"
+        f"{day} {LOG_ACTOR}：拆了《{analysis.title}》（{work.label}，{work.duration:.1f} 秒），"
         f"报告在 {report_link}。"
     )
     _write_brain_page(video_page, video_fields, f"对标视频：{analysis.title}", video_sections, video_timeline, new_video)
@@ -2233,12 +2249,12 @@ def _save_brain(
         "平台名": work.label,
         "作者": analysis.author,
         "拆解视频数": str(len(videos)),
-        "最近拆解": f"{analysis.title}（{brain.today()}）",
+        "最近拆解": f"{analysis.title}（{day}）",
         "定位": analysis.account.positioning or "未获取",
         "内容主线": analysis.account.mainline or "未获取",
         "钩子习惯": analysis.account.hooks or "未获取",
         "结构习惯": analysis.account.structure or "未获取",
-        "更新": brain.today(),
+        "更新": day,
     }
     account_sections = [
         (
@@ -2256,13 +2272,89 @@ def _save_brain(
         ("已拆解的视频", [f"[{_alt(item['标题'])}]({item['页面']})（{item['拆解日期']}）" for item in videos] or ["（还没有）"]),
     ]
     account_timeline = (
-        f"{brain.today()} {LOG_ACTOR}：拆了《{analysis.title}》，"
+        f"{day} {LOG_ACTOR}：拆了《{analysis.title}》，"
         f"{'新收录一条对标视频' if new_video else '重拆并更新了同一页'}。"
     )
     _write_brain_page(
         account_page, account_fields, f"对标账号：{analysis.author}", account_sections, account_timeline, not account_page.exists()
     )
     return video_page, account_page
+
+
+def import_editorial_snapshot(
+    home: Path,
+    work: Work,
+    model: Mapping[str, object],
+    html_text: str,
+    source_key: Path,
+    fingerprint: str,
+    *,
+    when: str | None = None,
+) -> Saved:
+    """把一份已经做完的杂志风拆解接进 MMB：报告、对标视频和它的作者账号一起入库。
+
+    HTML 与模型都来自会员电脑上原来的拆解产物，不重新推演、不补写结论。
+    """
+    if not brain.initialized(home):
+        raise ChaijieError(not_initialized())
+    problems = deliverable.self_contained(html_text)
+    if problems:
+        raise ChaijieError("原先的拆解报告不能直接放进工作台：" + "；".join(problems))
+
+    title = _optional_text(model.get("title")) or work.title
+    report_link = _next_report_link(home, source_key)
+    if work.transcript is not None and work.transcript.is_file():
+        transcript = load_transcript(work.transcript)
+        metrics = analyse(transcript, work.duration, work.frames)
+    else:
+        metrics = Metrics(
+            duration=work.duration,
+            chars=0,
+            wpm=0.0,
+            opening_text="",
+            opening_chars=0,
+            opening_wpm=0.0,
+            pauses=(),
+            cta_hits=(),
+            scene_count=sum(1 for frame in work.frames if frame.kind == FRAME_SCENE),
+        )
+    analysis = editorial_model_to_analysis(model, work)
+    video_page, account_page = _save_brain(home, work, metrics, analysis, report_link, when=when)
+    for key, value in (
+        ("来源文件", str(source_key)),
+        ("来源指纹", fingerprint),
+        ("导入日期", brain.today()),
+    ):
+        try:
+            current = video_page.read_text(encoding="utf-8-sig")
+            brain.write(video_page, brain.set_field(current, key, value))
+        except (OSError, brain.BrainError) as error:
+            raise ChaijieError(f"对标视频的{key}没写进大脑：{error}") from error
+
+    linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+    placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
+        home,
+        source_key,
+        title,
+        html_text,
+        linked_pages,
+    )
+    actual_link = _relative_mmb(home, placed / "index.html")
+    if actual_link != report_link:
+        _set_video_report(video_page, actual_link)
+    try:
+        brain.log(home, LOG_ACTOR, f"导入已有拆解《{title}》，同时归入对标账号「{analysis.author}」")
+    except brain.BrainError:
+        pass
+    return Saved(
+        report=placed / "index.html",
+        title=delivered_title,
+        version=version,
+        serial=placed.name.split("-v", 1)[0],
+        video_page=video_page,
+        account_page=account_page,
+        pdf=delivered_pdf,
+    )
 
 
 def _video_sections(

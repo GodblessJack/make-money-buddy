@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 
@@ -13,12 +14,19 @@ def write(path: Path, data: bytes) -> None:
     写不成（没权限、磁盘满了……）就把临时文件收走再抛 OSError：留着一个 .tmp，日后会被当成目录里的一份正经文件。
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
+    temporary: Path | None = None
     try:
-        temporary.write_bytes(data)
+        handle, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+        temporary = Path(name)
+        with os.fdopen(handle, "wb") as writing:
+            writing.write(data)
+            writing.flush()
+            os.fsync(writing.fileno())
         os.replace(temporary, path)
+        _sync_directory(path.parent)
     except OSError:
-        _abandon(temporary)
+        if temporary is not None:
+            _abandon(temporary)
         raise
 
 
@@ -28,14 +36,34 @@ def copy(source: Path, target: Path) -> None:
     一边读一边写，多大的文件都不必整个读进内存（成片视频走这里）。
     """
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_name(target.name + ".tmp")
+    temporary: Path | None = None
     try:
-        with source.open("rb") as reading, temporary.open("wb") as writing:
+        handle, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+        temporary = Path(name)
+        with source.open("rb") as reading, os.fdopen(handle, "wb") as writing:
             shutil.copyfileobj(reading, writing)
+            writing.flush()
+            os.fsync(writing.fileno())
         os.replace(temporary, target)
+        _sync_directory(target.parent)
     except OSError:
-        _abandon(temporary)
+        if temporary is not None:
+            _abandon(temporary)
         raise
+
+
+def _sync_directory(folder: Path) -> None:
+    """尽量刷新目录项；不支持的平台或文件系统不阻止已经成功的写入。"""
+    try:
+        descriptor = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass
+    finally:
+        os.close(descriptor)
 
 
 def _abandon(temporary: Path) -> None:

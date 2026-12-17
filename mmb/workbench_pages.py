@@ -18,7 +18,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
 
-from . import benti, brain, brainview, creation, dongcha, sucai, theme, xiangmu
+from . import benti, brain, brain_engine, brainview, creation, dongcha, facts, growth, insights, sucai, theme, xiangmu
 
 # 定位报告不存在时要回 404：工作台认这个异常。
 PositioningNotFound = benti.PositioningNotFound
@@ -363,15 +363,15 @@ MENU_ORDER: tuple[str, ...] = ("本体", "大脑", "创作台", "项目")
 
 
 def creation_menu_items(home: Path) -> list[dict[str, Any]]:
-    """创作台的二级入口：对标账号、对标视频；有对标档案时才出现，不摆空菜单。"""
+    """创作台的二级入口固定摆齐，空页面负责告诉会员怎么开始。"""
     return creation.menu_items(home)
 
 
 def menu_blocks(home: Path, grouped: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """左菜单：按定稿顺序拼出有内容的一级块与二级项。
+    """左菜单：按定稿顺序拼出一级块与二级项。
 
     一级块：本体 → 大脑 → 创作台 → 项目；不出现「全部产物」。
-    没有页面可进的块不显示（不建空菜单或占位页）；创作台的二级由后续票登记。
+    没有页面可进的块不显示；创作台已经不是空壳，它的五个二级页都能打开。
     """
     blocks: list[dict[str, Any]] = []
 
@@ -392,6 +392,11 @@ def menu_blocks(home: Path, grouped: list[dict[str, Any]]) -> list[dict[str, Any
     )
 
     brain_items: list[dict[str, Any]] = [
+        {
+            "标题": "长脑子",
+            "说明": growth.latest_update_label(home),
+            "地址": "/brain/growth",
+        },
         {
             "标题": "素材库",
             "说明": f"{_sucai_count(home)} 条素材",
@@ -597,6 +602,144 @@ def _read_about_page(home: Path, relative: str) -> dict[str, Any] | None:
 DONGCHA_DETAIL_KEYS: tuple[str, ...] = ("类别", "日期", "规则", "项目", "对话", "来源", "写回")
 
 
+def _brain_record_href(home: Path, record_id: str) -> str:
+    """只有真实存在的大脑记录才生成链接；外部来源线索保持纯文字。"""
+    clean = str(record_id or "").replace("\\", "/").strip("/").removesuffix(".md")
+    if not clean or brain_engine.read_record(home, clean) is None:
+        return ""
+    return f"/brain/page/{brainview.encode_path(clean)}.md"
+
+
+def render_ziliao(home: Path) -> str:
+    """「知道的事」只读页：事实与来源资料分区，不再把整篇长文混成事实。"""
+    fact_rows = facts.list_facts(home)
+    source_rows = facts.list_sources(home)
+    fact_items: list[str] = []
+    for fact_item in sorted(fact_rows, key=lambda one: (one.acquired_at, one.id), reverse=True):
+        chips = [f'<span class="dc-chip">{len(fact_item.sources)} 个出处</span>']
+        if fact_item.acquired_at:
+            chips.append(f'<span class="dc-chip">取得于 {_esc(fact_item.acquired_at)}</span>')
+        chips.extend(f'<span class="dc-chip">{_esc(topic)}</span>' for topic in fact_item.topics)
+        href = f"/brain/page/{brainview.encode_path('ziliao')}/{brainview.encode_path('facts/' + fact_item.id + '.md')}"
+        fact_items.append(
+            '<article class="dc-item">'
+            f'<h2><a href="{_esc(href)}">{_esc(brainview.display_text(fact_item.statement))}</a></h2>'
+            f'<div class="dc-meta">{"".join(chips)}</div>'
+            "</article>"
+        )
+    source_items: list[str] = []
+    for source_item in sorted(source_rows, key=lambda one: one.id):
+        href = f"/brain/page/{brainview.encode_path('ziliao')}/{brainview.encode_path(source_item.id + '.md')}"
+        meta = " · ".join(part for part in (source_item.date, source_item.origin) if part)
+        source_items.append(
+            '<article class="dc-item">'
+            f'<h2><a href="{_esc(href)}">{_esc(brainview.display_text(source_item.title))}</a></h2>'
+            f'<div class="dc-meta"><span class="dc-chip">来源资料 · 尚未抽成事实</span>'
+            + (f'<span class="dc-chip">{_esc(brainview.display_text(meta))}</span>' if meta else "")
+            + "</div></article>"
+        )
+    facts_block = (
+        f'<div class="dc-list">{"".join(fact_items)}</div>'
+        if fact_items
+        else '<div class="card"><p class="none">还没有整理后的事实。原始资料仍完整保存在下面。</p></div>'
+    )
+    sources_block = (
+        f'<h2 style="margin-top:28px">来源资料</h2><div class="dc-list">{"".join(source_items)}</div>'
+        if source_items
+        else '<h2 style="margin-top:28px">来源资料</h2><div class="card"><p class="none">还没有来源资料。</p></div>'
+    )
+    body = (
+        '<div class="wrap"><div class="head"><h1>知道的事</h1><span class="crumb">大脑</span></div>'
+        f'<p class="stats">已整理 {len(fact_rows)} 条事实 · {len(source_rows)} 份来源资料。</p>'
+        '<h2>已整理事实</h2>'
+        f"{facts_block}{sources_block}</div>"
+    )
+    return _shell("知道的事 · MMB 工作台", body)
+
+
+def render_ziliao_detail(home: Path, relpath: str) -> str:
+    """事实详情展示陈述、主题、时间、全部出处和关联；原始资料保留全文。"""
+    page = brainview.read_page(home, "ziliao", relpath)
+    fields = page["字段"]
+    if fields.get("记录形式") != facts.FORM:
+        title = brainview.display_text(page["标题"])
+        body_html = brainview.markdown(brainview.display_text(page["正文"]))
+        meta = [
+            brainview.display_text(fields.get(key) or "")
+            for key in ("资料日期", "取得时间", "来源")
+            if fields.get(key)
+        ]
+        note = "这份是来源资料，正文原样保存；尚未拆分的事实不会被当成已整理事实。"
+        meta_chips = "".join(f'<span class="dc-chip">{_esc(item)}</span>' for item in meta)
+        chips_html = f'<div class="dc-chips">{meta_chips}</div>' if meta else ""
+        body = (
+            '<div class="wrap dc-detail">'
+            f'<div class="head"><a class="btn" href="/brain/list/ziliao">返回知道的事</a><h1>{_esc(title)}</h1></div>'
+            f'<div class="dc-quote"><p class="meta">来源资料</p><p>{_esc(note)}</p></div>'
+            + chips_html
+            + f'<article>{body_html}</article></div>'
+        )
+        return _shell(f"{title} · 来源资料", body)
+    if not relpath.startswith("facts/"):
+        raise brainview.NotFound("大脑里找不到这张事实卡。")
+    item = facts.get_fact(home, Path(relpath).stem)
+    chips = [f'<span class="dc-chip">{len(item.sources)} 个出处</span>']
+    if item.acquired_at:
+        chips.append(f'<span class="dc-chip">取得于 {_esc(item.acquired_at)}</span>')
+    chips.extend(f'<span class="dc-chip">{_esc(topic)}</span>' for topic in item.topics)
+    source_cards: list[str] = []
+    for index, source in enumerate(item.sources, start=1):
+        title = brainview.display_text(source.title or "来源未记录")
+        href = _brain_record_href(home, source.source_id)
+        heading = f'<a href="{_esc(href)}">{_esc(title)}</a>' if href else _esc(title)
+        detail_parts = [
+            f"位置：{source.location or '未记录'}",
+            f"资料日期：{source.date or '未记录'}",
+            f"取得时间：{source.acquired_at or item.acquired_at or '未记录'}",
+        ]
+        if source.url:
+            detail_parts.append(f"链接：{source.url}")
+        detail_chips = "".join(
+            f'<span class="dc-chip">{_esc(brainview.display_text(part))}</span>' for part in detail_parts
+        )
+        source_cards.append(
+            '<article class="dc-item">'
+            f"<h2>{index}. {heading}</h2>"
+            f'<p class="dc-quote">{_esc(source.snippet or "原文片段未记录")}</p>'
+            f'<div class="dc-meta">{detail_chips}</div>'
+            "</article>"
+        )
+    if not source_cards:
+        source_cards.append('<div class="card"><p class="none">来源未记录；没有猜测补充发布者、链接或日期。</p></div>')
+    related = facts.related_records(home, item)
+    related_cards: list[str] = []
+    for row in related:
+        target = str(row.get("target") or "")
+        href = _brain_record_href(home, target)
+        label = f'<a href="{_esc(href)}">{_esc(brainview.display_text(target))}</a>' if href else _esc(target)
+        evidence = "；".join(str(part) for part in row.get("evidence") or [] if str(part).strip())
+        related_cards.append(
+            '<article class="dc-item">'
+            f'<h2>{label}</h2><div class="dc-meta"><span class="dc-chip">{_esc(str(row.get("relation") or "关联"))}</span>'
+            + (f'<span class="dc-chip long">{_esc(brainview.display_text(evidence))}</span>' if evidence else "")
+            + "</div></article>"
+        )
+    related_block = (
+        f'<h2>相关记录</h2><div class="dc-list">{"".join(related_cards)}</div>'
+        if related_cards
+        else '<h2>相关记录</h2><div class="card"><p class="none">还没有明确关联。</p></div>'
+    )
+    title = brainview.display_text(item.statement)
+    body = (
+        '<div class="wrap dc-detail">'
+        f'<div class="head"><a class="btn" href="/brain/list/ziliao">返回知道的事</a><h1>{_esc(title)}</h1></div>'
+        f'<div class="dc-quote"><p class="meta">事实陈述</p><p>{_esc(title)}</p></div>'
+        f'<div class="dc-chips">{"".join(chips)}</div>'
+        f'<h2>来源</h2><div class="dc-list">{"".join(source_cards)}</div>{related_block}</div>'
+    )
+    return _shell(f"{title} · 知道的事", body)
+
+
 def render_dongcha(home: Path) -> str:
     """「我的洞察」列表：一条洞察一张卡，点开看原话与说明；还没有时如实说空。"""
     pages = brainview.list_pages(home, dongcha.DOMAIN)
@@ -608,6 +751,22 @@ def render_dongcha(home: Path) -> str:
         except brainview.BrainViewError:
             continue
         fields = detail["字段"]
+        if fields.get("记录形式") == insights.FORM:
+            title = brainview.display_text(fields.get("陈述") or record.get("标题") or "")
+            status = brainview.display_text(fields.get("状态") or "候选")
+            count = str(fields.get("出现次数") or "0")
+            date = str(fields.get("最近") or "")
+            href = f"/brain/page/{brainview.encode_path(dongcha.DOMAIN)}/{brainview.encode_path(relative)}"
+            chips = [f'<span class="dc-chip">{_esc(status)}</span>', f'<span class="dc-chip long">出现 {_esc(count)} 次</span>']
+            if date:
+                chips.append(f'<span class="dc-chip">最近 {_esc(date)}</span>')
+            items.append(
+                '<article class="dc-item">'
+                f'<h2><a href="{_esc(href)}">{_esc(title)}</a></h2>'
+                f'<div class="dc-meta">{"".join(chips)}</div>'
+                "</article>"
+            )
+            continue
         title = brainview.display_text(record.get("标题") or fields.get("标题") or relative)
         quote = brainview.display_text(fields.get("原话") or "")
         category = brainview.display_text(fields.get("类别") or "要求")
@@ -649,14 +808,70 @@ def render_dongcha_detail(home: Path, relpath: str) -> str:
     page = brainview.read_page(home, dongcha.DOMAIN, relpath)
     fields = page["字段"]
     title = brainview.display_text(page["标题"])
+    if fields.get("记录形式") == insights.FORM:
+        try:
+            occurrence_rows = json.loads(fields.get("_出现记录") or "[]")
+        except ValueError:
+            occurrence_rows = []
+        cards: list[str] = []
+        for index, item in enumerate(occurrence_rows if isinstance(occurrence_rows, list) else [], start=1):
+            if not isinstance(item, dict):
+                continue
+            cards.append(
+                '<article class="dc-item">'
+                f'<h2>{index}. {_esc(item.get("date") or "日期未记录")} · {_esc(item.get("source") or "来源未记录")}</h2>'
+                f'<p class="dc-quote">{_esc(item.get("quote") or "")}</p>'
+                f'<div class="dc-meta"><span class="dc-chip">出现编号：{_esc(item.get("candidate_id") or "")}</span>'
+                f'<span class="dc-chip">位置：{_esc(item.get("location") or "未记录")}</span></div></article>'
+            )
+        statement = brainview.display_text(fields.get("陈述") or title)
+        status = brainview.display_text(fields.get("状态") or "候选")
+        count = str(fields.get("出现次数") or str(len(cards)))
+        first = brainview.display_text(fields.get("首次") or "")
+        last = brainview.display_text(fields.get("最近") or "")
+        chips = [
+            f'<span class="dc-chip">{_esc(status)}</span>',
+            f'<span class="dc-chip long">出现 {_esc(count)} 次</span>',
+        ]
+        if first:
+            chips.append(f'<span class="dc-chip">首次 {_esc(first)}</span>')
+        if last:
+            chips.append(f'<span class="dc-chip">最近 {_esc(last)}</span>')
+        related_cards: list[str] = []
+        record_id = f"dongcha/{Path(relpath).stem}"
+        for related in brain_engine.related(home, record_id, direction="both"):
+            other = related["target"] if related["source"] == record_id else related["source"]
+            href = _brain_record_href(home, other)
+            label = f'<a href="{_esc(href)}">{_esc(brainview.display_text(other))}</a>' if href else _esc(other)
+            evidence = "；".join(str(part) for part in related.get("evidence") or [] if str(part).strip())
+            related_cards.append(
+                '<article class="dc-item">'
+                f'<h2>{label}</h2><div class="dc-meta"><span class="dc-chip">{_esc(related.get("relation") or "关联")}</span>'
+                + (f'<span class="dc-chip long">{_esc(brainview.display_text(evidence))}</span>' if evidence else "")
+                + "</div></article>"
+            )
+        related_block = (
+            f'<h2>相关记录</h2><div class="dc-list">{"".join(related_cards)}</div>'
+            if related_cards
+            else '<h2>相关记录</h2><div class="card"><p class="none">还没有明确关联。</p></div>'
+        )
+        body = (
+            '<div class="wrap dc-detail">'
+            f'<div class="head"><a class="btn" href="/brain/list/dongcha">返回我的洞察</a><h1>{_esc(title)}</h1></div>'
+            f'<div class="dc-quote"><p class="meta">整理陈述</p><p>{_esc(statement)}</p></div>'
+            f'<div class="dc-chips">{"".join(chips)}</div>'
+            f'<h2>出现记录</h2><div class="dc-list">{"".join(cards)}</div>'
+            f"{related_block}</div>"
+        )
+        return _shell(f"{title} · 我的洞察", body)
     quote = brainview.display_text(fields.get("原话") or page["标题"])
-    chips: list[str] = []
+    legacy_chips: list[str] = []
     for key in DONGCHA_DETAIL_KEYS:
         value = brainview.display_text(fields.get(key) or "")
         if not value:
             continue
         tone = " long" if key == "规则" and value == "长期规则" else ""
-        chips.append(f'<span class="dc-chip{tone}">{_esc(key)}：{_esc(value)}</span>')
+        legacy_chips.append(f'<span class="dc-chip{tone}">{_esc(key)}：{_esc(value)}</span>')
     timeline = [brainview.display_text(entry) for entry in page["时间线"]]
     timeline_html = ""
     if timeline:
@@ -666,7 +881,7 @@ def render_dongcha_detail(home: Path, relpath: str) -> str:
         '<div class="wrap dc-detail">'
         f'<div class="head"><a class="btn" href="/brain/list/dongcha">返回我的洞察</a><h1>{_esc(title)}</h1></div>'
         f'<div class="dc-quote"><p class="meta">原话</p><blockquote>{_esc(quote)}</blockquote></div>'
-        f'<div class="dc-chips">{"".join(chips)}</div>'
+        f'<div class="dc-chips">{"".join(legacy_chips)}</div>'
         f"{timeline_html}</div>"
     )
     return _shell(f"{title} · 我的洞察", body)
@@ -709,9 +924,424 @@ def render_brain(home: Path) -> str:
     body = (
         '<div class="wrap"><div class="head"><h1>我的大脑</h1><span class="crumb">素材、资料、对标与日志</span>'
         '<a class="btn primary" href="/brain">打开大脑星图 →</a></div>'
+        f'<div class="next"><strong>长脑子：</strong>{_esc(growth.status_line(home).removeprefix("长脑子："))}'
+        ' · <a href="/brain/growth">打开检查清单 →</a></div>'
         f'<div class="cards">{"".join(cards)}</div></div>'
     )
     return _shell("我的大脑 · MMB 工作台", body)
+
+
+def _render_growth_legacy(home: Path) -> str:
+    """大脑 → 持续成长：把后台补齐的账本、缺口、授权范围和一键运行摆给会员看。"""
+    state = growth.describe(home)
+    numbers_value = state.get("统计")
+    numbers: dict[str, Any] = numbers_value if isinstance(numbers_value, dict) else {}
+    cards = [
+        ("项目", numbers.get("项目", 0), "从本地作品和 Codex 项目里持续归拢"),
+        ("逐字稿", numbers.get("逐字稿", 0), "已经做过、写过的稿子会留在创作台"),
+        ("知识关系", numbers.get("知识关系", 0), "原话、资料和成品之间能顺着关系找"),
+        ("本体缺口", numbers.get("本体缺口", 0), "只补有材料依据的内容，其余等下一次对话确认"),
+    ]
+    cards_html = "".join(
+        f'<section class="card"><h2><span>{_esc(title)}</span><span class="num">{int(value)}</span></h2>'
+        f"<p>{_esc(note)}</p></section>"
+        for title, value, note in cards
+    )
+    status_names = {"ok": "已完成", "skipped": "跳过", "failed": "待重试"}
+    steps_html: list[str] = []
+    steps_value = state.get("步骤")
+    legacy_steps: dict[str, Any] = steps_value if isinstance(steps_value, dict) else {}
+    for key in growth.STEP_ORDER:
+        row_value = legacy_steps.get(key)
+        row: dict[str, Any] = row_value if isinstance(row_value, dict) else {
+            "状态": "等待",
+            "说明": "还没到第一次运行。",
+            "最近完成": "",
+        }
+        status = str(row.get("状态") or "等待")
+        steps_html.append(
+            '<div class="gr-step">'
+            f'<div><strong>{_esc(growth.STEP_LABELS.get(key, key))}</strong>'
+            f'<p>{_esc(row.get("说明") or "等待下一轮。")}</p></div>'
+            f'<span class="gr-status {_esc(status)}">{_esc(status_names.get(status, "等待"))}</span>'
+            "</div>"
+        )
+    jobs = [item for item in state.get("工作单", []) if isinstance(item, dict) and item.get("状态") == "待处理"]
+    jobs_html = (
+        '<div class="gr-list">'
+        + "".join(
+            f'<div><strong>{_esc(item.get("标题") or "待整理资料")}</strong>'
+            f'<span>{_esc(item.get("来源") or "已授权来源")} · {_esc(item.get("说明") or "")}</span></div>'
+            for item in jobs[:8]
+        )
+        + "</div>"
+        if jobs
+        else '<p class="none">没有等着下一次会话处理的资料。</p>'
+    )
+    connected = [item for item in state.get("已连接", []) if isinstance(item, dict)]
+    connected_html = (
+        '<div class="gr-list">'
+        + "".join(
+            f'<div><strong>{_esc(item.get("名称") or "已连接来源")}</strong>'
+            f'<span>{_esc(item.get("类型") or "资料")} · 只读取这个目录里的新内容</span></div>'
+            for item in connected
+        )
+        + "</div>"
+        if connected
+        else '<p class="none">还没有额外连接的飞书或微信导出目录。默认只扫描本机项目和 Codex 对话，不碰私聊。</p>'
+    )
+    limits_html = "".join(
+        f'<div class="gr-limit"><strong>{_esc(item.get("名称") or "来源")} · {_esc(item.get("状态") or "未连接")}</strong>'
+        f'<p>{_esc(item.get("说明") or "")}</p></div>'
+        for item in state.get("未连接", [])
+        if isinstance(item, dict)
+    )
+    scan_html = "".join(f"<li>{_esc(item)}</li>" for item in state.get("会扫描", []))
+    history = [item for item in state.get("历史", []) if isinstance(item, dict)][:8]
+    history_html = (
+        '<div class="gr-list">'
+        + "".join(
+            f'<div><strong>{_esc(item.get("时间") or "")}</strong>'
+            f'<span>{_esc(item.get("摘要") or "没有新变化")}</span></div>'
+            for item in history
+        )
+        + "</div>"
+        if history
+        else '<p class="none">第一次补齐还没有完成。</p>'
+    )
+    style = """
+<style>
+.gr-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.gr-head h1{margin:0}.gr-sub{color:var(--muted);margin:5px 0 0}
+.gr-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.gr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:18px 0}
+.gr-step,.gr-limit,.gr-list>div{background:var(--card);border:1.5px solid var(--line-strong);border-radius:14px;padding:14px 16px;box-shadow:var(--shadow-hard)}
+.gr-step{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;margin:8px 0}
+.gr-step p,.gr-limit p,.gr-list span{display:block;color:var(--muted);font-size:13px;margin:4px 0 0}
+.gr-status{font:600 12px var(--mono);border:1px solid var(--line-strong);border-radius:999px;padding:3px 9px;white-space:nowrap}
+.gr-status.ok{color:var(--moss-deep);border-color:rgba(78,106,28,.45);background:rgba(78,106,28,.10)}
+.gr-status.failed{color:#8b2d24;border-color:rgba(139,45,36,.4);background:rgba(139,45,36,.08)}
+.gr-list{display:grid;gap:9px}.gr-list strong{display:block}
+.gr-section{margin:24px 0}.gr-section h2{font-size:21px;margin:0 0 10px}
+.gr-help{background:rgba(232,176,46,.12);border-left:4px solid var(--gold);padding:12px 15px;border-radius:0 12px 12px 0;color:var(--muted)}
+</style>
+"""
+    body = (
+        style
+        + '<div class="wrap"><div class="gr-head"><div><div class="crumb">我的大脑 · 持续成长</div><h1>它会一直补齐</h1>'
+        + f'<p class="gr-sub">{_esc(growth.status_line(home).removeprefix("持续成长："))}</p></div>'
+        + '<div class="gr-actions"><span id="gr-msg" class="meta"></span>'
+        + '<button class="btn primary" id="gr-run" type="button">现在补齐一轮</button></div></div>'
+        + '<p class="gr-help">这里只查看已有结果。需要扫描或整理时，在 Agent 对话里调用 /mmb-zhangnaozi；网页不会启动后台任务。</p>'
+        + f'<div class="gr-grid">{cards_html}</div>'
+        + '<section class="gr-section"><h2>这一轮在补什么</h2>'
+        + f'<div class="gr-list">{"".join(steps_html)}</div></section>'
+        + f'<section class="gr-section"><h2>下一次会话接手（{len(jobs)}）</h2>{jobs_html}</section>'
+        + f'<section class="gr-section"><h2>已经接上的来源</h2>{connected_html}'
+        + f'<div class="gr-section"><h2>默认会看的地方</h2><ul>{scan_html}</ul></div></section>'
+        + f'<section class="gr-section"><h2>还需要你授权的来源</h2><div class="gr-list">{limits_html}</div>'
+        + '<p class="none">授权目录可用 <code>python3 -m mmb.growth connect &lt;目录&gt; --kind 飞书</code>（微信、聊天同理）。断开只停止以后读取，不删除已经进入大脑的记录。</p></section>'
+        + f'<section class="gr-section"><h2>最近的补齐记录</h2>{history_html}</section></div>'
+        + """<script>
+const runButton=document.getElementById("gr-run"),message=document.getElementById("gr-msg");
+runButton.addEventListener("click",()=>{message.textContent="请到 Agent 对话里使用 /mmb-zhangnaozi。";});
+</script>"""
+    )
+    return _shell("持续成长 · MMB 工作台", body)
+
+
+def render_growth(home: Path) -> str:
+    """大脑 → 长脑子：一页只保留上次时间、检查清单和立即扫描按钮。"""
+    state = growth.describe(home)
+    steps_value = state.get("步骤")
+    steps: dict[str, Any] = steps_value if isinstance(steps_value, dict) else {}
+    status_names = {
+        "ok": "已完成",
+        "skipped": "暂不用补",
+        "failed": "待重试",
+        "waiting": "待检查",
+    }
+    rows: list[str] = []
+    completed = 0
+    for key in growth.STEP_ORDER:
+        raw = steps.get(key)
+        row: dict[str, Any] = raw if isinstance(raw, dict) else {}
+        status = str(row.get("状态") or "waiting")
+        if status == "ok":
+            completed += 1
+        symbol = {"ok": "✓", "failed": "!", "skipped": "–"}.get(status, "")
+        when = str(row.get("最近完成") or "")
+        detail = when
+        if status == "failed":
+            detail = str(row.get("说明") or "下一轮会自动重试")
+        rows.append(
+            f'<div class="brain-step {_esc(status)}">'
+            f'<span class="brain-mark" aria-hidden="true">{_esc(symbol)}</span>'
+            f'<div class="brain-step-copy"><strong>{_esc(growth.STEP_LABELS.get(key, key))}</strong>'
+            f'<small>{_esc(detail)}</small></div>'
+            f'<span class="brain-state">{_esc(status_names.get(status, "待检查"))}</span>'
+            "</div>"
+        )
+
+    jobs = [
+        item
+        for item in state.get("工作单", [])
+        if isinstance(item, dict) and item.get("状态") == "待处理"
+    ]
+    jobs_html = ""
+    if jobs:
+        job_rows = "".join(
+            '<div class="brain-step waiting">'
+            '<span class="brain-mark" aria-hidden="true"></span>'
+            '<div class="brain-step-copy">'
+            f'<strong>{_esc(item.get("标题") or "待整理资料")}</strong>'
+            f'<small>来自 {_esc(item.get("来源") or "已授权来源")}，下次在 Agent 里接手</small>'
+            "</div>"
+            '<span class="brain-state">待接手</span>'
+            "</div>"
+            for item in jobs[:8]
+        )
+        jobs_html = (
+            '<section class="brain-section">'
+            f'<div class="brain-section-head"><h2>等 Agent 接手</h2><span>{len(jobs)} 项</span></div>'
+            f'<div class="brain-steps">{job_rows}</div>'
+            "</section>"
+        )
+
+    checks_value = state.get("来源检查")
+    source_checks: dict[str, Any] = checks_value if isinstance(checks_value, dict) else {}
+    source_rows = ""
+    for name in ("电脑", "飞书", "微信"):
+        check_value = source_checks.get(name)
+        check_row: dict[str, Any] = check_value if isinstance(check_value, dict) else {}
+        state_name = str(check_row.get("状态") or "未检查")
+        note = str(check_row.get("说明") or "还没有做第一次检查。")
+        source_rows += (
+            f'<div class="brain-step{" ok" if state_name == "ok" else ""}">'
+            f'<span class="brain-mark" aria-hidden="true">{"✓" if state_name == "ok" else ""}</span>'
+            f'<div class="brain-step-copy"><strong>{_esc(name)}</strong><small>{_esc(note)}</small></div>'
+            f'<span class="brain-state">{_esc("已检查" if state_name == "ok" else state_name)}</span>'
+            "</div>"
+        )
+    sources_html = (
+        '<section class="brain-section"><div class="brain-section-head">'
+        '<h2>三个来源</h2><span>只读检查，不保存无关原文</span></div>'
+        f'<div class="brain-steps">{source_rows}</div></section>'
+    )
+
+    candidates = growth.review_candidates(home)
+    candidate_rows: list[str] = []
+    for item in candidates[:20]:
+        ident = str(item.get("编号") or "")
+        checks = "".join(
+            f'<small>链接：{_esc(link.get("标题") or link.get("title") or "链接")} · {_esc(link.get("状态") or "")}</small>'
+            for link in item.get("链接", [])
+            if isinstance(link, dict)
+        )
+        choice = '<span class="cand-wait">待 Agent 确认</span>'
+        candidate_rows.append(
+            '<div class="cand-row">'
+            f'<div class="cand-copy"><strong>{_esc(item.get("标题") or "项目资料")}</strong>'
+            f'<span>{_esc(item.get("来源") or "")} · {_esc(item.get("状态") or "")}</span>'
+            f'<p>{_esc(item.get("摘要") or item.get("说明") or "")}</p>{checks}</div>'
+            f"{choice}</div>"
+        )
+    candidates_html = (
+        '<section class="brain-section"><div class="brain-section-head">'
+        f'<h2>等你决定要不要进大脑</h2><span>{len(candidates)} 项</span></div>'
+        '<p class="brain-privacy">这里只读显示通过相关性筛选并清除隐私后的项目摘要。银行卡、密码、手机号、证件、私人生活、照片和无关聊天不会出现；只有你在 Agent 对话里确认后才会写入。</p>'
+        + (
+            f'<div class="brain-steps">{"".join(candidate_rows)}</div>'
+            if candidates
+            else '<p class="brain-schedule">现在没有等待你确认的项目资料。</p>'
+        )
+        + "</section>"
+    )
+
+    revision = int(state.get("修订") or 0)
+    running = bool(state.get("正在运行"))
+    current_step = str(state.get("当前步骤") or "")
+    last_complete = str(state.get("最近完成") or "")
+    last_text = last_complete if last_complete else "还没有记录"
+    last_result = str(state.get("最近结果") or "")
+    route_note = (
+        f"正在处理：{current_step or '正在启动'}"
+        if running
+        else (f"第 {revision} 轮" if revision else "尚未运行")
+    )
+    unfinished: list[str] = []
+    for key in growth.STEP_ORDER:
+        step_value = steps.get(key)
+        if not isinstance(step_value, dict) or step_value.get("状态") != "ok":
+            unfinished.append(growth.STEP_LABELS.get(key, key))
+    pending_titles = [str(item.get("标题") or "待整理资料") for item in jobs[:5]]
+    focus_parts: list[str] = []
+    if unfinished:
+        focus_parts.append("检查清单里还没完成的：" + "、".join(unfinished[:6]))
+    if pending_titles:
+        focus_parts.append("之前留给 Agent 接手的工作单：" + "、".join(pending_titles))
+    focus_text = "；".join(focus_parts) or "检查是否有新增内容，并复核现有记录是否仍然准确"
+    brain_prompt = (
+        "请使用 mmb-zhangnaozi Skill 给 MMB 长脑子，全程由你在当前对话里执行。先查看工作台里的「长脑子」检查清单和大脑现状，运行统一入口扫描候选；扫描只更新候选，不能自动写成事实或洞察。"
+        f"这一轮请重点处理：{focus_text}。"
+        "请检查我电脑里已经授权的新内容，包括项目、Agent 对话、逐字稿、对标拆解、本体材料和扫描候选；"
+        "你按含义整理事实、归并洞察、拆分、标任务或忽略。资料原文、取得时间、资料日期和出处不能编造，大脑不判断信息价值。"
+        "不要读取私聊或未授权目录，不要修改原始文件，也不要在网页上填写或提交。完成后更新「长脑子」检查结果，"
+        "告诉我这次新增了什么、哪些没有更新成功，以及下一次应该继续检查什么。"
+    )
+    style = """
+<style>
+.brain-page{max-width:840px;margin:0 auto;padding:34px 30px 64px}
+.brain-head{display:flex;align-items:baseline;gap:12px;margin-bottom:20px}
+.brain-head h1{font-family:var(--display);font-size:36px;line-height:1;margin:0}
+.brain-head p{margin:0;color:var(--muted);font-size:13px}
+.brain-scan{border:1px solid rgba(35,51,22,.17);border-radius:18px;background:#fffdf7;padding:22px 24px;box-shadow:0 12px 32px rgba(34,45,24,.07)}
+.brain-scan-top{display:flex;align-items:center;justify-content:space-between;gap:20px}
+.brain-last{min-width:0}
+.brain-last span{display:block;color:var(--muted);font-size:11.5px;margin-bottom:4px}
+.brain-last strong{display:block;font-family:var(--display);font-size:24px;line-height:1.15;color:#26371f}
+.brain-last small{display:block;margin-top:5px;color:#7a8271;font-size:11.5px}
+.brain-run{min-width:126px;border:0;border-radius:12px;padding:11px 16px;background:#2d4423;color:#fffaf0;font-weight:750;font-size:14px;cursor:pointer;box-shadow:none}
+.brain-run:hover{background:#1f3318;transform:none}
+.brain-run:disabled{cursor:wait;opacity:.72}
+.brain-rule{height:1px;background:rgba(36,53,23,.10);margin:19px 0 13px}
+.brain-schedule{margin:0;color:#6c7662;font-size:12px;line-height:1.65}
+.brain-msg{min-height:18px;margin:8px 0 0;color:#58703f;font-size:12px}
+.brain-section{margin-top:24px}
+.brain-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 2px 8px}
+.brain-section-head h2{font-size:16px;margin:0;color:#33462a}
+.brain-section-head span{color:var(--muted);font-size:11.5px}
+.brain-steps{border:1px solid rgba(35,51,22,.15);border-radius:16px;background:#fffdf7;overflow:hidden}
+.brain-step{display:grid;grid-template-columns:24px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:58px;padding:11px 16px;border-bottom:1px solid rgba(36,53,23,.09)}
+.brain-step:last-child{border-bottom:0}
+.brain-mark{display:grid;place-items:center;width:19px;height:19px;border:1.5px solid #c5ccbb;border-radius:50%;color:#fff;font-size:11px;font-weight:800;background:transparent}
+.brain-step.ok .brain-mark{background:#55763c;border-color:#55763c}
+.brain-step.failed .brain-mark{background:#a54d43;border-color:#a54d43}
+.brain-step.skipped .brain-mark{background:#b8a168;border-color:#b8a168}
+.brain-step-copy{min-width:0}
+.brain-step-copy strong{display:block;font-size:13px;font-weight:650;color:#33412b}
+.brain-step-copy small{display:block;margin-top:2px;color:#858c7d;font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brain-state{color:#7c8475;font-size:11px;white-space:nowrap}
+.brain-step.ok .brain-state{color:#55733e}
+.brain-step.failed .brain-state{color:#9d4037}
+.brain-privacy{margin:0 2px 10px;color:#747d6c;font-size:12px;line-height:1.65}
+.cand-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start;padding:15px 16px;border-bottom:1px solid rgba(36,53,23,.09)}
+.cand-row:last-child{border-bottom:0}.cand-copy strong{display:block;font-size:14px;color:#33412b}
+.cand-copy span,.cand-copy small{display:block;color:#858c7d;font-size:11px;margin-top:3px}
+.cand-copy p{margin:6px 0;color:#4c5944;font-size:13px;line-height:1.6}
+.cand-wait{font-size:12px;color:#9b6b25;white-space:nowrap}
+@media(max-width:620px){
+  .brain-page{padding:24px 16px 48px}
+  .brain-head{display:block}
+  .brain-head p{margin-top:8px}
+  .brain-scan{padding:18px 16px}
+  .brain-scan-top{align-items:flex-start}
+  .brain-last strong{font-size:21px}
+  .brain-run{min-width:112px;padding:10px 12px;font-size:13px}
+  .brain-step{padding:11px 12px}
+  .cand-row{grid-template-columns:1fr}.cand-check,.cand-wait{white-space:normal}
+}
+</style>
+"""
+    body = (
+        style
+        + '<div class="brain-page"><header class="brain-head"><h1>长脑子</h1>'
+        "<p>检查哪些内容已经补进大脑，哪些还需要下一轮处理。</p></header>"
+        '<section class="brain-scan">'
+        '<div class="brain-scan-top"><div class="brain-last">'
+        f"<span>上次长脑子</span><strong>{_esc(last_text)}</strong><small>{_esc(route_note)}</small>"
+        f'</div><button class="brain-run" id="gr-run" type="button" '
+        f'data-copy-prompt="{_esc(brain_prompt)}" data-label="立马长脑子" '
+        f'>立马长脑子</button></div>'
+        '<div class="brain-rule"></div>'
+        '<p class="brain-schedule">这里只查看上一次整理结果。需要整理时，复制指令并交给 Agent 执行。</p>'
+        f'<p class="brain-msg" id="gr-msg" role="status" aria-live="polite">{_esc(last_result)}</p>'
+        "</section>"
+        '<section class="brain-section"><div class="brain-section-head">'
+        f'<h2>检查清单</h2><span>{completed} / {len(growth.STEP_ORDER)} 项已完成</span></div>'
+        f'<div class="brain-steps">{"".join(rows)}</div></section>'
+        f"{sources_html}{candidates_html}"
+        f"{jobs_html}"
+        "</div>"
+    )
+    script = """
+(function(){
+  const button=document.getElementById("gr-run");
+  const message=document.getElementById("gr-msg");
+  const runUrl="";
+  const statusUrl="";
+  const initial=Number(button.getAttribute("data-revision")||0);
+  function fallbackCopy(text){
+    const field=document.createElement("textarea");
+    field.value=text;
+    field.setAttribute("readonly","");
+    field.style.position="fixed";
+    field.style.left="-9999px";
+    document.body.appendChild(field);
+    field.select();
+    let ok=false;
+    try{ok=document.execCommand("copy");}catch(error){}
+    field.remove();
+    return ok;
+  }
+  function copyPrompt(){
+    const text=button.getAttribute("data-copy-prompt")||"";
+    button.disabled=false;
+    if(fallbackCopy(text)){
+      button.textContent="已复制 · 去 Agent 发送 ✓";
+      message.textContent="指令已经复制。到 Agent 对话里粘贴发送即可。";
+      setTimeout(function(){button.textContent="立马长脑子";},3600);
+    }else{
+      button.textContent="启动失败，再试一次";
+      message.textContent="后台暂时没有启动，浏览器也没有允许复制。请稍后再试。";
+    }
+  }
+  function poll(sawRunning,attempts){
+    attempts=attempts||0;
+    fetch(statusUrl,{cache:"no-store"}).then(function(response){
+      if(!response.ok){throw new Error("status");}
+      return response.json();
+    }).then(function(data){
+      if(data["正在运行"]){
+        button.disabled=true;
+        button.textContent="正在长脑子…";
+        message.textContent="正在补齐："+(data["当前步骤"]||"检查已授权的新内容")+"…";
+        setTimeout(function(){poll(true,attempts);},1400);
+        return;
+      }
+      if(Number(data["修订"]||0)>initial||sawRunning){
+        message.textContent=data["最近结果"]||"这一轮已经完成，正在刷新清单…";
+        setTimeout(function(){location.reload();},700);
+        return;
+      }
+      if(attempts<4){
+        setTimeout(function(){poll(false,attempts+1);},1000);
+        return;
+      }
+      button.disabled=false;
+      button.textContent="立马长脑子";
+      message.textContent=data["最近结果"]||"已检查，没有新的内容需要补。";
+    }).catch(function(){copyPrompt();});
+  }
+  button.addEventListener("click",function(){
+    if(!runUrl||!statusUrl){copyPrompt();return;}
+    button.disabled=true;
+    button.textContent="正在长脑子…";
+    message.textContent="正在启动这一轮检查…";
+    fetch(runUrl,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"})
+      .then(function(response){
+        if(!response.ok){throw new Error("run");}
+        return response.json();
+      })
+      .then(function(){setTimeout(function(){poll(false,0);},700);})
+      .catch(function(){copyPrompt();});
+  });
+  if(button.getAttribute("data-running")==="1"){
+    poll(true);
+  }
+})();
+"""
+    return _shell("长脑子 · MMB 工作台", body, script)
 
 
 # ---- 我的大脑 → 素材库：列表、筛选、搜索与详情（只读、自包含、本机） ----

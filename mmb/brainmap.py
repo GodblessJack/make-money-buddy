@@ -17,11 +17,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import brain, brainview, sucai, theme, xiangmu
+from . import brain, brainview, knowledge, sucai, theme, xiangmu
 
 # 星图里的分类：颜色与原型设计系统一致。
 DOMAINS: dict[str, dict[str, str]] = {
     "xiangmu": {"name": "项目", "color": "#F4EFDF", "dim": "rgba(244,239,223,.24)"},
+    "gainian": {"name": "知识节点", "color": "#FFD76A", "dim": "rgba(255,215,106,.24)"},
     "sucai": {"name": "素材库", "color": "#8CB53F", "dim": "rgba(120,145,68,.20)"},
     "ziliao": {"name": "知道的事", "color": "#F2C445", "dim": "rgba(170,140,60,.20)"},
     "duibiao": {"name": "对标库", "color": "#F07A4B", "dim": "rgba(170,90,55,.20)"},
@@ -33,12 +34,13 @@ DOMAINS: dict[str, dict[str, str]] = {
 }
 
 # 星图上的分类顺序：项目在前，其余按页面上的图例顺序。
-DOMAIN_ORDER: tuple[str, ...] = ("xiangmu", "sucai", "ziliao", "duibiao", "dongcha", "xuanti", "zhuizigao", "shipin")
+DOMAIN_ORDER: tuple[str, ...] = ("xiangmu", "gainian", "sucai", "ziliao", "duibiao", "dongcha", "xuanti", "zhuizigao", "shipin")
 
 # 筛选：与子菜单同名的四个分类 + 全部。
-SUB_FILTERS: tuple[str, ...] = ("sucai", "ziliao", "duibiao", "dongcha")
+SUB_FILTERS: tuple[str, ...] = ("gainian", "sucai", "ziliao", "duibiao", "dongcha")
 FILTER_NAMES: dict[str, str] = {
     "all": "全部",
+    "gainian": "知识节点",
     "sucai": "素材库",
     "ziliao": "知道的事",
     "duibiao": "对标库",
@@ -46,6 +48,7 @@ FILTER_NAMES: dict[str, str] = {
 }
 FILTER_COLORS: dict[str, str] = {
     "all": "#F4EFDF",
+    "gainian": "#FFD76A",
     "sucai": "#8CB53F",
     "ziliao": "#F2C445",
     "duibiao": "#F07A4B",
@@ -53,7 +56,7 @@ FILTER_COLORS: dict[str, str] = {
 }
 
 # 大脑里上图的分类（本体两页、账号档案、日志与反馈不进星图）。
-PAGE_DOMAINS: tuple[str, ...] = ("ziliao", "duibiao", "dongcha", "xuanti", "zhuizigao", "shipin")
+PAGE_DOMAINS: tuple[str, ...] = ("gainian", "ziliao", "duibiao", "dongcha", "xuanti", "zhuizigao", "shipin")
 
 # 素材编号：与工作台素材库页同一套规矩。
 SAFE_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -176,7 +179,11 @@ def _page_node(
     kind = ""
     extra: dict[str, object] = {}
     date = str(fields.get("日期") or fields.get("拆解日期") or fields.get("更新") or record.get("日期") or "")
-    if domain == "ziliao":
+    if domain == "gainian":
+        desc = _summary_of(body)
+        kind = str(fields.get("类型") or "知识")
+        extra = {"类型": kind, "别名": "、".join(brain.read_list(path, "别名"))}
+    elif domain == "ziliao":
         desc = _summary_of(body)
         kind = str(fields.get("页面") or "资料")
         extra = {"更新": date}
@@ -227,8 +234,8 @@ def _page_node(
         "href": href,
         "kind": kind,
         "project": project,
-        "val": 2.8,
-        "label": False,
+        "val": 7.2 if domain == "gainian" else 2.8,
+        "label": domain == "gainian",
         "thumb": None,
         "isCore": False,
         "extra": _clean_extra(extra),
@@ -541,13 +548,31 @@ def build_graph(home: Path) -> dict[str, Any]:
         pending.append(("core", "serial", serial, 1.0))
 
     resolved: dict[tuple[str, str], float] = {}
+    relation_details: dict[tuple[str, str], dict[str, Any]] = {}
 
-    def remember(a: str, b: str, weight: float) -> None:
+    def remember(
+        a: str,
+        b: str,
+        weight: float,
+        *,
+        relation: str = "",
+        evidence: tuple[str, ...] = (),
+    ) -> None:
         if a == b or a not in node_ids or b not in node_ids:
             return
         key = (a, b) if a < b else (b, a)
         if weight > resolved.get(key, 0.0):
             resolved[key] = weight
+        if relation:
+            detail = relation_details.setdefault(
+                key,
+                {"source": a, "target": b, "relations": [], "evidence": []},
+            )
+            if relation not in detail["relations"]:
+                detail["relations"].append(relation)
+            for item in evidence:
+                if item not in detail["evidence"]:
+                    detail["evidence"].append(item)
 
     node_ids = {str(node["id"]) for node in nodes}
     for source, kind, value, weight in pending:
@@ -559,18 +584,41 @@ def build_graph(home: Path) -> dict[str, Any]:
         if target:
             remember(source, target, weight)
 
-    linked = {endpoint for pair in resolved for endpoint in pair}
+    # 知识节点是星图的主干；普通内容不会因为“还没连上”就被硬画一条线到中心。
     for node in nodes:
-        node_id = str(node["id"])
-        if node.get("isCore"):
-            continue
-        if node_id not in linked:
-            remember(node_id, "core", 0.35)
+        if node["domain"] == "gainian":
+            remember("core", str(node["id"]), 1.0)
 
-    links = [
-        {"source": a, "target": b, "w": round(weight, 3)}
-        for (a, b), weight in sorted(resolved.items())
-    ]
+    graph = knowledge.load_graph(home)
+    for item in graph.relations:
+        a = path_to_node.get(item.source + ".md")
+        b = path_to_node.get(item.target + ".md")
+        if not a or not b:
+            continue
+        remember(
+            a,
+            b,
+            knowledge.RELATION_TYPES[item.relation].weight,
+            relation=item.relation,
+            evidence=item.evidence,
+        )
+
+    links = []
+    for (a, b), weight in sorted(resolved.items()):
+        detail = relation_details.get((a, b), {})
+        link: dict[str, Any] = {
+            "source": detail.get("source", a),
+            "target": detail.get("target", b),
+            "w": round(weight, 3),
+        }
+        if detail:
+            link["relation"] = "、".join(detail["relations"])
+            link["evidence"] = detail["evidence"]
+        links.append(link)
+
+    linked = {endpoint for pair in resolved for endpoint in pair}
+    unlinked = sum(1 for node in nodes if not node.get("isCore") and node["id"] not in linked)
+    real_relations = sum(1 for link in links if link.get("relation"))
     filters = [
         {
             "key": "all",
@@ -606,7 +654,13 @@ def build_graph(home: Path) -> dict[str, Any]:
         "links": links,
         "filters": filters,
         "legend": legend,
-        "stats": {"total": total, "classes": classes, "projects": project_count},
+        "stats": {
+            "total": total,
+            "classes": classes,
+            "projects": project_count,
+            "relations": real_relations,
+            "unlinked": unlinked,
+        },
     }
 
 
@@ -673,8 +727,8 @@ def render_brain_map(home: Path) -> str:
     payload = json.dumps(data, ensure_ascii=False).replace("<", "\\u003c").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
     stats = data["stats"]
     lede = (
-        "素材、对标、选题、逐字稿和洞察怎么连，一眼看清。"
-        f"共 {stats['total']} 条内容、{stats['classes']} 类。"
+        "知识节点是主干，原话、资料、对标和成品沿着有依据的关系长在上面。"
+        f"共 {stats['total']} 条内容、{stats['relations']} 条真实关系、{stats['classes']} 类。"
     )
     page = (
         template.replace("<!-- INLINE_DESIGN -->", theme.css(False))

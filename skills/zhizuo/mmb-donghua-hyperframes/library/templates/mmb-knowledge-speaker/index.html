@@ -1,0 +1,921 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1440" />
+    <title>MMB 知识口播模板</title>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+    <style>
+      :root {
+        --ink: #10120f;
+        --ink-soft: #252820;
+        --paper: #f3efe5;
+        --paper-deep: #e8e1d3;
+        --acid: #c9ff39;
+        --orange: #ff643d;
+        --white: #fffdf7;
+        --muted: #a9ad9f;
+        --line: rgba(16, 18, 15, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 1080px;
+        height: 1440px;
+        overflow: hidden;
+        background: var(--ink);
+        font-family: system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1440px;
+        overflow: hidden;
+        background: var(--ink);
+        color: var(--white);
+      }
+
+      .clip {
+        position: absolute;
+        inset: 0;
+        width: 1080px;
+        height: 1440px;
+      }
+
+      /* 用真实口播时，把 #a-roll 内的示例人物替换为 video：
+         <video id="speaker-video" class="clip" src="assets/speaker.mp4"
+                muted playsinline data-start="0" data-duration="18"
+                data-track-index="0" data-has-audio="false"></video>
+         原声单独放到 data-track-index="5" 的 audio，避免重复出声。 */
+      #a-roll {
+        overflow: hidden;
+        background:
+          radial-gradient(circle at 84% 19%, rgba(201, 255, 57, 0.15), transparent 28%),
+          radial-gradient(circle at 18% 80%, rgba(255, 100, 61, 0.12), transparent 34%),
+          linear-gradient(145deg, #191c17 0%, #0f110e 48%, #171a15 100%);
+      }
+
+      #a-roll::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background-image:
+          linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+        background-size: 72px 72px;
+        mask-image: linear-gradient(to bottom, transparent 5%, black 28%, black 86%, transparent 100%);
+      }
+
+      #a-roll::after {
+        content: "";
+        position: absolute;
+        right: -220px;
+        top: 190px;
+        width: 820px;
+        height: 820px;
+        border: 2px solid rgba(201, 255, 57, 0.24);
+        border-radius: 50%;
+      }
+
+      #speaker-figure {
+        position: absolute;
+        right: 33px;
+        top: 255px;
+        width: 470px;
+        height: 950px;
+        transform-origin: 50% 40%;
+      }
+
+      .portrait-halo {
+        position: absolute;
+        right: 18px;
+        top: 52px;
+        width: 390px;
+        height: 390px;
+        border-radius: 50%;
+        background: linear-gradient(150deg, rgba(201, 255, 57, 0.2), rgba(201, 255, 57, 0.02));
+      }
+
+      .portrait-head {
+        position: absolute;
+        right: 105px;
+        top: 95px;
+        width: 230px;
+        height: 285px;
+        border-radius: 49% 49% 43% 43%;
+        background: linear-gradient(145deg, #d8b397 0%, #a87255 55%, #6f4637 100%);
+        box-shadow: inset -22px -20px 50px rgba(42, 21, 15, 0.26);
+      }
+
+      .portrait-hair {
+        position: absolute;
+        right: 98px;
+        top: 68px;
+        width: 244px;
+        height: 126px;
+        border-radius: 56% 56% 30% 28%;
+        background: #171511;
+        transform: rotate(-4deg);
+      }
+
+      .portrait-neck {
+        position: absolute;
+        right: 158px;
+        top: 326px;
+        width: 124px;
+        height: 122px;
+        background: #8e5e49;
+        border-radius: 20px 20px 42px 42px;
+      }
+
+      .portrait-jacket {
+        position: absolute;
+        right: 5px;
+        top: 390px;
+        width: 445px;
+        height: 560px;
+        border-radius: 190px 190px 42px 42px;
+        background:
+          linear-gradient(111deg, transparent 48%, rgba(255, 255, 255, 0.08) 49%, transparent 51%),
+          linear-gradient(160deg, #31362e 0%, #171914 48%, #090a08 100%);
+        box-shadow: 0 40px 80px rgba(0, 0, 0, 0.33);
+      }
+
+      .portrait-shirt {
+        position: absolute;
+        right: 170px;
+        top: 395px;
+        width: 108px;
+        height: 360px;
+        clip-path: polygon(0 0, 100% 0, 78% 100%, 23% 100%);
+        background: #e9e4d8;
+      }
+
+      .speaker-scene {
+        position: absolute;
+        inset: 0;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 14px;
+        color: var(--acid);
+        font-size: 25px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+
+      .eyebrow b {
+        display: inline-grid;
+        width: 46px;
+        height: 46px;
+        place-items: center;
+        border: 1px solid rgba(201, 255, 57, 0.45);
+        border-radius: 50%;
+        font-size: 20px;
+      }
+
+      /* Scene 1 */
+      #s1 .eyebrow {
+        position: absolute;
+        left: 72px;
+        top: 260px;
+      }
+
+      #s1 .hook-title {
+        position: absolute;
+        left: 72px;
+        top: 470px;
+        width: 640px;
+        color: var(--white);
+        font-size: 92px;
+        font-weight: 950;
+        line-height: 1.08;
+        letter-spacing: -0.055em;
+      }
+
+      #s1 .hook-title span {
+        display: block;
+        width: max-content;
+      }
+
+      #s1 .hook-title .hook-accent {
+        position: relative;
+        z-index: 0;
+        isolation: isolate;
+        color: var(--acid);
+      }
+
+      #s1 .hook-title .hook-underline {
+        position: absolute;
+        z-index: -1;
+        left: 2px;
+        right: -10px;
+        bottom: 7px;
+        height: 17px;
+        background: var(--orange);
+        opacity: 0.86;
+        transform-origin: left center;
+      }
+
+      #s1 .hook-note {
+        position: absolute;
+        left: 77px;
+        top: 762px;
+        width: 520px;
+        color: rgba(255, 253, 247, 0.68);
+        font-size: 31px;
+        font-weight: 560;
+        line-height: 1.5;
+      }
+
+      /* Scene 2 */
+      #s2 {
+        padding: 165px 72px 0;
+        background: var(--ink);
+        color: var(--white);
+      }
+
+      #s2::before {
+        content: "";
+        position: absolute;
+        right: -150px;
+        top: 170px;
+        width: 460px;
+        height: 460px;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(201, 255, 57, 0.16), transparent 69%);
+      }
+
+      #s2 .section-head {
+        position: relative;
+        z-index: 1;
+      }
+
+      #s2 .section-kicker {
+        color: var(--acid);
+        font-size: 25px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+      }
+
+      #s2 h2 {
+        margin-top: 24px;
+        width: 840px;
+        font-size: 72px;
+        font-weight: 920;
+        line-height: 1.13;
+        letter-spacing: -0.04em;
+      }
+
+      #s2 h2 em {
+        color: var(--acid);
+        font-style: normal;
+      }
+
+      .flow-chain {
+        position: absolute;
+        left: 116px;
+        top: 520px;
+        width: 848px;
+      }
+
+      .flow-row {
+        position: relative;
+        display: grid;
+        grid-template-columns: 80px 180px 1fr;
+        align-items: center;
+        width: 848px;
+        height: 98px;
+        margin-bottom: 24px;
+        padding: 0 26px 0 18px;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 26px;
+        background: rgba(255, 255, 255, 0.055);
+        transform-origin: left center;
+      }
+
+      .flow-row::after {
+        content: "";
+        position: absolute;
+        left: 48px;
+        bottom: -28px;
+        width: 2px;
+        height: 27px;
+        background: linear-gradient(var(--acid), rgba(201, 255, 57, 0.16));
+      }
+
+      .flow-row:last-child::after {
+        display: none;
+      }
+
+      .flow-index {
+        color: var(--acid);
+        font-size: 24px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+      }
+
+      .flow-name {
+        font-size: 45px;
+        font-weight: 850;
+        letter-spacing: -0.025em;
+      }
+
+      .flow-copy {
+        color: rgba(255, 253, 247, 0.64);
+        font-size: 30px;
+        font-weight: 560;
+        text-align: right;
+      }
+
+      .flow-row.flow-result {
+        border-color: rgba(255, 100, 61, 0.74);
+        background: var(--orange);
+        color: var(--ink);
+      }
+
+      .flow-row.flow-result .flow-index,
+      .flow-row.flow-result .flow-copy {
+        color: rgba(16, 18, 15, 0.76);
+      }
+
+      #s2 .takeaway {
+        position: absolute;
+        left: 72px;
+        top: 1010px;
+        color: var(--acid);
+        font-size: 50px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+      }
+
+      /* Scene 3 */
+      #s3 .metric-card {
+        position: absolute;
+        left: 72px;
+        top: 255px;
+        display: flex;
+        align-items: center;
+        gap: 28px;
+        width: 530px;
+        min-height: 220px;
+        padding: 30px 36px;
+        border: 1px solid rgba(255, 253, 247, 0.19);
+        border-radius: 32px;
+        background: rgba(255, 253, 247, 0.075);
+        box-shadow: 0 28px 70px rgba(0, 0, 0, 0.18);
+      }
+
+      #s3 .metric-number {
+        color: var(--acid);
+        font-size: 138px;
+        font-weight: 950;
+        line-height: 0.86;
+        letter-spacing: -0.08em;
+      }
+
+      #s3 .metric-label {
+        color: var(--white);
+        font-size: 38px;
+        font-weight: 780;
+        line-height: 1.28;
+      }
+
+      #s3 .metric-label small {
+        display: block;
+        margin-top: 10px;
+        color: rgba(255, 253, 247, 0.54);
+        font-size: 26px;
+        font-weight: 560;
+      }
+
+      #s3 .judgement {
+        position: absolute;
+        left: 72px;
+        top: 565px;
+        width: 670px;
+        color: var(--white);
+        font-size: 86px;
+        font-weight: 950;
+        line-height: 1.11;
+        letter-spacing: -0.05em;
+      }
+
+      #s3 .judgement span {
+        color: var(--acid);
+      }
+
+      #s3 .sticker {
+        position: absolute;
+        left: 76px;
+        top: 905px;
+        padding: 17px 25px;
+        border-radius: 16px;
+        background: var(--orange);
+        color: var(--ink);
+        font-size: 30px;
+        font-weight: 860;
+        transform: rotate(-2deg);
+      }
+
+      /* Scene 4 */
+      #s4 {
+        padding: 165px 72px 0;
+        background:
+          radial-gradient(circle at 92% 8%, rgba(16, 18, 15, 0.16), transparent 21%),
+          var(--acid);
+        color: var(--ink);
+      }
+
+      #s4 .section-kicker {
+        font-size: 25px;
+        font-weight: 850;
+        letter-spacing: 0.08em;
+      }
+
+      #s4 h2 {
+        margin-top: 24px;
+        width: 850px;
+        font-size: 72px;
+        font-weight: 940;
+        line-height: 1.12;
+        letter-spacing: -0.045em;
+      }
+
+      .owner-cards {
+        position: absolute;
+        left: 72px;
+        top: 530px;
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 22px;
+        width: 936px;
+      }
+
+      .owner-card {
+        position: relative;
+        height: 390px;
+        padding: 32px 27px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.13);
+        border-radius: 28px;
+        background: var(--ink);
+        color: var(--white);
+      }
+
+      .owner-card::after {
+        content: "";
+        position: absolute;
+        right: -45px;
+        bottom: -55px;
+        width: 170px;
+        height: 170px;
+        border: 30px solid rgba(201, 255, 57, 0.1);
+        border-radius: 50%;
+      }
+
+      .owner-index {
+        color: var(--orange);
+        font-size: 23px;
+        font-weight: 900;
+        letter-spacing: 0.08em;
+      }
+
+      .owner-title {
+        margin-top: 52px;
+        font-size: 50px;
+        font-weight: 900;
+        letter-spacing: -0.03em;
+      }
+
+      .owner-line {
+        width: 52px;
+        height: 5px;
+        margin: 27px 0 25px;
+        background: var(--acid);
+      }
+
+      .owner-question {
+        color: rgba(255, 253, 247, 0.76);
+        font-size: 32px;
+        font-weight: 620;
+        line-height: 1.35;
+      }
+
+      #s4 .remember {
+        position: absolute;
+        left: 72px;
+        top: 970px;
+        color: var(--ink);
+        font-size: 43px;
+        font-weight: 880;
+        letter-spacing: -0.025em;
+      }
+
+      /* Scene 5 */
+      #s5 .action-tag {
+        position: absolute;
+        left: 74px;
+        top: 300px;
+        padding: 17px 28px;
+        border: 1px solid rgba(255, 100, 61, 0.72);
+        border-radius: 999px;
+        color: var(--orange);
+        font-size: 28px;
+        font-weight: 820;
+        letter-spacing: 0.04em;
+      }
+
+      #s5 .final-title {
+        position: absolute;
+        left: 72px;
+        top: 485px;
+        width: 710px;
+        color: var(--white);
+        font-size: 96px;
+        font-weight: 960;
+        line-height: 1.08;
+        letter-spacing: -0.055em;
+      }
+
+      #s5 .final-title span {
+        display: block;
+      }
+
+      #s5 .final-title strong {
+        color: var(--acid);
+        font-weight: inherit;
+      }
+
+      #s5 .final-note {
+        position: absolute;
+        left: 77px;
+        top: 792px;
+        width: 540px;
+        color: rgba(255, 253, 247, 0.64);
+        font-size: 32px;
+        font-weight: 560;
+        line-height: 1.5;
+      }
+
+      /* 固定章节条 */
+      #chrome {
+        pointer-events: none;
+      }
+
+      .chrome-shell {
+        position: absolute;
+        top: 35px;
+        left: 48px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 984px;
+        height: 94px;
+        padding: 0 28px;
+        overflow: hidden;
+        border: 1px solid rgba(255, 255, 255, 0.12);
+        border-radius: 26px;
+        background: rgba(11, 13, 10, 0.91);
+        box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+        color: var(--white);
+      }
+
+      .chrome-brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 20px;
+        font-weight: 900;
+        letter-spacing: 0.1em;
+      }
+
+      .chrome-brand i {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        background: var(--acid);
+      }
+
+      .chapters {
+        display: flex;
+        align-items: center;
+        gap: 30px;
+      }
+
+      .chapter {
+        position: relative;
+        padding-bottom: 8px;
+        color: var(--muted);
+        font-size: 25px;
+        font-weight: 760;
+        white-space: nowrap;
+      }
+
+      .chapter b {
+        margin-right: 7px;
+        color: inherit;
+        font-size: 18px;
+        letter-spacing: 0.04em;
+      }
+
+      .chapter-mark {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        height: 4px;
+        border-radius: 999px;
+        background: var(--acid);
+        opacity: 0;
+        transform-origin: left center;
+      }
+
+      .chrome-progress {
+        position: absolute;
+        top: 127px;
+        left: 76px;
+        width: 928px;
+        height: 3px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.11);
+      }
+
+      .chrome-progress-fill {
+        width: 100%;
+        height: 100%;
+        border-radius: inherit;
+        background: var(--acid);
+        box-shadow: 0 0 16px rgba(201, 255, 57, 0.52);
+        transform-origin: left center;
+      }
+
+      /* 字幕带固定在 1090–1230 px，底部 210 px 留给平台 UI。 */
+      .caption-clip {
+        pointer-events: none;
+      }
+
+      .caption-text {
+        position: absolute;
+        left: 72px;
+        bottom: 232px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 936px;
+        min-height: 96px;
+        padding: 18px 34px 20px;
+        border: 1px solid rgba(255, 255, 255, 0.14);
+        border-radius: 26px;
+        background: rgba(10, 12, 9, 0.92);
+        box-shadow: 0 18px 46px rgba(0, 0, 0, 0.25);
+        color: var(--white);
+        font-size: 52px;
+        font-weight: 900;
+        line-height: 1.25;
+        letter-spacing: -0.035em;
+        text-align: center;
+        transform-origin: 50% 50%;
+      }
+
+      .caption-text strong {
+        color: var(--acid);
+        font-weight: inherit;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="mmb-knowledge-speaker"
+      data-start="0"
+      data-duration="18"
+      data-width="1080"
+      data-height="1440"
+    >
+      <!-- 底层：真人实拍。示例用可替换人物示意，实际制作时换成会员净剪后的口播。 -->
+      <div id="a-roll" class="clip" data-start="0" data-duration="18" data-track-index="0">
+        <div id="speaker-figure" aria-label="可替换为真人口播">
+          <div class="portrait-halo"></div>
+          <div class="portrait-head"></div>
+          <div class="portrait-hair"></div>
+          <div class="portrait-neck"></div>
+          <div class="portrait-body portrait-jacket"></div>
+          <div class="portrait-shirt"></div>
+        </div>
+      </div>
+
+      <!-- 0–3.6s 真人钩子 -->
+      <section id="s1" class="clip speaker-scene" data-start="0" data-duration="3.6" data-track-index="1">
+        <div class="eyebrow"><b>01</b> 先看一个现实</div>
+        <h1 class="hook-title">
+          <span>内容做完</span>
+          <span class="hook-accent">生意还没开始<i class="hook-underline"></i></span>
+        </h1>
+        <p class="hook-note">稳定的产能，不等于稳定的线索与成交。</p>
+      </section>
+
+      <!-- 3.6–8.2s 图形段：一条因果链 -->
+      <section id="s2" class="clip" data-start="3.6" data-duration="4.6" data-track-index="1">
+        <div class="section-head">
+          <div class="section-kicker">经营链路 · 从内容往下走</div>
+          <h2>一条内容的终点，<br />不是<em>发布</em>。</h2>
+        </div>
+        <div class="flow-chain">
+          <div class="flow-row">
+            <span class="flow-index">01</span>
+            <span class="flow-name">内容</span>
+            <span class="flow-copy">让人愿意听</span>
+          </div>
+          <div class="flow-row">
+            <span class="flow-index">02</span>
+            <span class="flow-name">线索</span>
+            <span class="flow-copy">让人采取行动</span>
+          </div>
+          <div class="flow-row">
+            <span class="flow-index">03</span>
+            <span class="flow-name">咨询</span>
+            <span class="flow-copy">把问题问清楚</span>
+          </div>
+          <div class="flow-row flow-result">
+            <span class="flow-index">04</span>
+            <span class="flow-name">成交</span>
+            <span class="flow-copy">把方案接得住</span>
+          </div>
+        </div>
+        <div class="takeaway">内容只是入口。</div>
+      </section>
+
+      <!-- 8.2–10.4s 回真人，给一个判断 -->
+      <section id="s3" class="clip speaker-scene" data-start="8.2" data-duration="2.2" data-track-index="1">
+        <div class="metric-card">
+          <div class="metric-number">1</div>
+          <div class="metric-label">条完整链路<small>四个环节，不能断</small></div>
+        </div>
+        <div class="judgement">看动作，<br /><span>别只看播放量。</span></div>
+        <div class="sticker">每个环节都要有人接住</div>
+      </section>
+
+      <!-- 10.4–14.8s 图形段：责任清单 -->
+      <section id="s4" class="clip" data-start="10.4" data-duration="4.4" data-track-index="1">
+        <div class="section-kicker">责任清单 · 不是再买一个工具</div>
+        <h2>每一环，<br />都要有人接得住。</h2>
+        <div class="owner-cards">
+          <article class="owner-card">
+            <div class="owner-index">01 / 内容</div>
+            <div class="owner-title">选题</div>
+            <div class="owner-line"></div>
+            <div class="owner-question">谁来找到<br />真正的客户问题？</div>
+          </article>
+          <article class="owner-card">
+            <div class="owner-index">02 / 线索</div>
+            <div class="owner-title">承接</div>
+            <div class="owner-line"></div>
+            <div class="owner-question">谁来看懂<br />评论和私信？</div>
+          </article>
+          <article class="owner-card">
+            <div class="owner-index">03 / 成交</div>
+            <div class="owner-title">跟进</div>
+            <div class="owner-line"></div>
+            <div class="owner-question">谁把咨询<br />推进到方案？</div>
+          </article>
+        </div>
+        <div class="remember">缺的不是更多功能，是明确的责任。</div>
+      </section>
+
+      <!-- 14.8–18s 回真人，落到行动 -->
+      <section id="s5" class="clip speaker-scene" data-start="14.8" data-duration="3.2" data-track-index="1">
+        <div class="action-tag">今天就做这一件事</div>
+        <div class="final-title">
+          <span>先跑通</span>
+          <span><strong>一条</strong>完整链路</span>
+        </div>
+        <p class="final-note">从选题、发布、承接咨询，一直看到复盘。</p>
+      </section>
+
+      <!-- 固定章节导航 -->
+      <div id="chrome" class="clip" data-start="0" data-duration="18" data-track-index="2">
+        <div class="chrome-shell">
+          <div class="chrome-brand"><i></i> MAKE MONEY BUDDY</div>
+          <div class="chapters">
+            <div id="ch1" class="chapter"><b>01</b>判断<span class="chapter-mark"></span></div>
+            <div id="ch2" class="chapter"><b>02</b>流程<span class="chapter-mark"></span></div>
+            <div id="ch3" class="chapter"><b>03</b>行动<span class="chapter-mark"></span></div>
+          </div>
+        </div>
+        <div class="chrome-progress"><div id="chrome-progress-fill" class="chrome-progress-fill"></div></div>
+      </div>
+
+      <!-- 字幕轨：一行不超过 14 个汉字，不进入底部平台遮挡区。 -->
+      <div id="caption-clip-1" class="clip caption-clip" data-start="0" data-duration="2.15" data-track-index="3">
+        <div id="cap1" class="caption-text">内容做完，<strong>不等于生意跑通</strong></div>
+      </div>
+      <div id="caption-clip-2" class="clip caption-clip" data-start="2.15" data-duration="1.45" data-track-index="3">
+        <div id="cap2" class="caption-text">很多团队卡在最后一公里</div>
+      </div>
+      <div id="caption-clip-3" class="clip caption-clip" data-start="3.6" data-duration="2" data-track-index="3">
+        <div id="cap3" class="caption-text">内容不是终点</div>
+      </div>
+      <div id="caption-clip-4" class="clip caption-clip" data-start="5.6" data-duration="2.6" data-track-index="3">
+        <div id="cap4" class="caption-text">它要接上<strong>咨询和成交</strong></div>
+      </div>
+      <div id="caption-clip-5" class="clip caption-clip" data-start="8.2" data-duration="2.2" data-track-index="3">
+        <div id="cap5" class="caption-text">真正该看的是<strong>下一步动作</strong></div>
+      </div>
+      <div id="caption-clip-6" class="clip caption-clip" data-start="10.4" data-duration="2" data-track-index="3">
+        <div id="cap6" class="caption-text">把动作串成一条经营链</div>
+      </div>
+      <div id="caption-clip-7" class="clip caption-clip" data-start="12.4" data-duration="2.4" data-track-index="3">
+        <div id="cap7" class="caption-text">每一环都要有人接得住</div>
+      </div>
+      <div id="caption-clip-8" class="clip caption-clip" data-start="14.8" data-duration="3.2" data-track-index="3">
+        <div id="cap8" class="caption-text">先跑通<strong>一条完整链路</strong></div>
+      </div>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+
+      // 人物层只做很轻的持续推进，避免动效盖过人。
+      tl.fromTo("#speaker-figure", { scale: 1 }, { scale: 1.026, duration: 18, ease: "none" }, 0);
+      tl.fromTo("#chrome-progress-fill", { scaleX: 0 }, { scaleX: 1, duration: 18, ease: "none" }, 0);
+
+      // 章节标记只切换透明度，颜色始终一致。
+      tl.set(".chapter-mark", { opacity: 0 }, 0);
+      tl.set("#ch1 .chapter-mark", { opacity: 1 }, 0);
+      tl.set("#ch1 .chapter-mark", { opacity: 0 }, 3.6);
+      tl.set("#ch2 .chapter-mark", { opacity: 1 }, 3.6);
+      tl.set("#ch2 .chapter-mark", { opacity: 0 }, 14.8);
+      tl.set("#ch3 .chapter-mark", { opacity: 1 }, 14.8);
+
+      // Scene 1 · 真人钩子
+      tl.fromTo("#s1 .eyebrow", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.42, ease: "power2.out" }, 0.05);
+      tl.fromTo(
+        "#s1 .hook-title span",
+        { opacity: 0.25, y: 72 },
+        { opacity: 1, y: 0, duration: 0.58, stagger: 0.14, ease: "power3.out" },
+        0.12,
+      );
+      tl.fromTo("#s1 .hook-underline", { scaleX: 0 }, { scaleX: 1, duration: 0.42, ease: "power2.out" }, 0.72);
+      tl.fromTo("#s1 .hook-note", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.42, ease: "power2.out" }, 1.05);
+
+      // Scene 2 · 经营链逐层落位
+      tl.fromTo("#s2 .section-head", { y: 28 }, { y: 0, duration: 0.5, ease: "power2.out" }, 3.65);
+      tl.fromTo(
+        "#s2 .flow-row",
+        { x: -68, scaleX: 0.9 },
+        { x: 0, scaleX: 1, duration: 0.52, stagger: 0.48, ease: "back.out(1.25)" },
+        4.02,
+      );
+      tl.fromTo("#s2 .takeaway", { x: -35 }, { x: 0, duration: 0.45, ease: "power2.out" }, 6.35);
+
+      // Scene 3 · 数据卡与判断
+      tl.fromTo("#s3 .metric-card", { x: -42 }, { x: 0, duration: 0.45, ease: "power2.out" }, 8.24);
+      tl.fromTo("#s3 .metric-number", { scale: 0.68 }, { scale: 1, duration: 0.5, ease: "back.out(2)" }, 8.26);
+      tl.fromTo("#s3 .sticker", { rotation: -8, scale: 0.72 }, { rotation: -2, scale: 1, duration: 0.38, ease: "back.out(1.8)" }, 8.72);
+
+      // Scene 4 · 三张责任卡
+      tl.fromTo("#s4 .section-kicker, #s4 h2", { y: 26 }, { y: 0, duration: 0.46, ease: "power2.out" }, 10.46);
+      tl.fromTo(
+        "#s4 .owner-card",
+        { opacity: 0.18, y: 70, scale: 0.95 },
+        { opacity: 1, y: 0, scale: 1, duration: 0.54, stagger: 0.38, ease: "back.out(1.35)" },
+        10.8,
+      );
+      tl.fromTo("#s4 .remember", { x: 34 }, { x: 0, duration: 0.42, ease: "power2.out" }, 13.0);
+
+      // Scene 5 · 结论与行动
+      tl.fromTo("#s5 .action-tag", { scale: 0.86 }, { scale: 1, duration: 0.38, ease: "back.out(1.8)" }, 14.86);
+      tl.fromTo("#s5 .final-title span", { y: 44 }, { y: 0, duration: 0.48, stagger: 0.13, ease: "power3.out" }, 14.92);
+      tl.fromTo("#s5 .final-note", { y: 24 }, { y: 0, duration: 0.42, ease: "power2.out" }, 15.48);
+
+      // 字幕出现只做轻弹，不改变字号与位置。
+      const captionEnters = [
+        ["#cap1", 0],
+        ["#cap2", 2.15],
+        ["#cap3", 3.6],
+        ["#cap4", 5.6],
+        ["#cap5", 8.2],
+        ["#cap6", 10.4],
+        ["#cap7", 12.4],
+        ["#cap8", 14.8],
+      ];
+      for (const [selector, at] of captionEnters) {
+        tl.fromTo(selector, { scale: 0.955 }, { scale: 1, duration: 0.24, ease: "back.out(1.8)" }, at);
+      }
+
+      window.__timelines["mmb-knowledge-speaker"] = tl;
+    </script>
+  </body>
+</html>

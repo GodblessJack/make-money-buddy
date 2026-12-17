@@ -60,6 +60,8 @@ DOMAIN_NAMES: dict[str, str] = {
     "ziliao": "飞书资料",
     "sucai": "视频素材",
     "dongcha": "我的洞察",
+    "gainian": "知识节点",
+    "guanxi": "知识关系",
     "rizhi": "工作日志",
     "log": "工作日志",
     "fankui": "反馈记录",
@@ -110,7 +112,6 @@ DISPLAY_REPLACEMENTS: tuple[tuple[str, str], ...] = (
     ("占位", "未填"),
     ("待补", "未完成"),
     ("Markdown", "正文"),
-    ("gbrain", "记忆整理"),
     ("本机", "这台电脑"),
     ("离线", "没联网"),
     ("文件路径", "保存位置"),
@@ -205,34 +206,52 @@ def _parse_frontmatter(lines: list[str]) -> tuple[dict[str, str], int]:
     if closing is None:
         return {}, 0
     fields: dict[str, str] = {}
-    for line in lines[1:closing]:
+    index = 1
+    while index < closing:
+        line = lines[index]
         name, separator, value = line.partition(":")
         if not separator:
+            index += 1
             continue
         key = name.strip()
         value = value.strip()
+        if value in (">", ">-", ">+", "|", "|-", "|+"):
+            pieces: list[str] = []
+            index += 1
+            while index < closing and (not lines[index].strip() or lines[index][:1].isspace()):
+                stripped = lines[index].strip()
+                if stripped:
+                    pieces.append(stripped)
+                index += 1
+            fields[key] = "\n".join(pieces) if value.startswith("|") else " ".join(pieces)
+            continue
         if value.startswith('"'):
             try:
                 parsed = json.loads(value)
             except ValueError:
+                index += 1
                 continue
             if isinstance(parsed, str):
                 fields[key] = parsed
             elif isinstance(parsed, list):
                 # 手写成 JSON 数组的字段（标签: ["AI", "开店"]）：拼成一行显示
                 fields[key] = "、".join(str(item) for item in parsed)
+            index += 1
             continue
         if value.startswith("[") and value.endswith("]"):
             try:
                 parsed_list = json.loads(value)
             except ValueError:
                 fields[key] = value
+                index += 1
                 continue
             if isinstance(parsed_list, list):
                 fields[key] = "、".join(str(item) for item in parsed_list)
+            index += 1
             continue
         if value:
             fields[key] = value
+        index += 1
     return fields, closing + 1
 
 

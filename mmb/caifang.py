@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brain, feishu, positioning, scan
+from . import benchmark_import, brain, feishu, positioning, scan, scriptimport
 from .links import show
 from .manifest import published
 from .text import flatten
@@ -79,9 +79,6 @@ DOMAIN_ALIASES: dict[str, str] = {
     "user": "user",
     "画像": "user",
 }
-
-# 会员说「以后/永远/都这样/固定」时，自动升级为长期规则写入对应本体页。
-LONG_TERM_PATTERN = re.compile(r"以后|永远|都这样|固定|一直这样|长期")
 
 # 初始化的题目与推荐答案：skill 目录里的 questions.md（产品负责人过目的那份清单）。
 QUESTIONS_FILE = "questions.md"
@@ -290,6 +287,8 @@ def start(home: Path, questions: list[Question]) -> str:
             f"开场先跟会员说清楚（用自己的话）：接下来会一次问一个问题，一共 {len(questions)} 问；每题有推荐答案，"
             "没想法就说「就按推荐」，答不上来就说「跳过」。他说的都只存在他自己电脑上，不会发出去。\n"
             "会员手里已经有材料（文档、文件夹、飞书链接、历史视频）：给了就等于同意读，不用再问——先读进来再问。\n"
+            "会员不是第一次做内容：初始化扫描会把当前项目和电脑上已有的逐字稿原样导入「创作台 → 逐字稿」，不会当成他还没写过稿。\n"
+            "做过的对标拆解也会找回：每条对标视频自动归到作者的平台账号下，作者就是会员的对标账号。\n"
             "  文档或文件夹：运行本脚本 --read-material \"<路径>\"；飞书链接：运行本脚本 feishu \"<会员的原话>\"；\n"
             "  历史视频：运行 python3 -m mmb.sucai import \"<视频或文件夹>\"（转写存进大脑的素材库，以后共用）。\n\n"
             + question_block(questions, progress)
@@ -302,8 +301,8 @@ def start(home: Path, questions: list[Question]) -> str:
 def wrap_up_block() -> str:
     """初始化问完之后的两条路：看一眼素材再收尾，或直接收尾。"""
     return (
-        "跟会员说一声：「接下来我看一眼你电脑上桌面、文稿、下载这几个常见文件夹（看看里面有什么素材，"
-        "不会往外传），好告诉你这个包能帮你做什么。」\n"
+        "跟会员说一声：「接下来我会扫一遍当前项目和电脑上可读的用户文件夹，重点找你已经写过的逐字稿，"
+        "也看看有哪些素材。只在本机整理，不会往外传，好把这个工具接上你之前已经做过的事。」\n"
         "会员没有异议：运行本脚本 --scan，看完自动收尾。\n"
         "会员不愿意：运行本脚本 --finish，不看直接收尾。"
     )
@@ -578,8 +577,20 @@ def examples(found: scan.Scan, repo: Path) -> list[str]:
 
 
 def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str], str]]:
-    """看一眼素材，返回（说给 agent 的话，写进画像的素材小节与时间线）。"""
+    """看素材与已有作品，返回（说给 agent 的话，写进画像的素材小节与时间线）。"""
     found = scan.look(home, cwd, repo)
+    script_error = ""
+    imported: scriptimport.ImportReport | None = None
+    try:
+        imported = scriptimport.import_existing(home, cwd, repo)
+    except scriptimport.ScriptImportError as error:
+        script_error = str(error)
+    benchmark_error = ""
+    benchmarks: benchmark_import.ImportReport | None = None
+    try:
+        benchmarks = benchmark_import.import_existing(home, cwd, repo)
+    except benchmark_import.BenchmarkImportError as error:
+        benchmark_error = str(error)
     lines = [
         "MMB 采访：看了一眼常见的几个文件夹（看看里面有什么素材，没有把任何东西发出去）。",
         "",
@@ -593,6 +604,34 @@ def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str]
             lines.append(f"  {where}（{scan.count_text(counts)}）")
     if found.blind:
         lines.append(f"看不了的地方（没权限等）：{'、'.join(found.blind[:5])}")
+    if imported is not None:
+        lines += ["", f"已有的逐字稿：{imported.summary()}。"]
+        if imported.imported:
+            lines.append("已经原样放进工作台的「创作台 → 逐字稿」，打开就能看到：")
+            for script_row in imported.imported[:20]:
+                lines.append(f"  - {script_row.serial}-v{script_row.version}《{script_row.title}》（来自 {show(script_row.source)}）")
+            if len(imported.imported) > 20:
+                lines.append(f"  - 另外还有 {len(imported.imported) - 20} 份")
+        elif imported.candidates:
+            lines.append("找到的逐字稿都已经在工作台里了，这次没有重复添加。")
+        else:
+            lines.append("这次没有找到可以直接识别为口播稿的 Markdown、纯文本或 Word 文档。")
+        if imported.truncated:
+            lines.append("扫描量达到本次上限，后面的文件夹这次没看全；可以单独指定目录再扫。")
+    elif script_error:
+        lines.append(f"已有逐字稿扫描没做成：{script_error}")
+    if benchmarks is not None:
+        lines += ["", f"已有的对标拆解：{benchmarks.summary()}。"]
+        if benchmarks.imported:
+            lines.append("每条对标视频和它作者的账号已经放进工作台：")
+            for benchmark_row in benchmarks.imported[:20]:
+                lines.append(f"  - 《{benchmark_row.title}》 → 对标账号「{benchmark_row.author}」（{benchmark_row.platform}）")
+        elif benchmarks.candidates:
+            lines.append("找到的拆解都已经在对标库里了，这次没有重复添加。")
+        else:
+            lines.append("这次没有找到带完整报告模型的已有对标拆解。")
+    elif benchmark_error:
+        lines.append(f"已有对标拆解扫描没做成：{benchmark_error}")
     lines.append("")
     lines.append("拿这些给会员举几个「MMB 能帮你做什么」的例子——挑跟他素材对得上的两三个说，别硬套：")
     lines += examples(found, repo)
@@ -602,7 +641,19 @@ def scan_report(home: Path, cwd: Path, repo: Path) -> tuple[str, tuple[list[str]
     if summary:
         material.append(summary)
     material += [f"{where}（{scan.count_text(counts)}）" for where, counts in found.notable[:8]]
+    if imported is not None and imported.imported:
+        material.append(f"已有逐字稿：导入了 {len(imported.imported)} 份到工作台")
+    elif script_error:
+        material.append(f"已有逐字稿扫描没做成：{script_error}")
+    if benchmarks is not None and benchmarks.imported:
+        material.append(f"已有对标拆解：导入了 {len(benchmarks.imported)} 条，并自动归入作者账号")
+    elif benchmark_error:
+        material.append(f"已有对标拆解扫描没做成：{benchmark_error}")
     entry = f"{brain.today()} 看了一眼电脑上常见的文件夹：{summary or '没看到素材'}。"
+    if imported is not None and imported.imported:
+        entry += f" 同步导入 {len(imported.imported)} 份已有逐字稿。"
+    if benchmarks is not None and benchmarks.imported:
+        entry += f" 找回 {len(benchmarks.imported)} 条已有对标拆解，并建立作者账号。"
     return "\n".join(lines) + "\n\n", (material, entry)
 
 
@@ -1008,24 +1059,27 @@ def record_correction(home: Path, target: str, value: str, *, long_term: bool = 
     if not field or not clean_value:
         raise InterviewError("纠偏要同时给字段名和新值，例如：--correct shengyi.卖什么 \"口播剪辑代做，一条 500 起\"。")
 
-    is_long_term = long_term or LONG_TERM_PATTERN.search(clean_value) is not None
+    # 不用关键词猜长期规则；只有 Agent 根据语义明确传入 long_term 时才升级。
+    is_long_term = bool(long_term)
     page_path = brain.correct(home, domain, field, clean_value, long_term=is_long_term)
     scope = "已按长期规则升级写回" if is_long_term else "已立刻写回（单次纠偏，不反问）"
     note = f"{scope}：{show(page_path)}（{field} → {clean_value}）。"
-    from . import dongcha  # 纠偏同时记进「我的洞察」：一条一页，不新增流程
+    from . import source_candidates
 
     try:
-        insight = dongcha.record(
+        candidate = source_candidates.store_text_candidate(
             home,
             clean_value,
-            category="要求" if is_long_term else "判断",
-            conversation="对话纠偏",
-            long_term=is_long_term,
-            already_written=f"{domain}.{field}",
+            source="采访",
+            source_id="对话纠偏",
+            message_id=f"{domain}.{field}",
+            location=f"采访纠偏：{domain}.{field}",
+            kind="采访素材",
         )
-        note += f" 已记进「我的洞察」第 {insight.serial} 条。"
-    except (dongcha.DongchaError, OSError) as error:
-        note += f"（「我的洞察」没记上：{error}）"
+        if candidate is not None:
+            note += " 已放入长脑子候选，等待 Agent 整理成事实或长期洞察。"
+    except OSError:
+        note += " 纠偏已写回；这次没能留候选，下一次长脑子会再检查现有大脑页面。"
     return note
 
 
@@ -1064,7 +1118,9 @@ USAGE = (
     "      python3 caifang.py --answer \"回答\"               记下当前这一问的回答（会员说「就按推荐」也这样写）\n"
     "      python3 caifang.py --answer-file 文件            回答写在一个 UTF-8 文件里时（Windows 上、回答里有引号换行时用它）\n"
     "      python3 caifang.py --skip                        当前这一问跳过，以后再补\n"
-    "      python3 caifang.py --scan                        初始化问完后：看一眼常见的素材文件夹，写完画像收尾\n"
+    "      python3 caifang.py --scan                        初始化问完后：看素材、已有逐字稿与对标拆解并导入，写完画像收尾\n"
+    "      python3 caifang.py --scan-scripts                随时重扫当前项目和电脑上的已有逐字稿，放进工作台\n"
+    "      python3 caifang.py --scan-benchmarks             随时重扫已有对标拆解，每条作者自动成为对标账号\n"
     "      python3 caifang.py --finish                      初始化问完后：不看素材，直接写完画像收尾\n"
     "      python3 caifang.py --learn \"一句话\"              普通采访里，把一件关于会员的事记进画像\n"
     "      python3 caifang.py --read-material 路径          先读会员给的材料（文件或文件夹），看出的写进本体两页并列缺口\n"
@@ -1092,6 +1148,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--answer-file", metavar="文件", help="回答写在一个 UTF-8 文件里")
     parser.add_argument("--skip", action="store_true", help="当前这一问跳过")
     parser.add_argument("--scan", action="store_true", help="看一眼常见的素材文件夹，写完画像收尾")
+    parser.add_argument("--scan-scripts", action="store_true", help="重扫当前项目和电脑里的已有逐字稿并放进工作台")
+    parser.add_argument("--scan-benchmarks", action="store_true", help="重扫已有对标拆解，并自动建立作者的对标账号")
     parser.add_argument("--finish", action="store_true", help="不看素材，直接写完画像收尾")
     parser.add_argument("--learn", metavar="一句话", help="把一件关于会员的事记进画像")
     parser.add_argument("--read-material", metavar="路径", help="先读会员给的材料，看出的先写进大脑并列缺口")
@@ -1144,10 +1202,38 @@ def carry_out(args: argparse.Namespace, repo: Path, home: Path, questions: list[
         return analyze_style_command(home)
     if args.learn is not None:
         return record_learning(home, args.learn)
+    if args.scan_scripts:
+        script_report = scriptimport.import_existing(home, Path.cwd(), repo)
+        lines = [f"MMB 已有逐字稿：{script_report.summary()}。"]
+        if script_report.imported:
+            lines.append("已经原样放进工作台的「创作台 → 逐字稿」：")
+            for script_row in script_report.imported:
+                lines.append(f"  - {script_row.serial}-v{script_row.version}《{script_row.title}》（来自 {show(script_row.source)}）")
+        elif script_report.candidates:
+            lines.append("找到的逐字稿都已经在工作台里，这次没有重复添加。")
+        else:
+            lines.append("这次没有找到能识别为口播稿的 Markdown、纯文本或 Word 文档。")
+        if script_report.truncated:
+            lines.append("扫描量达到本次上限，后面的文件夹这次没看全。")
+        return "\n".join(lines)
+    if args.scan_benchmarks:
+        benchmark_report = benchmark_import.import_existing(home, Path.cwd(), repo)
+        lines = [f"MMB 已有对标拆解：{benchmark_report.summary()}。"]
+        if benchmark_report.imported:
+            lines.append("已经放进「创作台 → 对标视频」，并按作者自动建立或更新「对标账号」：")
+            for benchmark_row in benchmark_report.imported:
+                lines.append(f"  - 【{benchmark_row.platform}】《{benchmark_row.title}》 → 「{benchmark_row.author}」")
+        elif benchmark_report.candidates:
+            lines.append("找到的拆解都已经在对标库里，这次没有重复添加。")
+        else:
+            lines.append("这次没有找到带完整报告模型的已有对标拆解。")
+        if benchmark_report.truncated:
+            lines.append("扫描量达到本次上限，后面的文件夹这次没看全。")
+        return "\n".join(lines)
     if args.scan:
         need_complete(home, questions)  # 先确认初始化问完了、还没初始化过
-        report, material = scan_report(home, Path.cwd(), repo)
-        return report + finish(home, questions, material)
+        scan_text, material = scan_report(home, Path.cwd(), repo)
+        return scan_text + finish(home, questions, material)
     if args.finish:
         return finish(home, questions)
     if args.skip:

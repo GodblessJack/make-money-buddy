@@ -1,11 +1,7 @@
-"""我的洞察：会员在对话里说过的要求、判断与言传身教，一条一页记进大脑。
+"""旧版洞察脚本的兼容入口。
 
-- 新域 ``brain/dongcha/``：原话、类别、日期、单次还是长期规则、在哪个项目/哪次对话说的。
-- 当场记：各 skill 在对话里听到会员的要求、判断就记一条；会员说「记住……」必记。
-- 长期规则：会员说「以后 / 永远 / 都这样」时，除了记下这条洞察，还经既有纠偏机制
-  （``brain.correct``）写回本体页（我的生意 / 我的品味 / 账号档案 / 画像）。
-- 按需扫历史：只读本机 Claude Code 与 Codex 的会话记录，只看会员自己说的话，
-  只把提取出的洞察写进本机大脑，不发任何网络请求。
+所有 skill 里的即时表达和历史扫描现在都只写入候选库，不直接生成正式洞察。
+候选由 Agent 在 ``/mmb-zhangnaozi`` 里按含义归并、拆分、标任务或忽略。
 
 只用 Python 标准库，提示全部是中文。
 """
@@ -13,12 +9,13 @@
 from __future__ import annotations
 
 import re
+import hashlib
 import sys
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brain, diagnose
+from . import brain, diagnose, knowledge
 
 # 大脑里的目录名与工作台显示名。
 DOMAIN = "dongcha"
@@ -92,6 +89,43 @@ def clean_quote(value: str) -> str:
         raise DongchaError("要记的原话是空的：写一句会员说过的要求、判断或习惯。")
     if len(text) > QUOTE_LIMIT:
         text = text[:QUOTE_LIMIT].rstrip() + "…"
+    return text
+
+
+_ATTACHMENT_WRAPPER = "# Files mentioned by the user:"
+_MY_REQUEST = "## My request:"
+_IMAGE_BLOCK = re.compile(r"<image\b[^>]*>.*?</image>", re.DOTALL | re.IGNORECASE)
+
+
+def normalize_history_request(value: str) -> str | None:
+    """取出历史消息里真正由用户写的要求，跳过 Codex 注入的技能和附件包装。"""
+    text = str(value or "").strip()
+    if text.startswith(
+        (
+            "# Browser comments:",
+            "<external_browser_tabs>",
+            "<environment_context>",
+            "<codex_internal_context",
+            "<external_goal_objective>",
+            "<external_codex_apps_writing_block_edits>",
+            "<turn_aborted>",
+            "<skill>",
+            "# AGENTS.md",
+        )
+    ):
+        return None
+    if not text or text.startswith("<skill>") or "<skill>" in text[:500]:
+        return None
+    if text.startswith(_ATTACHMENT_WRAPPER):
+        if _MY_REQUEST not in text:
+            return None
+        text = text.split(_MY_REQUEST, 1)[1].strip()
+    text = _IMAGE_BLOCK.sub(" ", text)
+    # 历史 Markdown 转义不应当出现在“会员原话”里。
+    text = re.sub(r"\\([\\`*{}\[\]()#+\-.!_>~:])", r"\1", text)
+    text = " ".join(text.split()).strip()
+    if not text or text.startswith(("<environment_context>", "<skill>", "# AGENTS.md")):
+        return None
     return text
 
 
@@ -285,6 +319,28 @@ def record(
     except OSError as error:
         raise DongchaError(f"洞察没写进大脑（{error.strerror or error}）。看看家目录是不是有写入权限。") from error
 
+    # 每条洞察至少归到一个能反复引用的主题里；做不到不能反过来丢掉刚记下的原话。
+    group = label
+    if not group:
+        try:
+            target_domain, target_field = infer_target(text, clean_category)
+            group = writeback_label(target_domain, target_field)
+        except DongchaError:
+            group = ""
+    if group:
+        try:
+            node = knowledge.ensure_node(home, title=group, kind="主题")
+            knowledge.connect(
+                home,
+                source=f"{DOMAIN}/{serial}",
+                relation="属于",
+                target=node.id,
+                evidence=f"洞察 {serial} 原话：{text}",
+                source_name=clean_source,
+            )
+        except (knowledge.KnowledgeError, OSError):
+            pass
+
     if rule_long and domain and field and not already_written:
         value = write_value.strip() or text
         try:
@@ -378,7 +434,10 @@ def history_candidates(home: Path) -> tuple[list[dict[str, str]], dict[str, int]
             files_count[name] += 1
             messages_count[name] += len(messages)
             for raw, day, session in messages:
-                text = " ".join(raw.split())
+                normalized = normalize_history_request(raw)
+                if normalized is None:
+                    continue
+                text = " ".join(normalized.split())
                 if len(text) < 3 or text.startswith("/"):
                     continue
                 if INSIGHT_SIGNAL.search(text) is None:
@@ -393,48 +452,32 @@ def history_candidates(home: Path) -> tuple[list[dict[str, str]], dict[str, int]
 
 
 def scan_history(home: Path, *, preview: bool = False) -> ScanReport:
-    """按需扫本机历史对话并记下取出的洞察；repeat 的原话跳过。"""
-    candidates, files_count, messages_count, unreadable = history_candidates(home)
-    existing = existing_quotes(home)
-    insights: list[Insight] = []
-    saved = 0
-    duplicates = 0
+    """兼容旧入口：扫描只生成候选，不再自动创建“一条消息一页”的正式洞察。"""
+    from . import source_candidates
+
+    extracted, unreadable = source_candidates.extract_history(home)
     if preview:
-        for item in candidates:
-            key = " ".join(item["原话"].split())
-            if key in existing:
-                duplicates += 1
-                continue
-            insights.append(
+        return ScanReport(
+            [
                 Insight(
                     serial="",
-                    title=title_of(item["原话"]),
-                    quote=item["原话"],
-                    category="要求",
-                    date=item["日期"],
-                    rule="长期规则" if is_long_term(item["原话"]) else "单次",
+                    title=title_of(item.text),
+                    quote=item.text,
+                    category="候选",
+                    date=item.date,
+                    rule="待整理",
                     path=Path(),
                 )
-            )
-        return ScanReport(insights, 0, duplicates, files_count, messages_count, unreadable)
-    for item in candidates:
-        key = " ".join(item["原话"].split())
-        if key in existing:
-            duplicates += 1
-            continue
-        conversation = f"{item['来源']} · {item['日期']} · 对话 {item['会话']}"
-        insight = record(
-            home,
-            item["原话"],
-            category="要求",
-            conversation=conversation,
-            date=item["日期"],
-            source="历史对话",
+                for item in extracted
+            ],
+            0,
+            0,
+            {},
+            {},
+            unreadable,
         )
-        existing.add(key)
-        insights.append(insight)
-        saved += 1
-    return ScanReport(insights, saved, duplicates, files_count, messages_count, unreadable)
+    report = source_candidates.scan_and_store(home, home.expanduser() / ".mmb" / "candidates" / "history.json")
+    return ScanReport([], 0, report.unchanged, {}, {}, list(report.unreadable))
 
 
 def list_insights(home: Path) -> list[Insight]:
@@ -570,26 +613,44 @@ def run(home: Path, argv: Sequence[str]) -> int:
             quote = " ".join(getattr(args, "text")).strip()
             if not quote:
                 raise DongchaError('add 后面要跟会员的原话，例如：python3 dongcha.py add "以后都用短句" --类别 要求。')
-            insight = record(
+            from . import source_candidates
+
+            conversation = str(getattr(args, "conversation"))
+            project = str(getattr(args, "project"))
+            category = str(getattr(args, "category"))
+            anchor = hashlib.sha256(f"{conversation}\0{project}\0{quote}".encode("utf-8")).hexdigest()[:16]
+            candidate = source_candidates.store_text_candidate(
                 home,
                 quote,
-                category=str(getattr(args, "category")),
-                project=str(getattr(args, "project")),
-                conversation=str(getattr(args, "conversation")),
-                date="",
-                long_term=bool(getattr(args, "long_term")),
-                write_target=str(getattr(args, "write_target")),
-                write_value=str(getattr(args, "write_value")),
-                source=str(getattr(args, "source")),
+                source=str(getattr(args, "source") or "Skill"),
+                source_id="技能对话",
+                message_id=anchor,
+                location=conversation or "技能对话",
+                kind="技能对话素材",
             )
-            print(f"MMB 我的洞察：已记下第 {insight.serial} 条洞察：{insight.label}。")
-            print(f"  存在：{insight.path}")
-            if insight.writeback:
-                print(f"  已按长期规则写回本体页：{insight.writeback}。")
+            if candidate is None:
+                print("MMB 长脑子：这句话清理后为空，没有放进候选。")
+                return 0
+            print(f"MMB 长脑子：已把「{category}」放进候选库，编号 {candidate.id}。")
+            print("  还没有写成正式洞察；请用 /mmb-zhangnaozi 按含义归并、确认、标任务或忽略。")
+            print(f"  对话位置：{conversation or '未记录'}" + (f"；项目：{project}" if project else ""))
             return 0
         if command == "scan":
-            report = scan_history(home, preview=bool(getattr(args, "preview")))
-            print(_scan_summary(report, home))
+            from . import source_candidates
+
+            preview = bool(getattr(args, "preview"))
+            if preview:
+                rows, unreadable = source_candidates.extract_history(home)
+                print(f"MMB 长脑子：找到 {len(rows)} 条清洗后的历史候选（只查看，没有写入）。")
+            else:
+                report = source_candidates.scan_and_store(home, home / ".mmb" / "candidates" / "history.json")
+                print(
+                    f"MMB 长脑子：候选库新增 {report.new} 条、更新 {report.updated} 条、未变 {report.unchanged} 条；"
+                    "没有写入正式事实或洞察。请到 Agent 里使用 /mmb-zhangnaozi 整理。"
+                )
+                unreadable = list(report.unreadable)
+            if unreadable:
+                print(f"另有 {len(unreadable)} 份记录没有读到；没有把不完整内容写进候选。")
             return 0
         if command == "list":
             insights = list_insights(home)

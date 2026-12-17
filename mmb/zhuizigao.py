@@ -30,8 +30,8 @@ from .text import flatten
 # 这个 skill 的名字；交付物按它分目录。
 SKILL = "mmb-zhuizigao"
 
-# 工作台同源本地回写接口：逐字稿页改完点「保存为新一版」直接发到这里。
-LOCAL_APIS: tuple[str, ...] = ("/api/zhuizigao/save",)
+# 工作台只读：逐字稿页可以复制修改后的稿子或回改指令，不再从网页直接写入下一版。
+LOCAL_APIS: tuple[str, ...] = ()
 
 # 违禁词提示表：skill 目录里的 banned-words.md（通用的风险说法；会员自己的禁用词在账号档案里）。
 WORDS_FILE = "banned-words.md"
@@ -1651,41 +1651,6 @@ SCRIPT = """(function () {
       "改到没问题再 --save 存成下一版（稿号已经在里面，存出来是这一稿的下一版；" +
       "自查别照抄上一版的——照闸门把改过的这一版重新过一遍、重新记）：\\n\\n" + JSON.stringify(draftJSON(), null, 2);
   }
-  function onWorkbench() {
-    var host = window.location.hostname;
-    return (window.location.protocol === "http:" || window.location.protocol === "https:") &&
-      (host === "127.0.0.1" || host === "localhost");
-  }
-  function say(message, sticky) {
-    var note = document.getElementById("save-note");
-    if (!note) { return; }
-    note.textContent = message;
-    if (sticky) { return; }
-    setTimeout(function () { note.textContent = ""; }, 6000);
-  }
-  function saveAsNewVersion(button) {
-    if (!onWorkbench()) {
-      say("这里不是在工作台里打开的：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
-      return;
-    }
-    button.disabled = true;
-    fetch('/api/zhuizigao/save', {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draftJSON())
-    }).then(function (response) {
-      return response.json().catch(function () { return { "ok": false, "消息": "工作台没回话" }; });
-    }).then(function (answer) {
-      if (answer && answer["ok"]) {
-        say("已保存：存成了这一稿的第 " + answer["版本"] + " 版。工作台的左菜单刷新一下，就能切到新版。", true);
-        return;
-      }
-      var reason = (answer && answer["消息"]) ? answer["消息"] : "没存上";
-      say(reason + "——用下面「复制修改后的稿子」，把话粘回对话里存。", true);
-    }).catch(function () {
-      say("没存上（工作台没开着，或者这里是直接打开的）：用下面「复制修改后的稿子」，把话粘回对话里存。", true);
-    }).then(function () { button.disabled = false; });
-  }
   function legacy(value) {
     var area = document.createElement("textarea"), ok = false;
     area.value = value;
@@ -1727,8 +1692,6 @@ SCRIPT = """(function () {
     if (revert) { setEditing(revert.closest(".beat"), false); return; }
     var make = target.closest("button[data-draft]");
     if (make) { copy(draftMessage(), make); return; }
-    var save = target.closest("button[data-save]");
-    if (save) { saveAsNewVersion(save); return; }
     var tab = target.closest("button[data-hook-tab]");
     if (tab) {
       var chosen = tab.getAttribute("data-hook-tab");
@@ -1809,7 +1772,7 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
         f'<span class="meta">第 {plan.version} 版 · {today}</span>'
         "</header>",
         # 在线编辑的闭环要用的几样：稿号、选题、标题、关联选题、目标时长、备注、大纲、开头候选与屏上字。页面不存任何东西——
-        # 改完点「保存为新一版」或导出成一份稿子文件（JSON），下一版不把它们弄丢。
+        # 改完复制成一份稿子文件（JSON）交回对话，下一版不把它们弄丢。
         f'<main class="sheet" data-serial="{e(plan.serial)}" data-topic="{e(draft.topic)}" data-title="{e(draft.title)}"'
         f' data-topic-ref="{e(draft.topic_ref)}" data-target="{"" if draft.target is None else draft.target}"'
         f' data-note="{e(draft.note)}" data-hook-type="{e(draft.hook_type)}"'
@@ -1832,11 +1795,10 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     target = target_note(draft, pace, total)
     if target:
         out.append(f"<div><dt>目标时长</dt><dd>{e(target)}</dd></div>")
-    out += ["</dl>", f'<p class="actions">{copy_button("beats", "复制全文")} <button type="button" data-save>保存为新一版</button> <button type="button" data-draft>复制修改后的稿子</button></p>']
-    out.append('<p class="save-note" id="save-note"></p>')
+    out += ["</dl>", f'<p class="actions">{copy_button("beats", "复制全文")} <button type="button" data-draft>复制修改后的稿子</button></p>']
     out.append(
-        '<p class="note">在这里就能改：点每一节右边的「改这一节」。改完点「保存为新一版」——在工作台里打开时直接存成下一版；'
-        '不在工作台里打开时，点「复制修改后的稿子」，把复制到的话粘回对话里，我会把它存成下一版。这一版不会改动。</p>'
+        '<p class="note">这里只预览这一版：点每一节右边的「改这一节」可以临时改动，再点「复制修改后的稿子」，把内容粘回对话里，由 AI 核对并存成下一版。'
+        '这里不会直接修改大脑，这一版不会改动。</p>'
     )
     out.append("</header>")
 
@@ -1934,8 +1896,8 @@ def render(home: Path, draft: Draft, reviewed: Reviewed) -> str:
     stored = show(page_at(home, plan))
     out += [
         '<footer class="foot">',
-        "这一版已经存在你的电脑上。想改就回到对话里说，或者在这里改了点「保存为新一版」；"
-        "改出来是下一版，这一版不变。这一稿的各版都在工作台的左菜单里（同一个编号下，新的在前）——那就是历史。",
+        "这一版已经存在你的电脑上。想改就回到对话里说，或者在这里临时改完，复制修改后的稿子交回对话；"
+        "新的一版由 AI 核对后保存，这一版不变。这一稿的各版都在工作台的左菜单里（同一个编号下，新的在前）——那就是历史。",
         "</footer>",
         "</main>",
         f"<script>{SCRIPT}</script>",

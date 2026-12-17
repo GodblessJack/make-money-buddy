@@ -1,6 +1,6 @@
 """大脑：MMB 对这位会员的全部了解，放在会员家目录下的 `~/.mmb/brain/`（ADR-0004）。
 
-本体是 Markdown 文件，skill 直接读写（首版纯文件，不依赖 gbrain；gbrain 集成见 ticket 16）。
+本体和业务知识都是 Markdown 文件，由 Agent 按 skill 规则读写，MMB 自己的程序负责检索和维护。
 每一页的结构：frontmatter 放结构化字段，正文是当前的结论（编译态真相），底部是只追加的时间线。
 建目录时只建没有的，已经有的（尤其会员自己写的 SOUL.md）一个字不动。
 
@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import json
 import re
+import atexit
+import threading
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +23,9 @@ from .links import show
 # 大脑在会员家目录下的位置。不放公开仓库的克隆目录里：那是个 git 仓库，升级时不能跟会员自己的数据搅在一起。
 BRAIN = Path(".mmb") / "brain"
 
+_FINALIZER_LOCK = threading.Lock()
+_FINALIZER_HOMES: set[Path] = set()
+
 # 常驻三页（小预算）与业务知识库的目录（大容量，按需读写）。SOUL.md 平时由会员维护，也可按会员指令更新。
 # 逐字稿的目录叫 zhuizigao（逐 = zhui，跟 skill 名 mmb-zhuizigao 一致）；ticket 02 的清单里笔误成了 zhuzigao，见下方 TYPO_DOMAIN。
 # ziliao 是「资料」：会员交来、读进大脑备查的原文件（目前是飞书文档），写它的是 mmb/feishu.py。
@@ -28,7 +33,8 @@ BRAIN = Path(".mmb") / "brain"
 # sucai 是「素材库」：会员的历史视频资产化之后的家（每条一个资产目录 + 转写与抽出的声音，外加处理队列 queue.json）。
 # xiangmu 是「项目」：一条要发的作品（从选题到复盘）一个项目一页，编号 p001 起；读写逻辑在 mmb/xiangmu.py。
 # dongcha 是「我的洞察」：会员在对话里说过的要求、判断与习惯，一条一页；读写逻辑在 mmb/dongcha.py。
-DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log", "xiangmu", "dongcha")
+# gainian 是「知识节点」：以后会反复引用的判断、概念、方法和项目主题；guanxi 是带原文依据的关系。
+DOMAINS = ("zhanghao", "duibiao", "xuanti", "zhuizigao", "shipin", "fankui", "ziliao", "shengyi", "pinwei", "sucai", "log", "xiangmu", "dongcha", "gainian", "guanxi")
 
 # 逐字稿目录曾经的笔误（zhuzigao）。按它建过的大脑，建目录时顺手改回正确的名字。
 TYPO_DOMAIN = "zhuzigao"
@@ -207,16 +213,26 @@ def read_field(path: Path, key: str) -> str | None:
     closing = frontmatter_span(lines)
     if closing is None:
         return None
-    for line in lines[1:closing]:
+    for index, line in enumerate(lines[1:closing], start=1):
         name, separator, value = line.partition(":")
         if separator and name.strip() == key:
             value = value.strip()
+            if value in (">", ">-", ">+", "|", "|-", "|+"):
+                chunks: list[str] = []
+                for following in lines[index + 1 : closing]:
+                    if not following.strip() or not following[:1].isspace():
+                        break
+                    chunks.append(following.strip())
+                return "\n".join(chunks) if value.startswith("|") else _fold_yaml_lines(chunks)
             if value.startswith('"'):
                 try:
                     parsed = json.loads(value)
                 except ValueError:
                     return None
                 return parsed if isinstance(parsed, str) else None
+            if value.startswith("'") and value.endswith("'"):
+                # YAML 单引号标量中的单引号用两个表示。
+                return value[1:-1].replace("''", "'")
             return value or None
     return None
 
@@ -244,6 +260,27 @@ def _split_list_scalar(value: str) -> list[str]:
     return [part.strip() for part in re.split(r"[；;、]", value) if part.strip()]
 
 
+def _fold_yaml_lines(lines: Sequence[str]) -> str:
+    """把按排版折行的 YAML >- 合回一行；中文之间不凭空加空格。"""
+    if not lines:
+        return ""
+    out = lines[0]
+    for part in lines[1:]:
+        if not out:
+            out = part
+            continue
+        last, first = out[-1], part[0]
+        if last in "，。；：！？、）】》」』" or first in "，。；：！？、）】》」』":
+            out += part
+        elif first.isascii() and first.isalnum():
+            out += " " + part
+        elif last.isascii() and last.isalnum() and first.isascii():
+            out += " " + part
+        else:
+            out += part
+    return out
+
+
 def read_list(path: Path, key: str) -> list[str]:
     """读一页 frontmatter 里的一个字符串数组字段（标签、关联 等）；没有或读不出来返回空列表。
 
@@ -256,13 +293,53 @@ def read_list(path: Path, key: str) -> list[str]:
     closing = frontmatter_span(lines)
     if closing is None:
         return []
-    for line in lines[1:closing]:
+    for index, line in enumerate(lines[1:closing], start=1):
         name, separator, raw = line.partition(":")
         if not separator or name.strip() != key:
             continue
         value = raw.strip()
         if not value:
-            return []
+            # 也接受 YAML 的块状列表写法。
+            items: list[str] = []
+            following_index = index + 1
+            while following_index < closing:
+                following = lines[following_index]
+                stripped = following.strip()
+                if not stripped:
+                    following_index += 1
+                    continue
+                if not stripped.startswith("- "):
+                    if following[:1].isspace():
+                        following_index += 1
+                        continue
+                    break
+                item = stripped[2:].strip()
+                base_indent = len(following) - len(following.lstrip())
+                following_index += 1
+                if item in (">", ">-", ">+", "|", "|-", "|+"):
+                    folded = item.startswith("|")
+                    chunks: list[str] = []
+                    while following_index < closing:
+                        continuation = lines[following_index]
+                        indent = len(continuation) - len(continuation.lstrip())
+                        if continuation.strip() and indent <= base_indent:
+                            break
+                        if continuation.strip():
+                            chunks.append(continuation.strip())
+                        following_index += 1
+                    item = "\n".join(chunks) if folded else _fold_yaml_lines(chunks)
+                if item.startswith('"'):
+                    try:
+                        parsed_item = json.loads(item)
+                    except ValueError:
+                        parsed_item = item.strip('"')
+                elif item.startswith("'") and item.endswith("'"):
+                    parsed_item = item[1:-1].replace("''", "'")
+                else:
+                    parsed_item = item
+                if str(parsed_item).strip():
+                    items.append(str(parsed_item))
+            return items
         if value.startswith('"'):
             try:
                 parsed = json.loads(value)
@@ -303,7 +380,12 @@ def set_list(text: str, key: str, values: Sequence[str]) -> str:
     for index in range(1, closing):
         name, separator, _ = lines[index].partition(":")
         if separator and name.strip() == key:
+            end = index + 1
+            while end < closing and lines[end].strip().startswith("- "):
+                end += 1
             lines[index] = literal
+            if end > index + 1:
+                del lines[index + 1 : end]
             return "\n".join(lines)
     lines.insert(closing, literal)
     return "\n".join(lines)
@@ -316,34 +398,44 @@ def _home_of(path: Path) -> Path | None:
 
 
 def _sync_after_write(path: Path) -> None:
-    """写进大脑之后，让索引层跟上：登记过 gbrain 才在后台同步；失败静默，不挡写页面。
-
-    没登记过索引就不加载 gbrain 模块；逐字稿、问问这些不联网的链路，导入图和普通读写都不碰网络。
-    """
+    """在当前进程内留下待维护标记，不启动后台任务；下一次查询或维护会接续处理。"""
     home = _home_of(path)
     if home is None:
         return
     try:
-        if not (home / ".mmb" / "gbrain.json").is_file():
-            return
-        import importlib
+        marker = home / ".mmb" / "brain-maintenance.pending"
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        atomic.write(marker, f"{datetime.now().isoformat(timespec='seconds')}\n".encode("utf-8"))
+    except OSError:
+        pass
+    with _FINALIZER_LOCK:
+        first = home not in _FINALIZER_HOMES
+        _FINALIZER_HOMES.add(home)
+    if first:
+        atexit.register(_finish_brain_task, home)
 
-        gbrain = importlib.import_module("mmb.gbrain")
-        gbrain.sync_after_write(home)
+
+def _finish_brain_task(home: Path) -> None:
+    """当前写入进程结束时补完维护；只处理已有标记，不启动第二个进程。"""
+    try:
+        from . import brain_engine
+
+        if brain_engine.pending(home).is_file():
+            brain_engine.maintain(home)
     except Exception:
-        return
-
-
-def write(path: Path, text: str) -> None:
+        # 进程退出不能把已经保存成功的正式记录改报成失败；标记会留到下一次使用。
+        pass
+def write(path: Path, text: str, *, sync: bool = True) -> None:
     """写一页：先写临时文件再换名，写一半断电也不会留下半个文件。
 
-    写完之后顺手通知索引层（gbrain）：登记过就后台同步一次，没登记或同步失败都不影响这一页。
+    写完之后通知本地维护队列；不依赖外部索引。
     """
     try:
         atomic.write(path, text.encode("utf-8"))
     except OSError as error:
         raise BrainError(f"{path} 写不进去（{error.strerror or error}）") from error
-    _sync_after_write(path)
+    if sync:
+        _sync_after_write(path)
 
 
 def initialized(home: Path) -> bool:

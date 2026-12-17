@@ -2,7 +2,7 @@
 
 Make Money Buddy（MMB）是给会员（自媒体博主）用的 skill 集合，以单个包的形式分发：从选题、拆解、逐字稿、制作、剪辑到复盘，每个环节是一个 skill，由你正在用的宿主（Claude Code、Codex、WorkBuddy、DeepSeek Harness）来运行。
 
-**现状**：包的结构、安装命令与校验已经就位；skill 本身还在逐个制作，目前已发布 25 个——[采访](skills/rukou/mmb-caifang/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、[贴片](skills/jianji/mmb-tiepian/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[素材库](skills/zhizuo/mmb-sucai/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)、[动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md)、[动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
+**现状**：包的结构、安装命令与校验已经就位；目前发布 24 个 skill——[采访](skills/rukou/mmb-caifang/SKILL.md)、[长脑子](skills/rukou/mmb-zhangnaozi/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、[贴片](skills/jianji/mmb-tiepian/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[素材库](skills/zhizuo/mmb-sucai/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
 
 ## 安装
 
@@ -32,7 +32,9 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - 开启自动同步：以后在仓库目录里 `git pull`，新增或下架的 skill 会自动同步，不用再运行安装命令。
 - 在 Claude Code 和 Codex 里装上**监工**：你的话像是卡在 MMB 上、或者觉得给的结果不对时，它提醒 AI 当场查清原因；每天新开对话时最多问一次 GitHub 有没有新版本。它只看字眼，不保存你说的话。WorkBuddy 和 DeepSeek Harness 里没有监工（这两个宿主没有官方文档承认的钩子机制），用得不顺时直接说「诊断一下」。
 - 不删你的东西：宿主目录里如果已有同名的真实目录，会原样挪到家目录下的 `~/.mmb-backup/<时间>/`，不会被覆盖。安装命令只动以 `mmb-` 开头的链接。
-- 大脑索引：安装时会自动把索引组件装好，把家目录下的大脑（`~/.mmb/brain/`）登记进去并同步，检索更快、还能看页面之间的引用图；这一步要联网，装不上就是安装失败，重新运行安装命令即可。
+- 大脑与知识图谱：MMB 自己保存本体、事实、来源资料、整理洞察、知识节点和带原文依据的关系（支持、修正、示范、采用、属于、来源于、参考、关联），并由自己的程序加载相关页面、搜索内容和沿关系找回原话与成品，不依赖外部记忆服务。
+- 长脑子：扫描只把清洗后的材料写入候选库，不自动创建事实或洞察，也没有后台定时任务。Agent 在 `/mmb-zhangnaozi` 中按含义把候选整理成带出处的事实、带多次原话的洞察、任务或忽略项，合并、拆分和关联都可以追溯与撤销。每次改变大脑后留下维护标记，下一次查询或维护在当前进程内检查引用、关系和星图数据。外部来源只读检查**电脑、飞书和微信**；缺少 lark-cli 或 wx-cli 时由 Agent 准备，需要本人登录或数据库授权时停在明确的一步。
+- 先筛选，再确认：外部来源不会自动写进大脑。普通相关性、隐私和分类由 Agent 在授权范围内判断；密码、验证码和支付凭据不持久化。确认只发生在 Agent 对话里，工作台只读，不提供导入、忽略或修改按钮。
 
 安装命令只用 Python 标准库，不需要先装任何别的东西；出问题时提示全部是中文，会写明是哪一步、该怎么修。
 
@@ -47,7 +49,11 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 | --- | --- |
 | 升级 | `python3 install.py update`：先看 GitHub 上有没有新版本，有才拉下来并重新链接；只查不升用 `python3 install.py update --check`。在仓库目录里 `git pull` 也行 |
 | 打开工作台：稿子与报告都在里面看 | `python3 install.py workbench`：在这台电脑上起一个只给自己看的本地服务，并把浏览器打开；关掉它回到那个窗口按 Ctrl+C |
-| 检查或重装大脑索引 | `python3 install.py gbrain`：按 MMB 钉住的版本安装并登记同步；只看状态加 `--check`。默认安装已经自动装好 |
+| 看长脑子补了什么、还缺什么 | 在 Agent 对话里打开或查看“长脑子”状态；工作台只展示结果，不执行扫描 |
+| 决定哪些内容进入大脑 | 在 Agent 对话里逐项确认。扫描资料、隐藏私人内容和凭据不会因为确认而自动保存 |
+| 让系统定期看一个额外导出目录 | `python3 -m mmb.growth connect <目录> --kind 飞书`（`微信`、`聊天`、`资料` 同理）。它只读这个目录里的新内容；断开用 `python3 -m mmb.growth disconnect <编号>`，未处理的候选会同步取消 |
+| 检查大脑 | 在 Agent 里使用 `/mmb-zhangnaozi`，或运行 MMB 自己的大脑检查入口 |
+| 看知识怎么连起来 | 打开工作台的「我的大脑」星图；点任意内容可看到真实关系与原文依据。命令行运行 `python3 -m mmb.knowledge status` 看节点和关系数，`backfill` 可按已有明确字段补关系 |
 | 不知道下一步该干什么 | 在 AI 软件里说「我接下来该干什么」，问问会看你之前做过什么、指出下一步 |
 | 下一条拍什么 | 在 AI 软件里说「帮我出几条选题」：结合你的账号定位、拆过的对标和做过的内容，给出几条候选（标题、角度、理由、参考对标）；存进工作台的「选题页」，能按状态筛、按标题搜、点一行打开关联的拆解报告 |
 | 写一条口播的稿子 | 在 AI 软件里说「帮我写逐字稿」，给它一个选题：写好的稿子存在你的电脑上，工作台里能看、能在页面上直接改、能一键复制 |
@@ -66,7 +72,7 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 
 `--target` 里宿主可以写 `claude-code`、`codex`、`deepseek-harness`、`workbuddy`，可以重复写。它写一次就一直有效：你指过的位置记在家目录的 `~/.mmb/targets.json`，以后安装、自检、卸载都认它，卸载时一并清掉；想改回默认位置，再写一次默认目录即可。
 
-装了 gbrain 的话，你家目录下的大脑 `~/.mmb/brain/` 会登记成它的一个索引来源（来源名 `mmb-brain`），登记状态记在 `~/.mmb/gbrain.json`；gbrain 自己的索引库在 `~/.gbrain`。大脑的本体始终是那些 Markdown 文件，删掉索引库也不丢东西。
+你家目录下的大脑 `~/.mmb/brain/` 保存全部正式内容，是唯一事实来源。关系正文在 `~/.mmb/brain/guanxi/`，知识节点在 `~/.mmb/brain/gainian/`。MMB 的本地检索和关系查询都直接读取这些正式内容；星图展示的也是同一批真实关系，不再把没连接的内容硬连到中心。
 
 有新版本时 MMB 会问你要不要升级——你同意，它才运行升级命令。卸载不会动仓库本身，不想要了直接删掉仓库目录即可。忘了怎么写就运行 `python3 install.py -h`。
 
@@ -124,8 +130,6 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - [素材库](skills/zhizuo/mmb-sucai/SKILL.md) — 把电脑里的视频、图片、音频、文本、PDF 与 Word 文档素材整理进大脑的素材库：告诉它素材文件夹在哪，扫描后逐条建档（类型、大小、拍摄时间、设备、位置、尺寸、时长、转写或摘要），再看图、看视频抽帧联系单和转写、读文档内容，给每条写描述、标签（文档还可写摘要与正文）；以后说「素材库里有什么」「搜早餐的素材」就能按标签、描述、摘要、正文或转写文字找到素材与原文件路径；重复扫描不会重复建档，素材多时先处理最近的几条、其余排队接着处理。在 AI 软件里说「整理我的素材」就能用。
 - [动画](skills/zhizuo/mmb-donghua/SKILL.md) — 想做个动画片子时的统一入口：宣传片、片头、动态文字、数据动画，或给已有视频加字幕，说一句就行。它先弄清你要什么，再挑一个合适的做法去做；你点名「用能把我拍进去的那个」或直接说引擎名，它就照你的来。在 AI 软件里说「帮我做个动画」就能用。
 - [动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md) — 用 HyperFrames 把你的内容做成动画视频：自带 37 条模板（14 条现成工程模板直接套用：官方整片模板与源码直用；23 条提示词模板照着提示词重建——提示词也是模板），先弹一页选单让你照着样子挑，挑完填上要讲的内容，它写成提示词、渲染出 MP4（竖屏短片、宣传片、片头、图表动画、字幕动画）。你拍的视频、录屏都可以当素材嵌进去。电脑上装不了 HyperFrames 时，照样把方向和提示词交给你。在 AI 软件里说「用 HyperFrames 那个版本给我做」就能用。
-- [动画·苍述版](skills/zhizuo/mmb-donghua-cangshu/SKILL.md) — 把录好的口播素材（或讲解稿）做成 3:4（1080×1440）知识类真人↔图形穿插成片：自带 10 套苍述画风主题工作台选单页、毛玻璃数据卡、前景大字、品牌字墙、顶部进度条与重点词亮黄字幕，渲完自动出分镜拼图与响度质检报告。跨平台可跑，在 AI 软件里说「用苍述版给我做一条 3:4 片子」就能用。
-- [动画·OpenFilm 版](skills/zhizuo/mmb-donghua-openfilm/SKILL.md) — 把逐字稿和配音做成一整条带配音、字幕的口播动效长片：先校验分镜稿（版式、时长、配音覆盖、字幕不越界），再生成自包含场景页、用 OpenFilm 看帧渲染，最后自动量响度、查黑场与跳变帧，出片连质检报告一起交付。需要本机装了 Node、FFmpeg 与 OpenFilm；在 AI 软件里说「用 OpenFilm 做一条分镜配音长片」就能用。
 - [海报](skills/yunying/mmb-haibao/SKILL.md) — 为活动与嘉宾做宣传海报：3:4 竖版 1080×1440，人物是主角、统一系列版式；嘉宾海报有姓名、角色抬头、2–3 项硬成绩和一句话观点，活动海报有标题、时间、地点与嘉宾阵容。照片可以从视频里挑一帧（眼睛睁开、脸和头部完整），也可以直接给一张；字由程序排、文字可编辑，改文案不用重新取帧；手机缩略图也读得清。在 AI 软件里说「做张活动海报」「做嘉宾海报」就能用。
 
 MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/brain/`，写好的逐字稿也存在那里；给工作台准备的页面（逐字稿、报告、审查页、封面页、文案页、提词器页、选题页、选单页、海报页、贴片页）存在 `~/.mmb/deliverables/`——运行 `python3 install.py workbench` 打开工作台就能在左边菜单里看到它们。逐字稿、报告、文案页、选题页、选单页、海报页也可以直接用浏览器打开（选题页里点开拆解报告要在工作台里）；**提词器页要在工作台里打开**（语音要从本机 127.0.0.1 加载本地资产，麦克风也需要这个安全上下文）。卸载 MMB 不会动这些文件。

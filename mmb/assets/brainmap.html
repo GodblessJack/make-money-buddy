@@ -230,6 +230,10 @@ body.brain-page { overflow: hidden; background: var(--paper); }
 .d-links button:hover { border-color: var(--gold); background: rgba(232, 176, 46, .12); }
 .d-links button i { width: 7px; height: 7px; border-radius: 50%; background: var(--c, var(--moss)); flex: none; }
 .d-links button small { margin-left: auto; font-family: var(--mono); font-size: 9px; color: var(--muted); white-space: nowrap; }
+.d-proofs { display: flex; flex-direction: column; gap: 6px; margin: 0 0 16px; }
+.d-proof { padding: 8px 10px; border-left: 3px solid var(--gold); background: rgba(232,176,46,.09); border-radius: 0 9px 9px 0; }
+.d-proof b { display: block; font-size: 11px; margin-bottom: 2px; }
+.d-proof p { margin: 0; font-size: 11.5px; line-height: 1.55; color: #4C533F; }
 .d-actions { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px dashed var(--line); }
 .d-actions .btn { flex: 1; text-align: center; }
 .x-close { width: 34px; height: 34px; border-radius: 10px; border: 1.5px solid var(--line-strong); background: transparent; display: grid; place-items: center; font-size: 15px; box-shadow: none; padding: 0; }
@@ -324,6 +328,10 @@ body.brain-page { overflow: hidden; background: var(--paper); }
         <div class="d-section-title">关联内容</div>
         <div class="d-links" id="p-links"></div>
       </div>
+      <div id="p-proofs-wrap" hidden>
+        <div class="d-section-title">关系依据</div>
+        <div class="d-proofs" id="p-proofs"></div>
+      </div>
       <div class="d-actions">
         <button class="btn ghost" id="p-focus" type="button">拉近看看</button>
         <a class="btn primary" id="p-open" href="#">查看详情 →</a>
@@ -358,7 +366,14 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   var links = [];
   rawLinks.forEach(function (l) {
     var source = byId[l.source], target = byId[l.target];
-    if (source && target) { links.push({ source: source, target: target, w: l.w || 0.7 }); }
+    if (source && target) {
+      var edge = { source: source, target: target, w: l.w || 0.7 };
+      if (l.relation) {
+        edge.relation = l.relation;
+        edge.evidence = Array.isArray(l.evidence) ? l.evidence : [];
+      }
+      links.push(edge);
+    }
   });
   var CORE = byId["core"] || null;
 
@@ -377,6 +392,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   var g2d = null;
   var labelPool = {}, mediaPool = {};
   var matchSet = new Set(), neighborSet = new Set();
+  var focusSet = new Set();
   var didInitialFit = false, ring3dActive = false, sucaiRing2dActive = false;
   var loadingHidden = false;
 
@@ -403,6 +419,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     });
   }
   function nodeAlpha(n) {
+    if (selected && !focusSet.has(n.id)) { return 0.08; }
     if (n.isCore) { return 1; }
     if (currentFilter === "all") { return 1; }
     if (matchSet.has(n.id)) { return 1; }
@@ -410,6 +427,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     return 0.12;
   }
   function nodeColor(n) {
+    if (selected && !focusSet.has(n.id)) { return "rgba(96,108,74,.14)"; }
     if (n.isCore) { return "#FFF3CE"; }
     var color = domainOf(n).color;
     if (currentFilter === "all" || matchSet.has(n.id)) { return color; }
@@ -427,6 +445,14 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     return base;
   }
   function linkColor(l) {
+    var colors = {
+      "支持": "rgba(242,196,69,.82)",
+      "修正": "rgba(240,122,75,.82)",
+      "示范": "rgba(79,193,181,.78)",
+      "采用": "rgba(140,181,63,.78)",
+      "属于": "rgba(190,178,145,.56)"
+    };
+    if (l.relation && currentFilter === "all") { return colors[l.relation] || "rgba(242,196,69,.72)"; }
     if (currentFilter === "all") { return "rgba(232,176,46,.52)"; }
     var sm = matchSet.has(l.source.id), tm = matchSet.has(l.target.id);
     if (sm && tm) { return "rgba(232,176,46,.72)"; }
@@ -434,6 +460,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     return "rgba(160,150,110,.14)";
   }
   function linkVisible(l) {
+    if (selected) { return l.source.id === selected.id || l.target.id === selected.id; }
     if (currentFilter === "all") { return true; }
     var sm = matchSet.has(l.source.id), tm = matchSet.has(l.target.id);
     if (currentFilter === "sucai") { return sm && tm; }
@@ -447,6 +474,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     return n.domain === "sucai" && (currentFilter === "all" || currentFilter === "sucai");
   }
   function nodeVisible(n) {
+    if (selected) { return focusSet.has(n.id); }
     if (n.isCore) { return false; }
     if (currentFilter === "sucai") { return false; }
     if (n.domain === "sucai" && currentFilter === "all") { return false; }
@@ -464,7 +492,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     if (!legendEl) { return; }
     legendEl.querySelectorAll("button").forEach(function (b) {
       var d = b.getAttribute("data-domain");
-      var on = currentFilter === d || (currentFilter === "all" && d === "xiangmu");
+      var on = currentFilter === d;
       b.classList.toggle("on", on);
     });
   }
@@ -497,6 +525,10 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   }
   function labelWanted() {
     var want = new Set();
+    if (selected) {
+      focusSet.forEach(function (id) { want.add(id); });
+      return want;
+    }
     if (CORE) { want.add(CORE.id); }
     if (currentFilter === "all") {
       nodes.forEach(function (n) { if (n.label) { want.add(n.id); } });
@@ -760,20 +792,22 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     });
     var related = [];
     links.forEach(function (l) {
-      if (l.source === node) { related.push(l.target); }
-      else if (l.target === node) { related.push(l.source); }
+      if (l.source === node) { related.push({ node: l.target, edge: l }); }
+      else if (l.target === node) { related.push({ node: l.source, edge: l }); }
     });
-    related.sort(function (a, b) { return (b.val || 0) - (a.val || 0); });
+    related.sort(function (a, b) { return (b.node.val || 0) - (a.node.val || 0); });
     var linksEl = document.getElementById("p-links");
     linksEl.innerHTML = "";
-    var shown = related.slice(0, 7);
+    var shown = related;
     if (!shown.length) {
       var none = document.createElement("span");
       none.style.cssText = "font-size:12px;color:var(--muted)";
       none.textContent = "这里还没有关联的内容。";
       linksEl.appendChild(none);
     }
-    shown.forEach(function (other) {
+    shown.forEach(function (item) {
+      var other = item.node;
+      var edge = item.edge;
       var b = document.createElement("button");
       b.type = "button";
       var dot = document.createElement("i");
@@ -781,19 +815,37 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       var nm = document.createElement("span");
       nm.textContent = other.name;
       var small = document.createElement("small");
-      small.textContent = domainOf(other).name;
+      var relation = edge.relation || domainOf(other).name;
+      small.textContent = relation + (edge.evidence && edge.evidence.length ? " · " + edge.evidence.join("；") : "");
+      small.style.whiteSpace = "normal";
+      small.style.lineHeight = "1.45";
       b.appendChild(dot);
       b.appendChild(nm);
       b.appendChild(small);
       b.addEventListener("click", function () { focusNode(other); });
       linksEl.appendChild(b);
     });
-    if (related.length > shown.length) {
-      var more = document.createElement("span");
-      more.style.cssText = "font-family:var(--mono);font-size:9.5px;color:var(--muted);padding:2px 2px";
-      more.textContent = "还有 " + (related.length - shown.length) + " 条关联内容";
-      linksEl.appendChild(more);
-    }
+    var proofsWrap = document.getElementById("p-proofs-wrap");
+    var proofsEl = document.getElementById("p-proofs");
+    proofsEl.innerHTML = "";
+    var proofCount = 0;
+    shown.forEach(function (item) {
+      var edge = item.edge;
+      if (!edge.relation || !edge.evidence || !edge.evidence.length) { return; }
+      edge.evidence.slice(0, 2).forEach(function (text) {
+        var proof = document.createElement("div");
+        proof.className = "d-proof";
+        var label = document.createElement("b");
+        label.textContent = edge.relation + " · " + item.node.name;
+        var body = document.createElement("p");
+        body.textContent = text;
+        proof.appendChild(label);
+        proof.appendChild(body);
+        proofsEl.appendChild(proof);
+        proofCount += 1;
+      });
+    });
+    proofsWrap.hidden = proofCount === 0;
     var open = document.getElementById("p-open");
     if (node.isCore) {
       open.textContent = "回到全图";
@@ -808,6 +860,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   }
   function closePanel() {
     selected = null;
+    focusSet = new Set();
     if (panel) { panel.classList.remove("open"); }
   }
   document.getElementById("p-close").addEventListener("click", closePanel);
@@ -1054,6 +1107,11 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   }
   function focusNode(node, forceZoom) {
     selected = node;
+    focusSet = new Set([node.id]);
+    links.forEach(function (l) {
+      if (l.source.id === node.id) { focusSet.add(l.target.id); }
+      else if (l.target.id === node.id) { focusSet.add(l.source.id); }
+    });
     openPanel(node);
     if (renderMode === "2d" && g2d) { focusNode2D(node); return; }
     if (!graph) { return; }
@@ -1102,8 +1160,8 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       var tMatch = currentFilter === "all" || matchSet.has(t.id);
       if (currentFilter !== "all" && !sMatch && !tMatch) { return; }
       var both = currentFilter === "all" || (sMatch && tMatch);
-      ctx.strokeStyle = both ? "#E8B02E" : "rgba(232,176,46,.55)";
-      ctx.globalAlpha = both ? (l.w >= 0.9 ? 0.5 : 0.28) : 0.18;
+      ctx.strokeStyle = l.relation ? linkColor(l) : (both ? "#E8B02E" : "rgba(232,176,46,.55)");
+      ctx.globalAlpha = l.relation && both ? 0.82 : both ? (l.w >= 0.9 ? 0.5 : 0.28) : 0.18;
       ctx.lineWidth = (l.w >= 0.9 ? 1.25 : 0.55) * Math.min(1.7, 0.65 + z * 0.5);
       ctx.beginPath();
       ctx.moveTo(X(s), Y(s));
@@ -1341,6 +1399,10 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       .linkWidth(function (l) { return l.w >= 0.9 ? 1.15 : 0.58; })
       .linkOpacity(0.76)
       .linkResolution(4)
+      .linkLabel(function (l) { return l.relation || ""; })
+      .linkDirectionalArrowLength(function (l) { return l.relation ? 3.2 : 0; })
+      .linkDirectionalArrowRelPos(1)
+      .linkDirectionalArrowColor(function (l) { return linkColor(l); })
       .linkDirectionalParticles(function (l) { return particlesOf(l); })
       .linkDirectionalParticleWidth(1.65)
       .linkDirectionalParticleSpeed(0.0045)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""汇总模板库索引：Scenes 场景库 + awesome-hyperframes-prompt + HyperFrames 官方整片模板。
+"""汇总模板库索引：MMB 自有模板 + awesome-hyperframes-prompt + HyperFrames 官方整片模板。
 
 产出 library/index.jsonl，每行一条整片模板，供 mmb-donghua-hyperframes 检索。
 媒体（海报/预览视频）不入库，只记文件名；本地缓存位置见 MMB_TEMPLATE_MEDIA。
@@ -121,6 +121,17 @@ def add_hf_ad(items: list[dict[str, Any]], out: list[dict[str, Any]], media_dir:
         })
 
 
+def add_mmb(path: Path, out: list[dict[str, Any]]) -> None:
+    """保留 Make Money Buddy 自有工程模板，避免重建外部索引时把它们覆盖掉。"""
+    if not path.is_file():
+        return
+    with path.open(encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     # Scenes 只作本机私人参考：索引里不含 Scenes 内容，不随包发布。
@@ -129,6 +140,11 @@ def main() -> None:
     ap.add_argument("--awesome", required=True)
     ap.add_argument("--hf-ad", required=True)
     ap.add_argument("--hf-media", default=None, help="可选：官方模板本地海报目录")
+    ap.add_argument(
+        "--mmb",
+        default=str(Path(__file__).resolve().parent.parent / "library" / "mmb_templates.jsonl"),
+        help="MMB 自有模板记录（默认随包记录）",
+    )
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
@@ -136,6 +152,7 @@ def main() -> None:
     if a.scenes:
         print("!! 注意：包含 Scenes 的索引仅供本机私人使用，不要随包发布")
         add_scenes(json.load(open(a.scenes, encoding="utf-8")), out)
+    add_mmb(Path(a.mmb).expanduser(), out)
     add_awesome(Path(a.awesome).expanduser(), out)
     add_hf_ad(json.load(open(a.hf_ad, encoding="utf-8")), out, a.hf_media)
 
@@ -144,7 +161,11 @@ def main() -> None:
     with open(dest, "w", encoding="utf-8") as f:
         for r in out:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"写 {dest}：{len(out)} 条（awesome MIT + HyperFrames 官方" + (" + Scenes 私人" if a.scenes else "") + "）")
+    print(
+        f"写 {dest}：{len(out)} 条（MMB 自有 + awesome MIT + HyperFrames 官方"
+        + (" + Scenes 私人" if a.scenes else "")
+        + "）"
+    )
 
 
 if __name__ == "__main__":

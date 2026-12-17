@@ -45,10 +45,11 @@ PLATFORM_LABELS: dict[str, str] = {
     "douyin": "抖音",
     "xiaohongshu": "小红书",
     "shipinhao": "视频号",
+    "wechat_channels": "微信视频号",
     "other": "其他平台",
 }
 
-CREATION_STYLE = """
+CREATION_STYLE_LEGACY = """
 .creation-tools{display:flex;flex-direction:column;align-items:stretch;gap:10px}
 .creation-tools input#q{width:100%;flex:none}
 .metric-filters{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
@@ -118,6 +119,233 @@ CREATION_STYLE = """
 .tag-msg{font-size:11.5px;color:var(--moss-deep);white-space:nowrap}
 .quiet{font-size:12px;color:var(--muted)}
 @media (max-width:680px){.metric-filters{gap:6px 10px}.metric-filters input{width:58px}.creation-table table{min-width:1400px}.ledger-table table{min-width:1760px}.inline-filters input{width:220px}.inline-filters{width:100%}}
+"""
+
+CREATION_STYLE = """
+.creation-desk{--desk-line:rgba(23,34,15,.14);--desk-line-strong:rgba(23,34,15,.25);--desk-muted:#727866;--desk-card:#FBF8ED;--desk-night:#111B0C;max-width:1280px;margin:0 auto;padding:26px 30px 72px;color:var(--ink)}
+.desk-mast{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:end;min-height:188px;padding:30px 32px 40px;color:var(--cream);background-color:var(--desk-night);background-image:radial-gradient(circle at 86% 16%,rgba(232,176,46,.22),transparent 24rem),linear-gradient(128deg,#10190B 0%,#1B2B12 68%,#273917 100%);border:1px solid rgba(232,176,46,.34);border-radius:24px;box-shadow:0 28px 60px -42px rgba(23,34,15,.72)}
+.desk-mast::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:.16;background-image:radial-gradient(rgba(244,239,223,.45) .65px,transparent .8px);background-size:26px 26px;mask-image:linear-gradient(90deg,transparent,black 55%,transparent)}
+.desk-mast::after{content:"";position:absolute;right:-38px;top:-64px;z-index:-1;width:220px;height:220px;border:1px solid rgba(232,176,46,.24);border-radius:50%;box-shadow:0 0 0 38px rgba(232,176,46,.04),0 0 0 78px rgba(232,176,46,.025);pointer-events:none}
+.desk-kicker{display:inline-flex;align-items:center;gap:9px;font:600 10.5px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--gold-soft)}
+.desk-kicker::before{content:"";width:24px;height:2px;border-radius:2px;background:var(--gold)}
+.desk-mast h1{margin:12px 0 7px;color:var(--cream);font-size:clamp(34px,4vw,48px);line-height:1.04}
+.desk-lede{margin:0;max-width:680px;color:rgba(253,248,233,.7);font-size:14.5px;line-height:1.75}
+.desk-stat{min-width:150px;padding-left:24px;border-left:1px solid rgba(232,176,46,.28);display:grid;justify-items:end;align-content:end}
+.desk-stat strong{font:400 56px/.9 var(--display);color:var(--gold);letter-spacing:-.02em}
+.desk-stat span{margin-top:9px;font:600 10.5px/1 var(--mono);letter-spacing:.12em;color:rgba(253,248,233,.52)}
+.desk-stat small{margin-top:4px;font-size:12px;color:rgba(253,248,233,.68)}
+.desk-controls{position:relative;z-index:2;margin:-18px 20px 0;padding:14px 16px;display:flex;flex-direction:column;gap:11px;background:var(--desk-card);border:1px solid var(--desk-line);border-radius:18px;box-shadow:0 18px 40px -32px rgba(23,34,15,.58),0 2px 0 rgba(23,34,15,.04)}
+.desk-controls-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.desk-search{position:relative;flex:1;min-width:220px}
+.desk-search svg{position:absolute;left:14px;top:50%;width:16px;height:16px;transform:translateY(-50%);color:var(--desk-muted);pointer-events:none}
+.desk-search input{width:100%;height:44px;padding:0 14px 0 40px;font-size:14px;border:1px solid var(--desk-line);border-radius:12px;background:#FFFDF7;color:var(--ink);transition:border-color .15s ease,box-shadow .15s ease}
+.desk-search input::placeholder{color:#969986}
+.desk-search input:focus{outline:0;border-color:rgba(78,106,28,.65);box-shadow:0 0 0 3px rgba(78,106,28,.11)}
+.desk-count{font:500 11px/1.4 var(--mono);color:var(--desk-muted);letter-spacing:.02em;white-space:nowrap}
+.desk-count b{color:var(--ink);font-weight:700}
+.desk-select-wrap{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--desk-muted);white-space:nowrap}
+.desk-select{height:38px;padding:0 30px 0 11px;border:1px solid var(--desk-line);border-radius:10px;background:#FFFDF7;color:var(--ink);font:600 12px/1 var(--mono)}
+.desk-select:focus{outline:0;border-color:rgba(78,106,28,.65);box-shadow:0 0 0 3px rgba(78,106,28,.10)}
+.desk-filter-details{border-top:1px solid var(--desk-line);padding-top:10px}
+.desk-filter-details summary{list-style:none;cursor:pointer;display:inline-flex;align-items:center;gap:8px;color:var(--moss-deep);font-size:12.5px;font-weight:700}
+.desk-filter-details summary::-webkit-details-marker{display:none}
+.desk-filter-details summary::after{content:"＋";display:grid;place-items:center;width:19px;height:19px;border:1px solid rgba(78,106,28,.35);border-radius:50%;font:700 11px/1 var(--mono)}
+.desk-filter-details[open] summary::after{content:"−"}
+.desk-metric-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin-top:12px}
+.desk-metric{padding:9px 10px;background:rgba(23,34,15,.035);border:1px solid rgba(23,34,15,.09);border-radius:12px}
+.desk-metric label{display:block;margin-bottom:6px;font-size:10.5px;font-weight:700;letter-spacing:.05em;color:var(--desk-muted)}
+.desk-metric-pair{display:flex;align-items:center;gap:4px}
+.desk-metric input{width:100%;height:31px;min-width:0;padding:0 7px;font:500 11.5px/1 var(--mono);border:1px solid var(--desk-line);border-radius:8px;background:#FFFDF7;color:var(--ink)}
+.desk-metric input:focus{outline:0;border-color:rgba(78,106,28,.65)}
+.desk-metric-pair i{font-style:normal;color:#A0A391;font-size:10px}
+.desk-section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:27px 4px 13px}
+.desk-section-head h2{margin:0;font-size:22px;line-height:1.15}
+.desk-section-head span{font:600 10px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--desk-muted)}
+.desk-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:stretch}
+.desk-grid.desk-grid-wide{grid-template-columns:repeat(2,minmax(0,1fr))}
+.desk-item{position:relative;display:flex;flex-direction:column;min-height:176px;padding:18px 19px 16px;background:rgba(251,248,237,.95);border:1px solid var(--desk-line);border-radius:18px;box-shadow:0 1px 0 rgba(23,34,15,.04);transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease}
+.desk-item[data-href]{cursor:pointer}
+.desk-item:hover{transform:translateY(-2px);border-color:rgba(78,106,28,.42);box-shadow:0 18px 34px -28px rgba(23,34,15,.48)}
+.desk-item:focus-visible{outline:2px solid var(--jade);outline-offset:3px}
+.desk-item[hidden]{display:none!important}
+.desk-item-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.desk-index{display:inline-flex;align-items:center;height:25px;padding:0 8px;border:1px solid rgba(78,106,28,.25);border-radius:7px;background:rgba(78,106,28,.08);color:var(--moss-deep);font:700 10px/1 var(--mono);letter-spacing:.08em}
+.desk-date{font:500 10.5px/1.4 var(--mono);color:var(--desk-muted);letter-spacing:.01em}
+.desk-item h3{margin:16px 0 0;font-size:clamp(19px,1.55vw,22px);line-height:1.3;letter-spacing:0;color:var(--ink)}
+.desk-item h3 a{color:inherit;text-decoration:none}
+.desk-item h3 a:hover{color:var(--moss-deep)}
+.desk-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.desk-clamp-3{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.desk-foot{margin-top:auto;padding-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--desk-line)}
+.desk-meta{display:inline-flex;align-items:center;gap:6px;min-width:0;color:var(--desk-muted);font-size:12px;line-height:1.4}
+.desk-meta b{color:var(--ink-soft);font-weight:600}
+.desk-open{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--moss-deep);font-size:12px;font-weight:700;text-decoration:none;white-space:nowrap}
+.desk-open::after{content:"→";transition:transform .16s ease}
+.desk-item:hover .desk-open::after{transform:translateX(3px)}
+.desk-platform{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:rgba(78,106,28,.10);border:1px solid rgba(78,106,28,.26);color:var(--moss-deep);font-size:11px;font-weight:700;white-space:nowrap}
+.desk-platform.jade{background:rgba(43,122,114,.10);border-color:rgba(43,122,114,.25);color:#1B625C}
+.desk-platform.gold{background:rgba(232,176,46,.16);border-color:rgba(232,176,46,.38);color:#6B4B04}
+.desk-platform.ember{background:rgba(212,90,44,.10);border-color:rgba(212,90,44,.26);color:#8A3B1C}
+.desk-avatar{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--desk-night);border:1px solid rgba(232,176,46,.45);color:var(--gold);font:400 22px/1 var(--display);box-shadow:inset 0 0 0 3px rgba(232,176,46,.06)}
+.account-head{display:flex;align-items:center;gap:12px}
+.account-head h3{margin:0;font-size:24px}
+.account-head .desk-platform{margin-top:5px}
+.account-count{margin-left:auto;align-self:flex-start;font:600 10.5px/1.4 var(--mono);color:var(--moss-deep);white-space:nowrap}
+.account-body{display:grid;gap:15px;margin-top:20px}
+.account-brief>span,.desk-detail-label{display:block;margin-bottom:4px;font:600 9.5px/1 var(--mono);letter-spacing:.11em;text-transform:uppercase;color:var(--desk-muted)}
+.account-brief p{margin:0;color:var(--ink-soft);font-size:13px;line-height:1.65}
+.video-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.video-head h3{margin:0;font-size:24px;line-height:1.25}
+.video-author{display:flex;align-items:center;gap:9px;margin-top:14px;min-width:0}
+.mini-avatar{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:50%;background:var(--desk-night);color:var(--gold);font:400 14px/1 var(--display)}
+.video-author b{font-size:13px;color:var(--ink-soft);white-space:nowrap}
+.video-source{margin-left:auto;font-size:11.5px;font-weight:700;color:var(--moss-deep);text-decoration:none;white-space:nowrap}
+.video-source:hover{text-decoration:underline}
+.video-viewpoint{margin:17px 0 0;color:var(--ink-soft);font-size:13.5px;line-height:1.72}
+.video-opening{margin:13px 0 0;padding:9px 11px;border-left:2px solid var(--gold);background:rgba(232,176,46,.07);color:#47513A;font-size:12px;line-height:1.58}
+.video-opening b{font-weight:700;color:var(--ink)}
+.video-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:18px}
+.video-metrics div{min-width:0;padding:9px 7px;border-radius:10px;background:rgba(23,34,15,.035)}
+.video-metrics span{display:block;margin-bottom:2px;color:var(--desk-muted);font-size:9.5px;line-height:1.2}
+.video-metrics strong{display:block;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font:700 12px/1.25 var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.video-metrics strong.is-missing,.ledger-metrics strong.is-missing{color:#A5A896;font-weight:500}
+.desk-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:12px}
+.desk-tag{padding:2px 7px;border:1px solid rgba(23,34,15,.12);border-radius:6px;background:rgba(23,34,15,.035);color:var(--desk-muted);font:500 10px/1.5 var(--mono)}
+.topic-status{display:inline-flex;align-items:center;height:25px;padding:0 9px;border-radius:999px;border:1px solid var(--desk-line);color:var(--ink-soft);font-size:11px;font-weight:700;white-space:nowrap}
+.topic-status.s-adopt{color:var(--moss-deep);border-color:rgba(78,106,28,.35);background:rgba(78,106,28,.09)}
+.topic-status.s-shot{color:#6B4B04;border-color:rgba(232,176,46,.48);background:rgba(232,176,46,.14)}
+.topic-status.s-reject{color:#8A3B1C;border-color:rgba(212,90,44,.38);background:rgba(212,90,44,.10)}
+.topic-copy{display:grid;gap:11px;margin-top:16px}
+.topic-copy p{margin:0;color:var(--ink-soft);font-size:13px;line-height:1.62}
+.topic-copy p b{display:inline;margin-right:6px;color:var(--ink);font-size:11px}
+.topic-links{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:15px}
+.topic-links a,.topic-links span{font-size:11.5px;color:var(--desk-muted)}
+.topic-links a{color:var(--moss-deep);font-weight:700;text-decoration:none}
+.topic-links a:hover{text-decoration:underline}
+.desk-foot .desk-meta{flex-wrap:wrap}
+.desk-foot .desk-meta a{color:var(--moss-deep);font-weight:700;text-decoration:none}
+.desk-foot .desk-meta a:hover{text-decoration:underline}
+.desk-version-links{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+.desk-version{display:inline-flex;align-items:center;height:23px;padding:0 8px;border:1px solid var(--desk-line);border-radius:7px;background:#FFFDF7;color:var(--moss-deep);font:600 10px/1 var(--mono);text-decoration:none}
+.desk-version:hover{border-color:rgba(78,106,28,.45);background:rgba(78,106,28,.06)}
+.desk-filter-empty{display:none;margin-top:16px;padding:24px;text-align:center;border:1px dashed var(--desk-line-strong);border-radius:16px;background:rgba(251,248,237,.6);color:var(--desk-muted);font-size:13px}
+.desk-empty{display:grid;grid-template-columns:74px minmax(0,1fr) minmax(230px,.55fr);gap:26px;align-items:start;margin-top:24px;padding:30px 32px;background:var(--desk-card);border:1px solid var(--desk-line);border-radius:22px;box-shadow:0 18px 40px -36px rgba(23,34,15,.42)}
+.desk-empty-number{font:400 64px/.9 var(--display);color:rgba(78,106,28,.2)}
+.desk-empty h2{margin:7px 0 8px;font-size:30px;line-height:1.15}
+.desk-empty p{margin:0;max-width:36em;color:var(--desk-muted);font-size:14px;line-height:1.72}
+.desk-prompt{display:inline-flex;align-items:center;gap:9px;margin-top:18px;padding:9px 13px;border-radius:11px;background:var(--ink);color:var(--cream);font-size:12.5px;box-shadow:2px 2px 0 rgba(23,34,15,.12)}
+.desk-prompt::before{content:"说";display:grid;place-items:center;width:20px;height:20px;border-radius:6px;background:var(--gold);color:var(--ink);font:700 10px/1 var(--mono)}
+.desk-steps{padding-left:25px;border-left:1px solid var(--desk-line)}
+.desk-steps strong{display:block;font:600 10px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--moss-deep)}
+.desk-steps ol{list-style:none;counter-reset:desk-step;margin:13px 0 0;padding:0;display:grid;gap:11px}
+.desk-steps li{counter-increment:desk-step;position:relative;padding-left:30px;color:var(--ink-soft);font-size:12.5px;line-height:1.55}
+.desk-steps li::before{content:counter(desk-step,decimal-leading-zero);position:absolute;left:0;top:1px;font:700 9.5px/1 var(--mono);color:var(--moss-deep)}
+.ledger-card h3{font-size:23px}
+.ledger-metrics{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px;margin-top:17px}
+.ledger-metrics div{min-width:0;padding:9px 7px;border-radius:10px;background:rgba(23,34,15,.035)}
+.ledger-metrics span{display:block;margin-bottom:2px;color:var(--desk-muted);font-size:9.5px}
+.ledger-metrics strong{display:block;overflow:hidden;text-overflow:ellipsis;font:700 12px/1.25 var(--mono);white-space:nowrap}
+.ledger-notes{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+.ledger-note{padding-left:11px;border-left:2px solid rgba(78,106,28,.28)}
+.ledger-note span{display:block;margin-bottom:3px;color:var(--desk-muted);font:600 9.5px/1 var(--mono);letter-spacing:.08em}
+.ledger-note p{margin:0;color:var(--ink-soft);font-size:12px;line-height:1.55}
+.tag-chips{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:7px}
+.tag-chip,.tag-edit{font:inherit;font-size:11px;line-height:1.45;padding:2px 8px;border:1px solid var(--desk-line);border-radius:999px;background:#FFFDF7;color:var(--ink-soft);box-shadow:none;cursor:pointer}
+.tag-chip:hover,.tag-edit:hover{border-color:rgba(78,106,28,.42);background:rgba(78,106,28,.06);transform:none}
+.tag-edit{color:var(--moss-deep);border-style:dashed}
+.tag-form{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:4px}
+.tag-form[hidden]{display:none}
+.tag-input{font:inherit;font-size:11.5px;padding:4px 7px;width:150px;border:1px solid var(--desk-line);border-radius:8px;background:#FFFDF7;color:var(--ink)}
+.tag-save,.tag-cancel{font:inherit;font-size:10.5px;border:1px solid var(--desk-line);border-radius:8px;padding:3px 8px;background:#FFFDF7;color:var(--ink);box-shadow:none}
+.tag-save{background:var(--moss);border-color:var(--moss-deep);color:#fff}
+.tag-msg{font-size:10.5px;color:var(--moss-deep)}
+.quiet{font-size:11.5px;color:var(--desk-muted)}
+.desk-ago{display:block;margin-top:2px;font-size:10px;color:var(--desk-muted)}
+@media (max-width:1100px){.desk-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.desk-metric-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:820px){.creation-desk{padding:20px 20px 58px}.desk-mast{padding:27px 26px 38px}.desk-grid.desk-grid-wide{grid-template-columns:1fr}.desk-empty{grid-template-columns:58px minmax(0,1fr)}.desk-steps{grid-column:1/-1;padding:18px 0 0;border-left:0;border-top:1px solid var(--desk-line)}.desk-empty-number{font-size:52px}}
+@media (max-width:640px){.creation-desk{padding:16px 14px 52px}.desk-mast{grid-template-columns:1fr;min-height:0;padding:26px 22px 34px}.desk-stat{min-width:0;padding:16px 0 0;border-left:0;border-top:1px solid rgba(232,176,46,.25);justify-items:start}.desk-stat strong{font-size:42px}.desk-controls{margin:-14px 8px 0;padding:12px}.desk-grid{grid-template-columns:1fr}.desk-metric-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.desk-empty{grid-template-columns:1fr;padding:24px 22px}.desk-empty-number{display:none}.video-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.ledger-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.ledger-notes{grid-template-columns:1fr}.desk-section-head span{display:none}.desk-search{min-width:100%}}
+@media (prefers-reduced-motion:reduce){.desk-item,.desk-open::after,.desk-search input{transition:none}.desk-item:hover{transform:none}}
+"""
+
+DESK_SCRIPT = """(function () {
+  var cards = Array.prototype.slice.call(document.querySelectorAll("[data-desk-card]"));
+  var q = document.getElementById("desk-q");
+  var shown = document.getElementById("desk-shown");
+  var empty = document.getElementById("desk-empty");
+  var selects = Array.prototype.slice.call(document.querySelectorAll("[data-desk-select]"));
+  var metrics = Array.prototype.slice.call(document.querySelectorAll("[data-desk-metric]"));
+  function monthsSince(iso) {
+    var match = /^(\\d{4})-(\\d{2})-(\\d{2})/.exec(iso || "");
+    if (!match) { return ""; }
+    var now = new Date();
+    var months = (now.getFullYear() - Number(match[1])) * 12 + (now.getMonth() + 1 - Number(match[2]));
+    if (now.getDate() < Number(match[3])) { months -= 1; }
+    if (months < 0) { months = 0; }
+    return "距今 " + months + " 个月";
+  }
+  Array.prototype.forEach.call(document.querySelectorAll(".desk-ago[data-date]"), function (node) {
+    var text = monthsSince(node.getAttribute("data-date") || "");
+    if (text) { node.textContent = text; } else { node.style.display = "none"; }
+  });
+  function numeric(field) {
+    var raw = String(field.value || "").trim();
+    if (!raw) { return null; }
+    var value = Number(raw.replace(/,/g, ""));
+    return isFinite(value) ? value : null;
+  }
+  function apply() {
+    var needle = q ? String(q.value || "").trim().toLowerCase() : "";
+    var terms = needle ? needle.split(/\\s+/) : [];
+    var lim = {};
+    metrics.forEach(function (field) {
+      var key = field.getAttribute("data-key") || "";
+      var side = field.getAttribute("data-bound") || "";
+      if (!key || !side) { return; }
+      if (!lim[key]) { lim[key] = { min: null, max: null }; }
+      lim[key][side] = numeric(field);
+    });
+    var visible = 0;
+    cards.forEach(function (card) {
+      var hay = String(card.getAttribute("data-search") || "").toLowerCase();
+      var ok = terms.every(function (term) { return hay.indexOf(term) >= 0; });
+      selects.forEach(function (select) {
+        var key = select.getAttribute("data-key") || "";
+        var wanted = String(select.value || "");
+        if (ok && wanted && key && String(card.getAttribute("data-" + key) || "") !== wanted) { ok = false; }
+      });
+      if (ok) {
+        Object.keys(lim).forEach(function (key) {
+          if (!ok) { return; }
+          var low = lim[key].min;
+          var high = lim[key].max;
+          if (low === null && high === null) { return; }
+          var raw = String(card.getAttribute("data-" + key) || "");
+          var value = raw === "" ? NaN : Number(raw);
+          if (!isFinite(value) || (low !== null && value < low) || (high !== null && value > high)) { ok = false; }
+        });
+      }
+      card.hidden = !ok;
+      if (ok) { visible += 1; }
+    });
+    if (shown) { shown.textContent = String(visible); }
+    if (empty) { empty.style.display = visible === 0 ? "block" : "none"; }
+  }
+  if (q) { q.addEventListener("input", apply); }
+  selects.forEach(function (select) { select.addEventListener("change", apply); });
+  metrics.forEach(function (field) { field.addEventListener("input", apply); });
+  cards.forEach(function (card) {
+    function go(event) {
+      if (event.target && event.target.closest && event.target.closest("a,input,button,select,label,textarea,form")) { return; }
+      var href = card.getAttribute("data-href");
+      if (href) { window.location.href = href; }
+    }
+    card.addEventListener("click", go);
+    card.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") { event.preventDefault(); go(event); }
+    });
+  });
+  apply();
+})();
 """
 
 VIDEO_SCRIPT = """(function () {
@@ -491,61 +719,131 @@ def _shell(title: str, body: str, script: str = "") -> str:
     return "\n".join(parts) + "\n"
 
 
+SEARCH_ICON = (
+    '<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">'
+    '<circle cx="8.5" cy="8.5" r="5.25" stroke="currentColor" stroke-width="1.6"/>'
+    '<path d="M12.5 12.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
+    "</svg>"
+)
+
+
+def _desk_mast(title: str, lede: str, count: int, unit: str) -> str:
+    return (
+        '<header class="desk-mast">'
+        '<div><span class="desk-kicker">创作台 / Make Money Buddy</span>'
+        f"<h1>{_e(title)}</h1><p class=\"desk-lede\">{_e(lede)}</p></div>"
+        f'<div class="desk-stat"><strong>{count}</strong><span>IN THIS LIBRARY</span><small>{_e(unit)}</small></div>'
+        "</header>"
+    )
+
+
+def _desk_search(placeholder: str, shown: int, total: int, unit: str = "条") -> str:
+    return (
+        '<div class="desk-controls">'
+        '<div class="desk-controls-row">'
+        f'<label class="desk-search">{SEARCH_ICON}'
+        f'<input id="desk-q" type="search" placeholder="{_e(placeholder)}" aria-label="{_e(placeholder)}"></label>'
+        f'<span class="desk-count">显示 <b id="desk-shown">{shown}</b> / {total} {_e(unit)}</span>'
+        "</div>"
+        "</div>"
+    )
+
+
+def _desk_empty(title: str, lede: str, prompt: str, steps: tuple[str, ...]) -> str:
+    items = "".join(f"<li>{_e(step)}</li>" for step in steps)
+    return (
+        '<section class="desk-empty">'
+        '<div class="desk-empty-number">01</div>'
+        '<div><span class="desk-kicker">开始第一项</span>'
+        f"<h2>{_e(title)}</h2><p>{_e(lede)}</p>"
+        f'<div class="desk-prompt">{_e(prompt)}</div></div>'
+        '<aside class="desk-steps"><strong>从这里开始</strong>'
+        f"<ol>{items}</ol></aside>"
+        "</section>"
+    )
+
+
+def _desk_metric_filter(metrics: tuple[tuple[str, str], ...], label: str = "按互动数据筛选") -> str:
+    groups: list[str] = []
+    for key, name in metrics:
+        groups.append(
+            '<div class="desk-metric">'
+            f"<label>{_e(name)}</label>"
+            '<div class="desk-metric-pair">'
+            f'<input type="number" min="0" inputmode="numeric" placeholder="最小" aria-label="{_e(name)}最小值" '
+            f'data-desk-metric data-key="{_e(key)}" data-bound="min">'
+            "<i>—</i>"
+            f'<input type="number" min="0" inputmode="numeric" placeholder="最大" aria-label="{_e(name)}最大值" '
+            f'data-desk-metric data-key="{_e(key)}" data-bound="max">'
+            "</div></div>"
+        )
+    return (
+        f'<details class="desk-filter-details"><summary>{_e(label)} <span class="desk-meta">· {len(metrics)} 项</span></summary>'
+        f'<div class="desk-metric-grid">{"".join(groups)}</div></details>'
+    )
+
+
+def _initial(name: str) -> str:
+    clean = _clean(name)
+    return clean[:1].upper() if clean else "·"
+
+
+def _usable(value: object) -> str:
+    text = _clean(value)
+    return "" if text in ("", "未获取", "—", "-") else text
+
+
+def _platform_class(platform: str) -> str:
+    if "微信" in platform or "视频号" in platform:
+        return "leaf"
+    if "红书" in platform:
+        return "ember"
+    if "抖音" in platform:
+        return "jade"
+    return ""
+
+
 def menu_items(home: Path) -> list[dict[str, object]]:
-    """创作台二级：有数据才出现（不摆空菜单）：对标账号、对标视频、选题、复盘、逐字稿。"""
+    """创作台二级固定摆齐；没有数据时由页面说明下一步，不让功能入口凭空消失。"""
     accounts, videos = _load(home)
     topics, _ = _load_topics(home)
     ledger, _ = _load_ledger(home)
     scripts, _ = _load_scripts(home)
-    items: list[dict[str, object]] = []
-    if accounts or videos:
-        items.append(
-            {
-                "标题": "对标账号",
-                "说明": f"{len(accounts)} 个账号",
-                "地址": "/chuangzuotai/duibiao-zhanghao",
-                "条数": len(accounts),
-            }
-        )
-        items.append(
-            {
-                "标题": "对标视频",
-                "说明": f"{len(videos)} 条视频",
-                "地址": "/chuangzuotai/duibiao-shipin",
-                "条数": len(videos),
-            }
-        )
-    if topics:
-        items.append(
-            {
-                "标题": "选题",
-                "说明": f"{len(topics)} 条选题",
-                "地址": "/chuangzuotai/xuanti",
-                "条数": len(topics),
-            }
-        )
-    if ledger:
-        items.append(
-            {
-                "标题": "复盘",
-                "说明": f"{len(ledger)} 条台账",
-                "地址": "/chuangzuotai/fupan",
-                "条数": len(ledger),
-            }
-        )
-    if scripts:
-        items.append(
-            {
-                "标题": "逐字稿",
-                "说明": f"{len(scripts)} 份逐字稿",
-                "地址": "/chuangzuotai/zhuizigao",
-                "条数": len(scripts),
-            }
-        )
-    return items
+    return [
+        {
+            "标题": "对标账号",
+            "说明": f"{len(accounts)} 个账号" if accounts else "还没有，拆解后会放进来",
+            "地址": "/chuangzuotai/duibiao-zhanghao",
+            "条数": len(accounts),
+        },
+        {
+            "标题": "对标视频",
+            "说明": f"{len(videos)} 条视频" if videos else "还没有，拆解后会放进来",
+            "地址": "/chuangzuotai/duibiao-shipin",
+            "条数": len(videos),
+        },
+        {
+            "标题": "选题",
+            "说明": f"{len(topics)} 条选题" if topics else "还没有，生成后会放进来",
+            "地址": "/chuangzuotai/xuanti",
+            "条数": len(topics),
+        },
+        {
+            "标题": "复盘",
+            "说明": f"{len(ledger)} 条台账" if ledger else "还没有，录入后会放进来",
+            "地址": "/chuangzuotai/fupan",
+            "条数": len(ledger),
+        },
+        {
+            "标题": "逐字稿",
+            "说明": f"{len(scripts)} 份逐字稿" if scripts else "还没有，可导入已有原稿",
+            "地址": "/chuangzuotai/zhuizigao",
+            "条数": len(scripts),
+        },
+    ]
 
 
-def render_accounts(home: Path) -> str:
+def _render_accounts_legacy(home: Path) -> str:
     accounts, _ = _load(home)
     head = '<div class="head"><h1>对标账号</h1><span class="crumb">创作台</span></div>'
     if not accounts:
@@ -579,6 +877,74 @@ def render_accounts(home: Path) -> str:
     body = (
         f'<div class="wrap creation">{head}'
         f'<p class="stats">共 <b>{len(accounts)}</b> 个账号。</p>{table}</div>'
+    )
+    return _shell("对标账号 · MMB 工作台", body)
+
+
+def render_accounts(home: Path) -> str:
+    accounts, _ = _load(home)
+    mast = _desk_mast(
+        "对标账号",
+        "每条对标视频的作者，都会归成一个账号。先看账号的内容主线，再回到它下面的视频和拆解报告。",
+        len(accounts),
+        "个对标账号",
+    )
+    if not accounts:
+        body = (
+            f'<div class="creation-desk">{mast}'
+            + _desk_empty(
+                "还没有对标账号",
+                "拆解一条对标视频后，系统会按视频作者自动建立对应账号；同一个作者的几条视频会归在一起。",
+                "拆解这条视频：粘贴分享链接",
+                ("贴一条想研究的对标视频链接", "系统拆完视频后自动识别作者", "视频和作者账号一起出现在这里"),
+            )
+            + "</div>"
+        )
+        return _shell("对标账号 · MMB 工作台", body)
+    cards: list[str] = []
+    for account in accounts:
+        href = f"/brain/page/duibiao/{brainview.encode_path(account.relpath)}"
+        briefs: list[str] = []
+        positioning = _usable(account.positioning)
+        mainline = _usable(account.mainline)
+        hooks = _usable(account.hooks)
+        if positioning:
+            briefs.append(
+                '<div class="account-brief"><span>账号定位</span>'
+                f'<p class="desk-clamp-2">{_e(positioning)}</p></div>'
+            )
+        if mainline:
+            briefs.append(
+                '<div class="account-brief"><span>内容主线</span>'
+                f'<p class="desk-clamp-2">{_e(mainline)}</p></div>'
+            )
+        if hooks:
+            briefs.append(
+                '<div class="account-brief"><span>钩子习惯</span>'
+                f'<p class="desk-clamp-2">{_e(hooks)}</p></div>'
+            )
+        cards.append(
+            '<article class="desk-item">'
+            '<div class="account-head">'
+            f'<span class="desk-avatar" aria-hidden="true">{_e(_initial(account.author))}</span>'
+            f'<div><h3><a href="{_e(href)}">{_e(account.author)}</a></h3>'
+            f'<span class="desk-platform {_platform_class(account.platform)}">{_e(account.platform)}</span></div>'
+            f'<span class="account-count">{account.count} 条视频</span>'
+            "</div>"
+            '<div class="account-body">'
+            + "".join(briefs)
+            + '<div class="account-brief"><span>最近拆解</span>'
+            + f'<p class="desk-clamp-2">{_e(account.recent)}</p></div>'
+            + "</div>"
+            + '<div class="desk-foot">'
+            + f'<span class="desk-meta">已拆 <b>{account.count}</b> 条视频</span>'
+            + f'<a class="desk-open" href="{_e(href)}">查看账号档案</a>'
+            + "</div></article>"
+        )
+    body = (
+        f'<div class="creation-desk">{mast}'
+        '<div class="desk-section-head"><h2>账号档案</h2><span>按最近拆解排序</span></div>'
+        f'<div class="desk-grid desk-grid-wide">{"".join(cards)}</div></div>'
     )
     return _shell("对标账号 · MMB 工作台", body)
 
@@ -638,7 +1004,7 @@ def _video_row(video: VideoRecord) -> str:
     return f'<tr class="{css}" tabindex="0" {attr_text}>{"".join(cells)}</tr>'
 
 
-def render_videos(home: Path) -> str:
+def _render_videos_legacy(home: Path) -> str:
     _, videos = _load(home)
     head = '<div class="head"><h1>对标视频</h1><span class="crumb">创作台</span></div>'
     if not videos:
@@ -693,6 +1059,112 @@ def render_videos(home: Path) -> str:
         "</div>"
     )
     return _shell("对标视频 · MMB 工作台", body, VIDEO_SCRIPT)
+
+
+def render_videos(home: Path) -> str:
+    _, videos = _load(home)
+    mast = _desk_mast(
+        "对标视频",
+        "拆过的视频都在这里。先读核心判断和开头，再打开完整报告。没拿到的公开数据，如实留空，不猜。",
+        len(videos),
+        "条对标视频",
+    )
+    if not videos:
+        body = (
+            f'<div class="creation-desk">{mast}'
+            + _desk_empty(
+                "还没有对标视频",
+                "贴一条想研究的视频链接，拆完后这里会出现视频的钩子、结构、核心观点和完整报告。",
+                "拆解这条视频：粘贴分享链接",
+                ("先选一条值得研究的对标视频", "让系统下载、转写并拆解", "结果会同时放进对标视频和作者账号"),
+            )
+            + "</div>"
+        )
+        return _shell("对标视频 · MMB 工作台", body)
+
+    controls = (
+        '<div class="desk-controls">'
+        '<div class="desk-controls-row">'
+        f'<label class="desk-search">{SEARCH_ICON}'
+        f'<input id="desk-q" type="search" placeholder="搜索标题、作者、核心观点、开头或标签" aria-label="搜索对标视频"></label>'
+        f'<span class="desk-count">显示 <b id="desk-shown">{len(videos)}</b> / {len(videos)} 条</span>'
+        "</div>"
+        + _desk_metric_filter(VIDEO_METRICS)
+        + "</div>"
+    )
+    cards: list[str] = []
+    metric_items = (
+        ("plays", "播放"),
+        ("likes", "点赞"),
+        ("collects", "收藏"),
+        ("shares", "转发"),
+        ("comments", "评论"),
+    )
+    for video in videos:
+        href = video.report or f"/brain/page/duibiao/{brainview.encode_path(video.relpath)}"
+        title = f'<a href="{_e(href)}">{_e(video.title)}</a>'
+        date = _usable(video.published)
+        ago = f'<span class="desk-ago" data-date="{_e(video.published_iso)}"></span>' if video.published_iso else ""
+        metric_cells: list[str] = []
+        for key, label in metric_items:
+            value = _usable(video.metrics_text[key])
+            missing = ' class="is-missing" title="未获取"' if not value else ""
+            metric_cells.append(
+                f'<div><span>{_e(label)}</span>'
+                f'<strong{missing}>{_e(value or "—")}</strong></div>'
+            )
+        metrics = "".join(metric_cells)
+        source = ""
+        if video.link.startswith(("http://", "https://")):
+            source = (
+                f'<a class="video-source" href="{_e(video.link)}" target="_blank" rel="noopener" '
+                'title="打开原视频">原视频 ↗</a>'
+            )
+        viewpoint = _usable(video.viewpoint)
+        opening = _usable(video.opening)
+        opening_html = (
+            f'<p class="video-opening desk-clamp-2"><b>开头</b>　{_e(opening)}</p>'
+            if opening
+            else ""
+        )
+        tags_html = ""
+        raw_tags = _usable(video.tags)
+        if raw_tags:
+            pieces = [piece for piece in re.split(r"[、,，;；\s]+", raw_tags) if piece][:5]
+            tags_html = '<div class="desk-tags">' + "".join(
+                f'<span class="desk-tag">{_e(piece)}</span>' for piece in pieces
+            ) + "</div>"
+        cards.append(
+            '<article class="desk-item desk-video" data-desk-card tabindex="0" '
+            f'data-href="{_e(href)}" data-search="{_e(video.search)}" data-tags="{_e(video.tags)}" '
+            f'data-plays="{_e(video.metrics_number["plays"])}" data-likes="{_e(video.metrics_number["likes"])}" '
+            f'data-collects="{_e(video.metrics_number["collects"])}" data-shares="{_e(video.metrics_number["shares"])}" '
+            f'data-comments="{_e(video.metrics_number["comments"])}">'
+            '<div class="video-head">'
+            f'<span class="desk-platform {_platform_class(video.platform)}">{_e(video.platform)}</span>'
+            f'<span class="desk-date">{_e(date or "日期未获取")}</span>'
+            "</div>"
+            f'<h3>{title}</h3>'
+            '<div class="video-author">'
+            f'<span class="mini-avatar" aria-hidden="true">{_e(_initial(video.author))}</span>'
+            f"<b>{_e(video.author)}</b>{source}"
+            "</div>"
+            f'<p class="video-viewpoint desk-clamp-3">{_e(viewpoint or "这份拆解还没有提炼核心观点。")}</p>'
+            f"{opening_html}{tags_html}"
+            f'<div class="video-metrics">{metrics}</div>'
+            '<div class="desk-foot">'
+            f'<span class="desk-meta">{ago}</span>'
+            f'<a class="desk-open" href="{_e(href)}">打开拆解报告</a>'
+            "</div></article>"
+        )
+    body = (
+        f'<div class="creation-desk">{mast}{controls}'
+        '<div class="desk-section-head"><h2>视频拆解</h2><span>点击卡片打开完整报告</span></div>'
+        f'<div class="desk-grid desk-grid-wide" id="rows">{"".join(cards)}</div>'
+        '<p class="desk-filter-empty" id="desk-empty">没有符合条件的视频，换个关键词或清空筛选再试。</p>'
+        "</div>"
+    )
+    return _shell("对标视频 · MMB 工作台", body, DESK_SCRIPT)
 
 
 TOPIC_SCRIPT = """(function () {
@@ -968,7 +1440,7 @@ def _status_class(status: str) -> str:
     return {"待定": "s-draft", "采纳": "s-adopt", "已拍": "s-shot", "否决": "s-reject"}.get(status, "s-draft")
 
 
-def render_topics(home: Path) -> str:
+def _render_topics_legacy(home: Path) -> str:
     rows, _ = _load_topics(home)
     head = '<div class="head"><h1>选题</h1><span class="crumb">创作台</span></div>'
     if not rows:
@@ -1042,7 +1514,90 @@ def render_topics(home: Path) -> str:
     return _shell("选题 · MMB 工作台", body, TOPIC_SCRIPT)
 
 
-def render_scripts(home: Path) -> str:
+def render_topics(home: Path) -> str:
+    rows, _ = _load_topics(home)
+    mast = _desk_mast(
+        "选题",
+        "候选选题都从你的账号定位和对标拆解里长出来。看角度、理由和参考资料，再决定哪一条值得拍。",
+        len(rows),
+        "条候选选题",
+    )
+    if not rows:
+        body = (
+            f'<div class="creation-desk">{mast}'
+            + _desk_empty(
+                "还没有选题",
+                "告诉系统你想服务谁、最近在解决什么问题，它会结合定位和对标档案给出候选，而不是泛泛的标题。",
+                "给我几个选题，围绕我最近的对标和客户问题",
+                ("先确认账号定位和目标客户", "把最近在想的业务问题告诉助手", "候选、理由和参考对标会一起出现在这里"),
+            )
+            + "</div>"
+        )
+        return _shell("选题 · MMB 工作台", body)
+
+    options = ['<option value="">全部状态</option>'] + [
+        f'<option value="{_e(state)}">{_e(state)}</option>' for state in xuanti.STATES
+    ]
+    controls = (
+        '<div class="desk-controls">'
+        '<div class="desk-controls-row">'
+        f'<label class="desk-search">{SEARCH_ICON}'
+        f'<input id="desk-q" type="search" placeholder="搜索标题、角度、理由、赛道或参考对标" aria-label="搜索选题"></label>'
+        f'<label class="desk-select-wrap">状态 <select class="desk-select" data-desk-select data-key="status">{"".join(options)}</select></label>'
+        f'<span class="desk-count">显示 <b id="desk-shown">{len(rows)}</b> / {len(rows)} 条</span>'
+        "</div></div>"
+    )
+    cards: list[str] = []
+    for row in rows:
+        references_html = ""
+        if row.references:
+            pieces: list[str] = []
+            for label, href in row.references[:3]:
+                if href:
+                    pieces.append(f'<a href="{_e(href)}">{_e(label)}</a>')
+                else:
+                    pieces.append(f"<span>{_e(label)}</span>")
+            references_html = '<div class="topic-links"><span>参考对标</span>' + "".join(pieces) + "</div>"
+        angle = _usable(row.angle)
+        reason = _usable(row.reason)
+        copy_html = ""
+        if angle or reason:
+            copy_html = '<div class="topic-copy">'
+            if angle:
+                copy_html += f'<p class="desk-clamp-2"><b>角度</b>{_e(angle)}</p>'
+            if reason:
+                copy_html += f'<p class="desk-clamp-3"><b>为什么</b>{_e(reason)}</p>'
+            copy_html += "</div>"
+        project_html = ""
+        if row.project_href:
+            project_html = f'<a href="{_e(row.project_href)}">项目：{_e(row.project_title)}</a>'
+        list_html = f'<a href="{_e(row.list_href)}">打开选题清单</a>' if row.list_href else ""
+        footer_links = " · ".join(part for part in (project_html, list_html) if part)
+        cards.append(
+            '<article class="desk-item desk-topic" data-desk-card tabindex="0" '
+            f'data-href="{_e(row.title_href)}" data-search="{_e(row.search)}" data-status="{_e(row.status)}">'
+            '<div class="desk-item-top">'
+            f'<span class="desk-index">{_e(row.serial)}</span>'
+            f'<span class="topic-status {_status_class(row.status)}">{_e(row.status)}</span>'
+            "</div>"
+            f'<h3><a href="{_e(row.title_href)}">{_e(row.title)}</a></h3>'
+            f"{copy_html}{references_html}"
+            '<div class="desk-foot">'
+            f'<span class="desk-meta">{_e(_usable(row.track) or "赛道未标注")} · {_e(row.date or "日期未获取")}</span>'
+            f'<span class="desk-meta">{footer_links}</span>'
+            "</div></article>"
+        )
+    body = (
+        f'<div class="creation-desk">{mast}{controls}'
+        '<div class="desk-section-head"><h2>候选选题</h2><span>先判断，再决定拍哪一条</span></div>'
+        f'<div class="desk-grid desk-grid-wide" id="rows">{"".join(cards)}</div>'
+        '<p class="desk-filter-empty" id="desk-empty">没有符合条件的选题，换个关键词或状态再试。</p>'
+        "</div>"
+    )
+    return _shell("选题 · MMB 工作台", body, DESK_SCRIPT)
+
+
+def _render_scripts_legacy(home: Path) -> str:
     rows, _ = _load_scripts(home)
     head = '<div class="head"><h1>逐字稿</h1><span class="crumb">创作台</span></div>'
     if not rows:
@@ -1092,6 +1647,62 @@ def render_scripts(home: Path) -> str:
     return _shell("逐字稿 · MMB 工作台", body, SCRIPT_SCRIPT)
 
 
+def render_scripts(home: Path) -> str:
+    rows, _ = _load_scripts(home)
+    mast = _desk_mast(
+        "逐字稿",
+        "已经写好的、后来导入的稿子都在这里。按标题或项目找到它，从任意一版继续往下改。",
+        len(rows),
+        "份逐字稿",
+    )
+    if not rows:
+        body = (
+            f'<div class="creation-desk">{mast}'
+            + _desk_empty(
+                "还没有逐字稿",
+                "可以从一个选题开始写，也可以把电脑里已经写过的稿子导进来；系统会保留原文和来源。",
+                "帮我写一条逐字稿，选题是……",
+                ("给我一个想讲的选题或问题", "先出结构和口播稿", "每一版都会保存在这里，旧版不丢"),
+            )
+            + "</div>"
+        )
+        return _shell("逐字稿 · MMB 工作台", body)
+
+    controls = _desk_search("搜索标题、项目或稿号", len(rows), len(rows), "份")
+    cards: list[str] = []
+    for row in rows:
+        project = _usable(row.project_title) or "未归项目"
+        versions = "".join(
+            f'<a class="desk-version" href="{_e(version.href)}">{_e(version.label)}</a>'
+            for version in row.versions
+        )
+        versions_html = (
+            f'<div class="desk-version-links">{versions}</div>' if len(row.versions) > 1 else ""
+        )
+        cards.append(
+            '<article class="desk-item desk-script" data-desk-card tabindex="0" '
+            f'data-href="{_e(row.title_href)}" data-search="{_e(row.search)}">'
+            '<div class="desk-item-top">'
+            f'<span class="desk-index">稿 {_e(row.serial)}</span>'
+            f'<span class="desk-date">{_e(row.date or "日期未获取")}</span>'
+            "</div>"
+            f'<h3 class="desk-clamp-2"><a href="{_e(row.title_href)}">{_e(row.title)}</a></h3>'
+            f"{versions_html}"
+            '<div class="desk-foot">'
+            f'<span class="desk-meta"><b>{len(row.versions)}</b> 个版本 · {_e(project)}</span>'
+            f'<a class="desk-open" href="{_e(row.title_href)}">打开稿件</a>'
+            "</div></article>"
+        )
+    body = (
+        f'<div class="creation-desk">{mast}{controls}'
+        '<div class="desk-section-head"><h2>稿件库</h2><span>最新版本优先打开</span></div>'
+        f'<div class="desk-grid" id="rows">{"".join(cards)}</div>'
+        '<p class="desk-filter-empty" id="desk-empty">没有符合条件的逐字稿，换个关键词再试。</p>'
+        "</div>"
+    )
+    return _shell("逐字稿 · MMB 工作台", body, DESK_SCRIPT)
+
+
 LEDGER_METRICS: tuple[tuple[str, str], ...] = (
     ("plays", "播放"),
     ("likes", "点赞"),
@@ -1101,98 +1712,6 @@ LEDGER_METRICS: tuple[tuple[str, str], ...] = (
     ("ratio", "赞藏比"),
 )
 
-LEDGER_TAG_SCRIPT = """(function () {
-  var body = document.getElementById("rows");
-  if (!body) { return; }
-  function chipsFor(tags) {
-    var box = document.createElement("div");
-    box.className = "tag-chips";
-    if (!tags.length) {
-      var quiet = document.createElement("span");
-      quiet.className = "quiet";
-      quiet.textContent = "未标注";
-      box.appendChild(quiet);
-      return box;
-    }
-    tags.forEach(function (tag) {
-      var button = document.createElement("button");
-      button.type = "button";
-      button.className = "tag-chip";
-      button.setAttribute("data-tag", tag);
-      button.textContent = tag;
-      box.appendChild(button);
-    });
-    return box;
-  }
-  function openForm(cell) {
-    var form = cell.querySelector(".tag-form");
-    var input = cell.querySelector(".tag-input");
-    var msg = cell.querySelector(".tag-msg");
-    if (!form || !input) { return; }
-    var tags = String(cell.getAttribute("data-tags") || "").split(/[,，、|]/).map(function (part) {
-      return part.trim();
-    }).filter(Boolean);
-    input.value = tags.join("，");
-    form.hidden = false;
-    if (msg) { msg.textContent = ""; }
-    input.focus();
-  }
-  body.addEventListener("click", function (event) {
-    var target = event.target;
-    if (!target || !target.closest) { return; }
-    var edit = target.closest(".tag-chip, .tag-edit");
-    if (edit) {
-      var cell = edit.closest(".tag-cell");
-      if (cell) { openForm(cell); }
-      return;
-    }
-    var cancel = target.closest(".tag-cancel");
-    if (cancel) {
-      var form = cancel.closest(".tag-form");
-      if (form) { form.hidden = true; }
-    }
-  });
-  body.addEventListener("submit", function (event) {
-    var form = event.target;
-    if (!form || !form.classList || !form.classList.contains("tag-form")) { return; }
-    event.preventDefault();
-    var cell = form.closest(".tag-cell");
-    var input = form.querySelector(".tag-input");
-    var msg = cell ? cell.querySelector(".tag-msg") : null;
-    if (!cell || !input) { return; }
-    var serial = String(cell.getAttribute("data-serial") || "");
-    var tags = String(input.value || "").split(/[,，、|]/).map(function (part) {
-      return part.trim();
-    }).filter(Boolean);
-    var unique = [];
-    tags.forEach(function (tag) { if (unique.indexOf(tag) < 0) { unique.push(tag); } });
-    if (msg) { msg.textContent = "正在保存……"; }
-    fetch("/api/fupan/tags", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({"记录": serial, "标签": unique})
-    }).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (data) {
-        if (!response.ok || !data.ok) {
-          throw new Error(data["错误"] || "保存没有成功，请再试一次。");
-        }
-        return data;
-      });
-    }).then(function (data) {
-      var saved = Array.isArray(data["标签"]) ? data["标签"] : unique;
-      var row = cell.closest("tr");
-      var oldChips = cell.querySelector(".tag-chips");
-      if (oldChips) { cell.replaceChild(chipsFor(saved), oldChips); }
-      cell.setAttribute("data-tags", saved.join(" "));
-      if (row) { row.setAttribute("data-tags", saved.join(" ")); }
-      form.hidden = true;
-      if (msg) { msg.textContent = "已保存"; }
-    }).catch(function (error) {
-      if (msg) { msg.textContent = error && error.message ? error.message : "保存没有成功，请再试一次。"; }
-    });
-  });
-})();
-"""
 
 
 @dataclass(frozen=True)
@@ -1344,52 +1863,44 @@ def _load_ledger(home: Path) -> tuple[list[LedgerRow], str]:
     return rows, ""
 
 
-def _ledger_row_html(row: LedgerRow) -> str:
+
+
+def _ledger_card_html(row: LedgerRow) -> str:
     title_href = row.report_href or row.brain_href
-    title_html = f'<a href="{_e(title_href)}">{_e(row.title)}</a>'
-    link_html = _e(row.link)
+    source = ""
     if row.link.startswith(("http://", "https://")):
-        link_html = (
-            f'<a href="{_e(row.link)}" target="_blank" rel="noopener" '
-            f'title="{_e(row.link)}">{_e(row.link)}</a>'
+        source = (
+            f'<a class="video-source" href="{_e(row.link)}" target="_blank" rel="noopener">发布链接 ↗</a>'
         )
-    chips = "".join(
-        f'<button type="button" class="tag-chip" data-tag="{_e(tag)}">{_e(tag)}</button>' for tag in row.tags
+    metric_cells: list[str] = []
+    for key, label in (
+        ("plays", "播放"),
+        ("likes", "点赞"),
+        ("collects", "收藏"),
+        ("shares", "转发"),
+        ("comments", "评论"),
+    ):
+        value = _usable(row.metrics_text[key])
+        missing = ' class="is-missing" title="未获取"' if not value else ""
+        metric_cells.append(
+            f'<div><span>{_e(label)}</span>'
+            f'<strong{missing}>{_e(value or "—")}</strong></div>'
+        )
+    ratio = _usable(row.ratio)
+    missing = ' class="is-missing" title="数据不足"' if not ratio else ""
+    metric_cells.append(
+        f'<div><span>赞藏比</span>'
+        f'<strong{missing}>{_e(ratio or "—")}</strong></div>'
     )
-    if not chips:
-        chips = '<span class="quiet">未标注</span>'
+    metrics = "".join(metric_cells)
+    chips = "".join(
+        f'<span class="tag-chip" data-tag="{_e(tag)}">{_e(tag)}</span>'
+        for tag in row.tags
+    ) or '<span class="quiet">未标注</span>'
     tags_joined = "、".join(row.tags)
-    tags_input = "，".join(row.tags)
     status_class = "s-adopt" if row.report_href else "s-draft"
-    cells = [
-        f'<td class="title">{title_html}<span class="sub">{_e(row.platform)} · {_e(row.published)}</span></td>',
-        f'<td class="link">{link_html}</td>',
-        f'<td class="num">{_e(row.metrics_text["plays"])}</td>',
-        f'<td class="num">{_e(row.metrics_text["likes"])}</td>',
-        f'<td class="num">{_e(row.metrics_text["collects"])}</td>',
-        f'<td class="num">{_e(row.metrics_text["shares"])}</td>',
-        f'<td class="num">{_e(row.metrics_text["comments"])}</td>',
-        f'<td class="num">{_e(row.ratio)}</td>',
-        f'<td class="peer peer-cell">{_e(row.peer)}</td>',
-        (
-            f'<td class="tag-cell" data-serial="{_e(row.serial)}" data-tags="{_e(tags_joined)}">'
-            f'<div class="tag-chips">{chips}</div>'
-            '<button type="button" class="tag-edit" aria-label="修改标签">修改标签</button>'
-            '<form class="tag-form" hidden>'
-            f'<input class="tag-input" type="text" value="{_e(tags_input)}" aria-label="标签，用逗号分隔">'
-            '<button type="submit" class="tag-save">保存</button>'
-            '<button type="button" class="tag-cancel">取消</button>'
-            "</form>"
-            '<span class="tag-msg" role="status"></span>'
-            "</td>"
-        ),
-        (
-            f'<td class="day-cell">首日：{_e(row.day1)}'
-            f'<span class="sub">三日：{_e(row.day3)}</span></td>'
-        ),
-        f'<td><span class="status-pill {status_class}">{_e(row.review_status)}</span></td>',
-    ]
     attrs = {
+        "data-desk-card": "1",
         "data-href": title_href,
         "data-search": row.search,
         "data-title": row.title,
@@ -1406,58 +1917,67 @@ def _ledger_row_html(row: LedgerRow) -> str:
         "data-status": row.review_status,
     }
     attr_text = " ".join(f'{name}="{_e(value)}"' for name, value in attrs.items())
-    return f'<tr class="row-link" tabindex="0" {attr_text}>{"".join(cells)}</tr>'
+    return (
+        f'<article class="desk-item desk-ledger" tabindex="0" {attr_text}>'
+        '<div class="desk-item-top">'
+        f'<span class="desk-index">作品 {_e(row.serial)}</span>'
+        f'<span class="topic-status {status_class}">{_e(row.review_status)}</span>'
+        "</div>"
+        f'<h3 class="desk-clamp-2"><a href="{_e(title_href)}">{_e(row.title)}</a></h3>'
+        '<div class="video-author">'
+        f'<span class="desk-platform {_platform_class(row.platform)}">{_e(row.platform)}</span>'
+        f'<span class="desk-meta">{_e(_usable(row.published) or "日期未获取")}</span>{source}'
+        "</div>"
+        f'<div class="ledger-metrics">{metrics}</div>'
+        '<div class="ledger-notes">'
+        f'<div class="ledger-note"><span>同类对比</span><p class="desk-clamp-3">{_e(_usable(row.peer) or "未获取")}</p></div>'
+        f'<div class="ledger-note"><span>首日 / 三日</span><p class="desk-clamp-3">{_e(_usable(row.day1) or "未获取")}<br>{_e(_usable(row.day3) or "未获取")}</p></div>'
+        "</div>"
+        f'<div class="tag-cell" data-serial="{_e(row.serial)}" data-tags="{_e(tags_joined)}">'
+        f'<div class="tag-chips">{chips}</div>'
+        "</div>"
+        '<div class="desk-foot">'
+        '<span class="desk-meta">从大脑里的作品记录现算</span>'
+        f'<a class="desk-open" href="{_e(title_href)}">{"查看复盘报告" if row.report_href else "查看作品记录"}</a>'
+        "</div></article>"
+    )
 
 
 def render_fupan(home: Path) -> str:
     rows, _ = _load_ledger(home)
-    head = '<div class="head"><h1>复盘台账</h1><span class="crumb">创作台</span></div>'
+    mast = _desk_mast(
+        "复盘台账",
+        "每一次发布后的数据都留在这里。把首日、三日和同类对比放在同一张卡上，下一次调整才有依据。",
+        len(rows),
+        "条作品台账",
+    )
     if not rows:
         body = (
-            f'<div class="wrap creation">{head}'
-            '<div class="empty-state"><h2>还没有复盘台账</h2>'
-            "<p>在对话里说「刷新复盘」，把账号里的作品数据一次读进来，这里就会出现台账。</p></div></div>"
+            f'<div class="creation-desk">{mast}'
+            + _desk_empty(
+                "还没有复盘台账",
+                "把账号后台的作品数据读进来，或者导出表格交给我，系统会把发布、互动和复盘要点收成同一份台账。",
+                "刷新复盘，把我账号里的作品数据读进来",
+                ("先发布作品，或准备平台后台导出的数据", "让系统读取作品和互动数据", "首日、三日对比和后续结论会累积在这里"),
+            )
+            + "</div>"
         )
         return _shell("复盘台账 · MMB 工作台", body)
-    headers = [
-        '<th data-key="title" data-kind="text">视频标题<span class="arrow"></span></th>',
-        '<th data-key="link" data-kind="text">链接<span class="arrow"></span></th>',
-        '<th data-key="plays" data-kind="num">播放<span class="arrow"></span></th>',
-        '<th data-key="likes" data-kind="num">点赞<span class="arrow"></span></th>',
-        '<th data-key="collects" data-kind="num">收藏<span class="arrow"></span></th>',
-        '<th data-key="shares" data-kind="num">转发<span class="arrow"></span></th>',
-        '<th data-key="comments" data-kind="num">评论<span class="arrow"></span></th>',
-        '<th data-key="ratio" data-kind="num">点赞收藏比<span class="arrow"></span></th>',
-        '<th data-key="peer" data-kind="text">同类对比<span class="arrow"></span></th>',
-        '<th data-key="tags" data-kind="text">标签<span class="arrow"></span></th>',
-        '<th data-key="day" data-kind="text">首日/三日要点<span class="arrow"></span></th>',
-        '<th data-key="status" data-kind="text">复盘状态<span class="arrow"></span></th>',
-    ]
-    metric_inputs: list[str] = []
-    for key, label in LEDGER_METRICS:
-        metric_inputs.append(
-            f'<label>{_e(label)}'
-            f'<input id="min-{key}" type="number" min="0" placeholder="最小" aria-label="{_e(label)}最小值">'
-            "–"
-            f'<input id="max-{key}" type="number" min="0" placeholder="最大" aria-label="{_e(label)}最大值">'
-            "</label>"
-        )
-    table = (
-        '<div class="table-wrap creation-table ledger-table"><table><thead><tr>'
-        + "".join(headers)
-        + '</tr></thead><tbody id="rows">'
-        + "".join(_ledger_row_html(row) for row in rows)
-        + "</tbody></table></div>"
+    controls = (
+        '<div class="desk-controls">'
+        '<div class="desk-controls-row">'
+        f'<label class="desk-search">{SEARCH_ICON}'
+        f'<input id="desk-q" type="search" placeholder="搜索标题、标签、同类对比或复盘要点" aria-label="搜索复盘台账"></label>'
+        f'<span class="desk-count">显示 <b id="desk-shown">{len(rows)}</b> / {len(rows)} 条</span>'
+        "</div>"
+        + _desk_metric_filter(LEDGER_METRICS)
+        + "</div>"
     )
     body = (
-        f'<div class="wrap creation">{head}'
-        f'<p class="stats">共 <b>{len(rows)}</b> 条作品，当前显示 <b id="shown-count">{len(rows)}</b> 条。<span class="scroll-hint">左右滑动表格，可查看全部列。</span></p>'
-        '<div class="tools creation-tools">'
-        '<input id="q" type="search" placeholder="搜索标题、标签、同类对比或要点" aria-label="搜索复盘台账">'
-        f'<div class="metric-filters">{"".join(metric_inputs)}</div>'
-        "</div>"
-        f"{table}"
-        '<p class="empty" id="empty" style="display:none">没有符合条件的视频。</p>'
+        f'<div class="creation-desk">{mast}{controls}'
+        '<div class="desk-section-head"><h2>作品台账</h2><span>数据不是结论，趋势才是</span></div>'
+        f'<div class="desk-grid desk-grid-wide" id="rows">{"".join(_ledger_card_html(row) for row in rows)}</div>'
+        '<p class="desk-filter-empty" id="desk-empty">没有符合条件的作品，换个关键词或清空筛选再试。</p>'
         "</div>"
     )
-    return _shell("复盘台账 · MMB 工作台", body, VIDEO_SCRIPT + LEDGER_TAG_SCRIPT)
+    return _shell("复盘台账 · MMB 工作台", body, DESK_SCRIPT)

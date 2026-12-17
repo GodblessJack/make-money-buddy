@@ -37,6 +37,20 @@ THEME_ASSET = "mmb-theme"
 THEME_FILES = frozenset({"smiley-oblique.woff2", "logo.png"})
 GRAPH_ASSET = "mmb-graph"
 GRAPH_FILES = frozenset({"3d-force-graph.min.js"})
+THREE_ASSET = "mmb-three"
+THREE_FILES = frozenset(
+    {
+        "three.module.min.js",
+        "three.core.min.js",
+        "THREE-LICENSE.txt",
+        "brand-earcup.png",
+        "brand-mining.png",
+        "GLTFLoader.js",
+        "BufferGeometryUtils.js",
+        "SkeletonUtils.js",
+        "Buddy-Matte.glb",
+    }
+)
 FONT_URL = f"/assets/{THEME_ASSET}/smiley-oblique.woff2"
 
 
