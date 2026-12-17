@@ -22,8 +22,9 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 请帮我安装 Make Money Buddy：
 1. 把 https://github.com/GodblessJack/make-money-buddy 克隆到我电脑上的 ~/make-money-buddy 目录；
 2. 进入这个目录，运行 python3 install.py（Windows 上是 py install.py）；
-3. 装完运行 python3 install.py check，用中文告诉我结果。电脑上缺 Python 或 git 时，先告诉我怎么装。
-4. 都正常以后，运行 /mmb-caifang 开始初始化，一次只问我一个问题。
+3. 装完先自检：运行 python3 install.py check，确认安装成功，用中文告诉我结果。电脑上缺 Python 或 git 时，先告诉我怎么装。
+4. 自检通过以后，自动运行 /mmb-zhangnaozi（长脑子）：扫描我的电脑、Agent 的工作区、微信和飞书，用找到的资料帮我完善本体和大脑；
+5. 然后运行 /mmb-caifang 开始初始化，一次只问我一个问题。
 ```
 
 安装命令做的事：

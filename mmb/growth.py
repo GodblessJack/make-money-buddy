@@ -894,7 +894,10 @@ def _step_connections(home: Path, repo: Path, state: dict[str, Any]) -> StepResu
         kind = str(source.get("类型") or "文件")
         label = str(source.get("名称") or root.name)
         for path in sorted(root.rglob("*")):
-            if any(part.startswith(".") or part in SKIP_DIRS for part in path.parts):
+            # 排除项只比对连接文件夹内部的相对路径：Windows 临时目录在 AppData 下，
+            # 照绝对路径比对会把整个授权文件夹漏掉。
+            relative = path.relative_to(root).parts
+            if any(part.startswith(".") or part in SKIP_DIRS for part in relative):
                 continue
             if not path.is_file() or path.suffix.lower() not in TEXT_SUFFIXES | {".docx", ".pdf"}:
                 continue
@@ -1451,6 +1454,10 @@ def _print_status(home: Path) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     import argparse
 
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="python3 -m mmb.growth", description="让 Make Money Buddy 持续补齐大脑与工作台")
     sub = parser.add_subparsers(dest="command")
     tick_parser = sub.add_parser("tick", help="立即跑一轮")

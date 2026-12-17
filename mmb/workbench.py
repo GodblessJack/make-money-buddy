@@ -994,17 +994,26 @@ def _service_state(home: Path) -> Path:
 def _owned_process(pid: int) -> bool:
     if pid <= 0:
         return False
-    if os.name != "nt":
-        try:
+    try:
+        if os.name == "nt":
+            command = (
+                f"(Get-CimInstance Win32_Process -Filter 'ProcessId={pid}').CommandLine"
+            )
+            text = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", command],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            ).stdout
+        else:
             text = subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True, timeout=2).stdout
-        except (OSError, subprocess.SubprocessError):
-            return False
-        return (
-            "mmb.workbench" in text
-            or ("install.py" in text and "workbench" in text)
-            or ("workbench" in text and "make-money-buddy" in text)
-        )
-    return False
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (
+        "mmb.workbench" in text
+        or ("install.py" in text and "workbench" in text)
+        or ("workbench" in text and "make-money-buddy" in text)
+    )
 
 
 def _replace_old(home: Path, port: int) -> bool:

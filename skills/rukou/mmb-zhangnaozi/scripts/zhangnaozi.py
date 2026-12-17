@@ -166,6 +166,10 @@ def _print(value: Any) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
     repo = find_repo(Path(__file__).resolve())
     if repo is None:
         print("MMB 长脑子：找不到 Make Money Buddy 仓库。")
