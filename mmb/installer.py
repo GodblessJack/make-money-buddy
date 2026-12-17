@@ -15,6 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import REPO, feedback as feedback_command, growth as growth_command, harnesses as harness_table, hosthooks
+from . import setup as setup_command
 from . import update as update_command
 from .diagnose import collect, render
 from .hook import hook_command, hook_spot, read_hook_status, set_up_hook
@@ -432,7 +433,7 @@ def inspect(skills: list[Skill], overrides: Mapping[str, Path] | None = None) ->
 
 
 def check(skills: list[Skill], overrides: Mapping[str, Path] | None = None) -> int:
-    """自检：把每个宿主的情况列出来，返回退出码。"""
+    """自检：把每个宿主的情况、三道闸的真实状态列出来，返回退出码。"""
     statuses = inspect(skills, overrides)
     if skills:
         print(f"Make Money Buddy 自检：{len(skills)} 个已发布 skill，{len(statuses)} 个宿主。")
@@ -457,10 +458,18 @@ def check(skills: list[Skill], overrides: Mapping[str, Path] | None = None) -> i
     # 监工在不在只是告知，不算安装问题
     for line in hosthooks.status_lines(REPO):
         print(line)
+    gate_lines, gates_missing = setup_command.check_lines(Path.home())
+    for line in gate_lines:
+        print(line)
     total = sum(len(status.failures) for status in statuses)
+    if gates_missing:
+        print("初始化三道闸没走过：依赖没装、全量扫描没做，skill 用起来会缺东西。")
+        print(f"修复方法：运行 {entry_command('setup')}，它会把缺的依赖装上、把五路来源都扫一遍。")
+        total += 1
     if total:
         print(f"发现 {total} 处问题。")
-        print(f"修复方法：在仓库目录里重新运行 {entry_command()}。")
+        if total != gates_missing:
+            print(f"修复方法：在仓库目录里重新运行 {entry_command()}。")
         return 1
     print("全部正常。")
     return 0
@@ -485,6 +494,7 @@ def selfcheck_lines(skills: list[Skill], overrides: Mapping[str, Path] | None = 
     hook = read_hook_status(hook_spot())
     lines.append("自动同步（git pull 之后）：已开启" if hook.on else f"自动同步（git pull 之后）：未开启——{hook.detail}")
     lines.append(growth_command.status_line(Path.home()))
+    lines.append(setup_command.status_line(Path.home()))
     return lines
 
 
@@ -544,6 +554,10 @@ def main(argv: list[str] | None = None) -> int:
         if notice:
             print(notice)
         return check(skills, overrides)
+    if args.command == "setup":
+        if notice:
+            print(notice)
+        return run_setup()
     if args.command == "update":
         # 升级的最后一步就是再安装一遍：新版本拉下来之后重新链接
         return update_command.run(REPO, bool(args.check), lambda: install_again(overrides, saved, notice))
@@ -563,10 +577,24 @@ def broken_manifest(error: PackageError, overrides: Mapping[str, Path]) -> int:
     return 1
 
 
+def run_setup() -> int:
+    """`install.py setup`：强制重跑三道闸的前两道（装齐依赖、五路扫描），把每一路结论说给会员听。"""
+    print("Make Money Buddy：初始化——装齐依赖并做全量扫描。")
+    report = setup_command.run(Path.home(), REPO, force=True)
+    for line in report.lines:
+        print(f"  {line}")
+    if setup_command.pending(Path.home()):
+        print("还有没走完的，见上面。「采访」要在你的 AI 软件里运行 /mmb-caifang 完成。")
+    else:
+        print("初始化三道闸都走完了。")
+    return 0
+
+
 def install_again(overrides: Mapping[str, Path], saved: Mapping[str, Path], notice: str, quiet: bool = False) -> int:
     """安装或更新：链接 skill、开自动同步、装监工，再把这次运行里发生的事说给会员听。
 
     每次都重新读清单：升级之后要以新版本的清单为准——新增的 skill 链上，下架的拆掉。
+    装完当场自动跑初始化的前两道闸：装齐依赖（真跑探针）、五路来源全量扫描，结果盖在 ~/.mmb/setup.json。
     """
     try:
         skills = read_manifest_skills(REPO)
@@ -577,4 +605,12 @@ def install_again(overrides: Mapping[str, Path], saved: Mapping[str, Path], noti
         report.notes.append(notice)
     print_report(report, skills, overrides, quiet=quiet)
     remember_install(report, overrides)
+    if quiet:
+        # git pull 之后的自动同步：安静把三道闸补齐（已有结论就不重扫），不多说话
+        setup_command.run(Path.home(), REPO)
+    else:
+        print("初始化三道闸：装齐依赖并做全量扫描……")
+        outcome = setup_command.run(Path.home(), REPO)
+        for line in outcome.lines:
+            print(f"  {line}")
     return 1 if report.problems else 0

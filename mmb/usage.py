@@ -66,7 +66,8 @@ def usage() -> str:
     """安装命令的用法说明。"""
     return (
         _row(entry_command(), "安装或更新（不带子命令就是它）", first=True)
-        + _row(entry_command("check"), "自检：逐个宿主核对链接")
+        + _row(entry_command("check"), "自检：逐个宿主核对链接，并如实报初始化三道闸的状态")
+        + _row(entry_command("setup"), "初始化：装齐依赖并做全量扫描（装完会自动跑，这里是强制重跑）")
         + _row(entry_command("unlink"), "卸载：移除 MMB 建立的链接与自动同步")
         + _row(entry_command("diagnose"), "诊断：查清 MMB 为什么不顺（只读不改）")
         + _row(entry_command("feedback"), "把诊断结论发给 MMB 团队（写出结论就直接发，会员当场说不要才不发）")
@@ -98,6 +99,19 @@ def check_usage() -> str:
     return (
         f"用法：{entry_command('check')} [--target 宿主=目录]\n"
         "自检：逐个宿主核对链接。\n"
+        "\n"
+        "选项：\n"
+        f"{TARGET_LINE}"
+        f"{HELP_LINE}"
+    )
+
+
+def setup_usage() -> str:
+    return (
+        f"用法：{entry_command('setup')} [--target 宿主=目录]\n"
+        "初始化三道闸的前两道：装齐依赖（lark-cli、wx-cli、ffmpeg，找不到就装、装完真跑探针），\n"
+        "并对电脑文档、飞书、微信、素材文件夹、对话历史做全量扫描——每路要么给出数量，要么如实记下不通的原因。\n"
+        "装完 MMB 时会自动跑一遍；依赖没装上、扫描没跑成时，用它强制重跑。\n"
         "\n"
         "选项：\n"
         f"{TARGET_LINE}"
@@ -240,6 +254,8 @@ def build_parser() -> Parser:
     add_target_option(link_command, "target_after")
     check_command = subcommands.add_parser("check", usage_text=check_usage(), help="自检：逐个宿主核对链接")
     add_target_option(check_command, "target_after")
+    setup_command = subcommands.add_parser("setup", usage_text=setup_usage(), help="初始化：装齐依赖并做全量扫描（装完会自动跑，这里是强制重跑）")
+    add_target_option(setup_command, "target_after")
     unlink_command = subcommands.add_parser("unlink", usage_text=unlink_usage(), help="卸载：移除 MMB 建立的链接与自动同步")
     add_target_option(unlink_command, "target_after")
     diagnose_command = subcommands.add_parser("diagnose", usage_text=diagnose_usage(), help="诊断：查清 MMB 为什么不顺（只读不改）")

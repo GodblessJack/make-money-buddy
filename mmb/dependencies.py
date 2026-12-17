@@ -32,6 +32,13 @@ WX_RELEASE_API = "https://api.github.com/repos/pandorafuture/wx-cli/releases/lat
 USER_AGENT = "MakeMoneyBuddy-Dependency-Installer/1.0"
 DOWNLOAD_LIMIT = 128 * 1024 * 1024
 
+# 写这个环境变量就是不自动安装：只探测、如实说「还没装」。测试与离线环境用它，免得安装命令去碰网络。
+OFFLINE_ENV = "MMB_DEPS_OFFLINE"
+
+
+def offline() -> bool:
+    return bool(os.environ.get(OFFLINE_ENV, "").strip())
+
 
 @dataclass(frozen=True)
 class Dependency:
@@ -86,7 +93,7 @@ def ensure_lark(home: Path, *, install: bool = True) -> Dependency:
     found = locate_lark(home)
     if found is not None:
         return Dependency(True, found, "已找到飞书官方命令行工具。")
-    if not install:
+    if not install or offline():
         return Dependency(False, None, "还没安装飞书官方命令行工具 lark-cli。")
     npx = shutil.which("npx")
     if npx is None:
@@ -242,12 +249,24 @@ def ensure_wx(home: Path, *, install: bool = True) -> Dependency:
             "wx-cli 已安装，但还没有拿到本机微信的只读授权或数据库密钥。它不会自动重启微信；请在终端完成一次授权后再扫描。",
             needs_authorization=True,
         )
-    if not install:
+    if not install or offline():
         return Dependency(False, None, "还没安装微信只读依赖 wx-cli。")
     result = install_wx(home)
     if not result.ok or result.path is None:
         return result
     return ensure_wx(home, install=False)
+
+
+def probe_ffmpeg() -> Dependency:
+    """真跑探针验证 ffmpeg 调得动：不只是找得到，还要 `ffmpeg -version` 真执行成功。"""
+    found = shutil.which("ffmpeg")
+    if found is None:
+        return Dependency(False, None, "还没安装 ffmpeg；装好之后剪口播、分离人声这些活才能干。")
+    probe = _run([found, "-version"], timeout=15)
+    if probe is None or probe.returncode != 0:
+        return Dependency(False, Path(found), "找到了 ffmpeg，但跑不起来；重新安装 ffmpeg 后再试。")
+    first = (probe.stdout or "").splitlines()[0].strip() if probe.stdout else ""
+    return Dependency(True, Path(found), first or "ffmpeg 可用。")
 
 
 def pdf_reader(home: Path) -> tuple[Any | None, str]:

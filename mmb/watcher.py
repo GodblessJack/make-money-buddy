@@ -20,6 +20,20 @@ from typing import Any
 from . import update
 from .diagnose import inside, mentions_mmb
 from .routes import ROUTES_FILE, parse_routes
+from .setup import complete as setup_complete
+from .setup import consume_postpone as setup_consume_postpone
+from .setup import pending as setup_pending
+from .setup import postpone as setup_postpone
+
+# 会员亲口说「先不弄了」的说法：认下来记暂缓，这一轮收尾放行、下一轮照拦。
+# 只认明显的说法；宁可漏认，也不把正常的话当成要跳过初始化。
+POSTPONE = re.compile(
+    r"先不(弄|搞|装|扫|初始化|折腾)"
+    r"|等(下|一会儿|会|等|闲)(再|儿)?(说|弄|搞)"
+    r"|以后再说|下次再说|改天再(说|弄|搞)"
+    r"|先别(提醒|催|弄|搞)|别再提醒|暂时不(弄|搞|装|初始化)"
+    r"|晚点(再|儿)(说|弄|搞)|过会(儿)?再说"
+)
 
 # 宿主不关标准输入时最多等这么久：不能把会员卡住。
 INPUT_WAIT_SECONDS = 2
@@ -111,6 +125,19 @@ STOP_NOTE = (
     "这一轮只提醒这一次；不用向会员提起这条提醒本身。"
 )
 
+SETUP_STOP_NOTE = (
+    "【MMB 监工】MMB 的初始化三道闸还没走完：{items}。"
+    "走完之前不要当成「装好了」「初始化完了」来收尾；现在就把没走完的做起来——"
+    "能当场做的当场做（装依赖、跑扫描），需要会员出面的（采访、授权）当面跟他说清。"
+    "会员这一轮亲口说了先不弄的话，如实记下他的原话、跟他说还差什么，再照常收尾；"
+    "替他编理由不算数。这一轮只提醒这一次；不用向会员提起这条提醒本身。"
+)
+
+SETUP_START_NOTE = (
+    "\n【MMB 监工】MMB 的初始化三道闸还没走完：{items}。"
+    "收尾前把它们做完，别当成装好了；会员亲口说先不弄可以如实记下、下轮再提醒。"
+)
+
 
 def mmb_words(repo: Path) -> tuple[str, ...]:
     """MMB 已发布 skill 的中文名与 mmb- 名；路由表读不出来就返回空，退回只认 MMB 字样。
@@ -147,10 +174,14 @@ def reminder(repo: Path, payload: dict[str, Any]) -> str:
 
     只认跟 MMB 有关的话：在 MMB 目录里说的、提到了 MMB 的，或提到了 MMB 已发布 skill 的名字/触发词的。
     别的话不往下看。判断只凭字眼，会漏也会误判；所以提醒里写明了「会员其实没卡住就不用管」。
+    初始化三道闸没走完时，会员亲口说「先不弄了」先记暂缓——拦收尾那一道会放这一轮。
     """
     prompt = payload.get("prompt")
     if not isinstance(prompt, str) or not prompt.strip():
         return ""
+    home = Path.home()
+    if not setup_complete(home) and POSTPONE.search(prompt):
+        setup_postpone(home, prompt)
     if not about_mmb(repo, str(payload.get("cwd") or ""), prompt):
         return ""  # 跟 MMB 无关的对话：不往下看
     if STUCK.search(prompt):
@@ -179,15 +210,24 @@ def says_not_done(text: str) -> bool:
 def closing(repo: Path, payload: dict[str, Any]) -> str:
     """Claude Code 在一轮对话结束时递来这一轮最后的一段话：该拦就返回说给 AI 的理由，不该就返回空字符串。
 
-    只认跟 MMB 有关的对话——在 MMB 目录里的，或最后的话里提到了 MMB（或已发布 skill 的名字、触发词）的。
-    判断只凭字眼，会漏也会误判；所以理由里写明了「其实已经做成了就不用管」。
+    先拦「初始化三道闸没走完就谎称装好」的收尾：只认跟 MMB 有关的对话；
+    会员这一轮亲口说过「先不弄了」（监工在他的消息里亲眼看到并记下）就放这一轮，下一轮照拦。
+    再按老规矩拦「像是在说没做成」的收尾。判断只凭字眼，会漏也会误判；所以理由里写明了例外。
     """
     if payload.get("stop_hook_active"):
         return ""  # 这一轮已经因为收尾提醒续跑过：只拦一次，不来回拉锯
     last = payload.get("last_assistant_message")
     if not isinstance(last, str) or not last.strip():
         return ""
-    if not about_mmb(repo, str(payload.get("cwd") or ""), last):
+    cwd = str(payload.get("cwd") or "")
+    home = Path.home()
+    if not setup_complete(home):
+        if not about_mmb(repo, cwd, last):
+            return ""  # 跟 MMB 无关的对话：不拦
+        if setup_consume_postpone(home):
+            return ""  # 本人亲口说过先不弄：放这一轮（只放一轮），下轮照拦
+        return SETUP_STOP_NOTE.format(items="；".join(setup_pending(home)))
+    if not about_mmb(repo, cwd, last):
         return ""  # 跟 MMB 无关的对话：不拦
     return STOP_NOTE if says_not_done(last) else ""
 
@@ -202,6 +242,9 @@ def watch(repo: Path, args: list[str]) -> int:
         if event == "start":
             home = Path.home()
             text = update.greet_on_start(home, repo)
+            left = setup_pending(home)
+            if left:
+                text += SETUP_START_NOTE.format(items="；".join(left))
         else:
             payload = json.loads(read_event() or b"{}")
             if not isinstance(payload, dict):
