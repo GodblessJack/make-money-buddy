@@ -518,9 +518,9 @@ ABILITIES: tuple[Ability, ...] = (
         has_videos,
     ),
     Ability(
-        ("mmb-fengmian-douyin", "mmb-fengmian-xiaohongshu", "mmb-fengmian-shipinhao"),
+        ("mmb-fengmian",),
         "封面",
-        "给成片做抖音、小红书、视频号三个平台的封面",
+        "从原视频截图加工或用 Arc CLI 生图，默认交付竖版和横版",
         has_videos,
     ),
     Ability(

@@ -485,6 +485,9 @@ class AccountRecord:
     mainline: str
     hooks: str
     structure: str
+    report: str = ""
+    diagnosis: str = ""
+    account_url: str = ""
 
 
 @dataclass(frozen=True)
@@ -676,6 +679,9 @@ def _load(home: Path) -> tuple[list[AccountRecord], list[VideoRecord]]:
         mainline = _missing(fields.get("内容主线") or _body_value(body, "内容主线"))
         hooks = _missing(fields.get("钩子习惯") or _body_value(body, "钩子习惯"))
         structure = _missing(fields.get("结构习惯") or _body_value(body, "结构习惯"))
+        report = _artifact_href(fields.get("报告", ""))
+        diagnosis = _clean(fields.get("完整度"))
+        account_url = _clean(fields.get("账号链接"))
         accounts.append(
             AccountRecord(
                 relpath=relpath,
@@ -687,6 +693,9 @@ def _load(home: Path) -> tuple[list[AccountRecord], list[VideoRecord]]:
                 mainline=mainline,
                 hooks=hooks,
                 structure=structure,
+                report=report,
+                diagnosis=diagnosis,
+                account_url="" if account_url == "未获取" else account_url,
             )
         )
     accounts.sort(key=lambda item: (item.recent, item.author), reverse=True)
@@ -696,7 +705,19 @@ def _load(home: Path) -> tuple[list[AccountRecord], list[VideoRecord]]:
 def _video_matches(video: VideoRecord, author: str, platform_key: str, platform: str) -> bool:
     if video.author != author:
         return False
-    return not platform_key or video.platform == platform or video.platform == platform_key
+    return not platform_key or _platform_family(video.platform) == _platform_family(platform or platform_key)
+
+
+def _platform_family(value: str) -> str:
+    """把同一平台的旧称和显示名归到一组；只用于关联，不改变展示文字。"""
+    text = str(value or "").strip().lower()
+    if text in ("shipinhao", "wechat_channels", "wxchannels") or "视频号" in text:
+        return "shipinhao"
+    if text in ("xiaohongshu", "xhs") or "红书" in text:
+        return "xiaohongshu"
+    if text in ("douyin", "dy") or "抖音" in text:
+        return "douyin"
+    return text
 
 
 def _shell(title: str, body: str, script: str = "") -> str:
@@ -923,6 +944,11 @@ def render_accounts(home: Path) -> str:
                 '<div class="account-brief"><span>钩子习惯</span>'
                 f'<p class="desk-clamp-2">{_e(hooks)}</p></div>'
             )
+        if account.diagnosis:
+            briefs.append(
+                '<div class="account-brief"><span>诊断完整度</span>'
+                f'<p class="desk-clamp-2">{_e(account.diagnosis)}</p></div>'
+            )
         cards.append(
             '<article class="desk-item">'
             '<div class="account-head">'
@@ -937,7 +963,13 @@ def render_accounts(home: Path) -> str:
             + f'<p class="desk-clamp-2">{_e(account.recent)}</p></div>'
             + "</div>"
             + '<div class="desk-foot">'
-            + f'<span class="desk-meta">已拆 <b>{account.count}</b> 条视频</span>'
+            + f'<span class="desk-meta">已拆 <b>{account.count}</b> 条视频'
+            + (
+                f' · <a href="{_e(account.report)}">诊断报告</a>'
+                if account.report
+                else ""
+            )
+            + "</span>"
             + f'<a class="desk-open" href="{_e(href)}">查看账号档案</a>'
             + "</div></article>"
         )

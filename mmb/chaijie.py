@@ -32,7 +32,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from . import atomic, baogao, brain, deliverable, xiazai, zhuanxie
+from . import atomic, baogao, brain, deliverable, platform_metrics, xiazai, zhuanxie
 from .links import show
 from .tools import RESTART, find_tool
 from .usage import Parser
@@ -386,6 +386,7 @@ def prepare(
     except xiazai.XiazaiError as error:
         raise ChaijieError(str(error)) from error
     normalized = _metadata_for(video, probe, link, metadata_file)
+    normalized = platform_metrics.enrich_metadata(normalized, home=home)
     media = normalized.get("media")
     if not isinstance(media, Mapping):
         raise ChaijieError("统一元数据里的 media 读不出来。重新整理一份元数据再试。")
@@ -710,6 +711,30 @@ def _write_project(work: Work) -> None:
         raise ChaijieError(f"工程文件写不进去（{show(project_path(work.directory))}）：{error.strerror or error}。") from error
 
 
+def enrich_work_metadata(
+    home: Path,
+    work: Work,
+    *,
+    chrome: str | None = None,
+    best_effort: bool = True,
+) -> Work:
+    """补采公开互动与发布日期；有变化就同步回工程元数据。"""
+    try:
+        enriched = platform_metrics.enrich_metadata(
+            work.metadata,
+            home=home,
+            chrome=chrome,
+            best_effort=best_effort,
+        )
+    except platform_metrics.EnrichmentError as error:
+        raise ChaijieError(f"公开数据补采没成功：《{work.title}》——{error}") from error
+    if dict(enriched) == dict(work.metadata):
+        return work
+    updated = replace(work, metadata=enriched)
+    _write_project(updated)
+    return updated
+
+
 def load_work(directory: Path) -> Work:
     """读回一个拆解工程；工程文件缺了、坏了都中文说清。"""
     directory = directory.expanduser().resolve()
@@ -953,7 +978,7 @@ def load_analysis(path: Path, work: Work) -> Analysis:
     author = _optional_text(data.get("作者")) or work.author
     if not author.strip():
         raise ChaijieError(
-            "拆解结论里要有作者：对标账号页按「平台 + 作者」归并，作者认不出时先看一眼前面的画面或元数据，补上再保存。"
+            "拆解结论里要有作者：对标视频页要记录作者；作者认不出时先看一眼前面的画面或元数据，补上再保存。单条拆解不会自动创建对标账号。"
         )
     verdict = _required_text(data, "一句话结论", "拆解结论")
 
@@ -1286,7 +1311,7 @@ def report_markdown(work: Work, transcript: Transcript, metrics: Metrics, analys
         "| 指标 | 数值 | 说明 |",
         "| --- | --- | --- |",
         f"| 平台 | {_cell(work.label)} | {_cell(work.platform)} |",
-        f"| 作者 | {_cell(analysis.author)} | 对标账号页按它归并 |",
+        f"| 作者 | {_cell(analysis.author)} | 视频页记录作者；单条拆解不创建正式对标账号 |",
         f"| 时长 | {work.duration:.1f} 秒 | {work.width}×{work.height}，编码 {_cell(work.codec)} |",
         f"| 公开互动 | {_cell(_metrics_text(work.metadata))} | 没有拿到就如实写，不估算播放量 |",
         f"| 开头钩子 | {_cell(analysis.hook.kind)} | 开头 3 秒的判断见下一节 |",
@@ -1784,7 +1809,7 @@ def _author_from_model(model: Mapping[str, object], work: Work) -> str:
 
 
 def editorial_model_to_analysis(model: Mapping[str, object], work: Work) -> Analysis:
-    """从一份 report-model-v1.json 抽出摘要 Analysis，用于同步写入大脑对标视频与对标账号页。"""
+    """从一份 report-model-v1.json 抽出摘要 Analysis，用于同步写入大脑对标视频页。"""
     title = _optional_text(model.get("title")) or work.title
     author = _author_from_model(model, work)
     verdict = _optional_text(model.get("verdict")) or title
@@ -1980,8 +2005,21 @@ def render_editorial_for_work(
     """用一份野蛮姐原版 report-model-v1.json 渲染杂志风 HTML + 成对 PDF，交付进工作台并同步大脑对标库。"""
     if require_brain and not brain.initialized(home):
         raise ChaijieError(not_initialized())
+    work = enrich_work_metadata(home, work, chrome=chrome)
     model_path = model_file.expanduser().resolve()
     raw_model = _read_json_object(model_path, "杂志风报告模型")
+    merged_model = platform_metrics.merge_report_model(raw_model, work.metadata)
+    if merged_model != raw_model:
+        try:
+            atomic.write(
+                model_path,
+                (json.dumps(merged_model, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+            )
+        except OSError as error:
+            raise ChaijieError(
+                f"补采到的平台数据写不进报告模型（{show(model_path)}）：{error.strerror or error}。"
+            ) from error
+        raw_model = merged_model
 
     html_out = work.directory / "teardown-v1.html"
     rendered = _run_editorial_renderer(model_path, html_out, skip_pdf=skip_pdf, chrome=chrome)
@@ -2021,7 +2059,9 @@ def render_editorial_for_work(
                 scene_count=sum(1 for frame in work.frames if frame.kind == FRAME_SCENE),
             )
         video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
-        linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+        linked_pages = [f"brain/duibiao/{video_page.name}"]
+        if account_page is not None:
+            linked_pages.append(f"brain/duibiao/{account_page.name}")
 
     placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
         home,
@@ -2052,7 +2092,7 @@ def render_editorial_for_work(
     )
 
 
-# ---- 写大脑：对标视频 + 对标账号 ----
+# ---- 写大脑：单条视频只写对标视频 ----
 
 
 def save(
@@ -2063,14 +2103,18 @@ def save(
     skip_pdf: bool = False,
     chrome: str | None = None,
 ) -> Saved:
-    """把拆解结论写进大脑的两类页面，并用野蛮姐杂志风模板渲染成对 HTML + PDF 交付进工作台。
+    """把单条视频拆解写进大脑，并渲染成对 HTML + PDF 交付进工作台。
 
     支持两种输入 JSON：
     - MMB 中文 `分析.json`：校验并自动转换为 `report-model-v1.json`，走杂志风模板渲染；
-    - 野蛮姐原版 `report-model-v1.json`：直接按原版模型走杂志风模板渲染并同步大脑对标库。
+    - 野蛮姐原版 `report-model-v1.json`：直接按原版模型走杂志风模板渲染并同步大脑对标视频。
+
+    单条视频拆解不自动创建正式对标账号。若该平台、作者已经有账号分析形成的
+    正式账号页，则把这条视频挂到该账号；否则只保留作者信息。
     """
     if not brain.initialized(home):
         raise ChaijieError(not_initialized())
+    work = enrich_work_metadata(home, work, chrome=chrome)
     raw_input = _read_json_object(analysis_file, "拆解结论")
     if is_editorial_model(raw_input):
         return render_editorial_for_work(
@@ -2130,13 +2174,16 @@ def save(
 
     report_link = _next_report_link(home, source)
     video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
+    linked_pages = [f"brain/duibiao/{video_page.name}"]
+    if account_page is not None:
+        linked_pages.append(f"brain/duibiao/{account_page.name}")
     try:
         placed, title, version, delivered_pdf = _write_editorial_deliverable(
             home,
             source,
             f"《{analysis.title}》内容拆解",
             html_text,
-            [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"],
+            linked_pages,
             extra_files=files,
             pdf_path=work_pdf,
         )
@@ -2166,6 +2213,45 @@ def save(
     )
 
 
+def refresh_public_metadata(home: Path, directory: Path, *, chrome: str | None = None) -> Work:
+    """给旧工程补一次公开数据，并同步工程、报告模型和已有大脑页。"""
+    work = enrich_work_metadata(home, load_work(directory), chrome=chrome, best_effort=False)
+    model_path = work.directory / "report-model-v1.json"
+    if model_path.is_file():
+        model = _read_json_object(model_path, "杂志风报告模型")
+        merged = platform_metrics.merge_report_model(model, work.metadata)
+        if merged != model:
+            try:
+                atomic.write(
+                    model_path,
+                    (json.dumps(merged, ensure_ascii=False, indent=2) + "\n").encode("utf-8"),
+                )
+            except OSError as error:
+                raise ChaijieError(f"报告模型写不进去（{show(model_path)}）：{error.strerror or error}。") from error
+
+    page = brain.folder(home) / "duibiao" / f"视频-{work.platform}-{work.content_id}.md"
+    if page.is_file():
+        values = _metric_map(work.metadata.get("metrics"))
+        published = _date_text(work.metadata.get("published_at")) or "未获取"
+        fields = {
+            "发布日期": published,
+            "点赞": values.get("likes") or "未获取",
+            "收藏": values.get("collects") or "未获取",
+            "转发": values.get("shares") or "未获取",
+            "评论": values.get("comments") or "未获取",
+        }
+        try:
+            text = page.read_text(encoding="utf-8")
+            for label, value in fields.items():
+                text = brain.set_field(text, label, value)
+                text = re.sub(rf"(?m)^- {re.escape(label)}：.*$", f"- {label}：{value}", text, count=1)
+            text = brain.set_field(text, "更新", brain.today())
+            brain.write(page, text)
+        except (OSError, brain.BrainError) as error:
+            raise ChaijieError(f"大脑对标页没更新成功（{show(page)}）：{error}。") from error
+    return work
+
+
 def _next_report_link(home: Path, source: Path) -> str:
     """按 baogao 的编号规则，先算出这一次报告会落在哪（好写进大脑页面）。"""
     serial, version = baogao.next_version(home, source)
@@ -2180,8 +2266,8 @@ def _save_brain(
     report_link: str,
     *,
     when: str | None = None,
-) -> tuple[Path, Path]:
-    """写对标视频页与对标账号页：新视频建页，重复拆解更新同一页并追加时间线。"""
+) -> tuple[Path, Path | None]:
+    """写对标视频页；已有正式对标账号时保留关联，不因单条拆解创建账号。"""
     day = when or brain.today()
     root = brain.folder(home) / "duibiao"
     try:
@@ -2190,6 +2276,7 @@ def _save_brain(
         raise ChaijieError(f"对标档案目录建不出来（{show(root)}）：{error.strerror or error}。") from error
     account_name = _account_name(work.platform, analysis.author)
     account_page = root / account_name
+    formal_account = account_page if account_page.is_file() else None
     video_page = root / f"视频-{work.platform}-{work.content_id}.md"
     new_video = not video_page.exists()
     facts = _resolved_facts(work, metrics, analysis)
@@ -2222,7 +2309,6 @@ def _save_brain(
         "CTA位置": analysis.structure.cta.position,
         "拆解日期": day,
         "更新": day,
-        "对标账号": account_name,
         "报告": report_link,
         "工程": (
             f"{WORK_IN_MMB.as_posix()}/{work.key}"
@@ -2235,50 +2321,15 @@ def _save_brain(
             else (show(work.transcript) if work.transcript is not None and work.transcript.is_file() else "未获取")
         ),
     }
+    if formal_account is not None:
+        video_fields["对标账号"] = formal_account.name
     video_sections = _video_sections(work, metrics, analysis, facts)
     video_timeline = (
         f"{day} {LOG_ACTOR}：拆了《{analysis.title}》（{work.label}，{work.duration:.1f} 秒），"
         f"报告在 {report_link}。"
     )
     _write_brain_page(video_page, video_fields, f"对标视频：{analysis.title}", video_sections, video_timeline, new_video)
-
-    videos = _videos_of(root, work.platform, analysis.author)
-    account_fields = {
-        "页面": "对标账号",
-        "平台": work.platform,
-        "平台名": work.label,
-        "作者": analysis.author,
-        "拆解视频数": str(len(videos)),
-        "最近拆解": f"{analysis.title}（{day}）",
-        "定位": analysis.account.positioning or "未获取",
-        "内容主线": analysis.account.mainline or "未获取",
-        "钩子习惯": analysis.account.hooks or "未获取",
-        "结构习惯": analysis.account.structure or "未获取",
-        "更新": day,
-    }
-    account_sections = [
-        (
-            "当前结论",
-            [
-                f"定位：{analysis.account.positioning or '未获取'}",
-                f"内容主线：{analysis.account.mainline}",
-                f"钩子习惯：{analysis.account.hooks}",
-                f"结构习惯：{analysis.account.structure}",
-                f"节奏与 CTA：{analysis.account.rhythm_cta}",
-                f"值得学：{analysis.account.worth}",
-                f"不要照抄：{analysis.account.avoid}",
-            ],
-        ),
-        ("已拆解的视频", [f"[{_alt(item['标题'])}]({item['页面']})（{item['拆解日期']}）" for item in videos] or ["（还没有）"]),
-    ]
-    account_timeline = (
-        f"{day} {LOG_ACTOR}：拆了《{analysis.title}》，"
-        f"{'新收录一条对标视频' if new_video else '重拆并更新了同一页'}。"
-    )
-    _write_brain_page(
-        account_page, account_fields, f"对标账号：{analysis.author}", account_sections, account_timeline, not account_page.exists()
-    )
-    return video_page, account_page
+    return video_page, formal_account
 
 
 def import_editorial_snapshot(
@@ -2291,7 +2342,7 @@ def import_editorial_snapshot(
     *,
     when: str | None = None,
 ) -> Saved:
-    """把一份已经做完的杂志风拆解接进 MMB：报告、对标视频和它的作者账号一起入库。
+    """把一份已经做完的杂志风拆解接进 MMB：只导入对标视频和报告。
 
     HTML 与模型都来自会员电脑上原来的拆解产物，不重新推演、不补写结论。
     """
@@ -2331,7 +2382,9 @@ def import_editorial_snapshot(
         except (OSError, brain.BrainError) as error:
             raise ChaijieError(f"对标视频的{key}没写进大脑：{error}") from error
 
-    linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+    linked_pages = [f"brain/duibiao/{video_page.name}"]
+    if account_page is not None:
+        linked_pages.append(f"brain/duibiao/{account_page.name}")
     placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
         home,
         source_key,
@@ -2343,7 +2396,7 @@ def import_editorial_snapshot(
     if actual_link != report_link:
         _set_video_report(video_page, actual_link)
     try:
-        brain.log(home, LOG_ACTOR, f"导入已有拆解《{title}》，同时归入对标账号「{analysis.author}」")
+        brain.log(home, LOG_ACTOR, f"导入已有拆解《{title}》")
     except brain.BrainError:
         pass
     return Saved(
@@ -2503,6 +2556,8 @@ _LEGACY_DOWNLOAD_FLAG = "--" + "允许下载"
 USAGE = (
     "用法：python3 chaijie.py --prepare 视频文件 [--link \"分享链接\"] [--metadata 元数据.json] [--transcript 转写.json]\n"
     "      校验媒体、整理统一元数据、抽关键帧与联系单，建出一份拆解工程\n"
+    "      python3 chaijie.py --enrich 工程目录 [--chrome 路径]\n"
+    "      给旧工程补采发布日期与点赞/收藏/转发/评论，并同步报告模型和大脑页\n"
     "      python3 chaijie.py --transcribe 工程目录 [--model small]\n"
     "      用 faster-whisper 转写工程里的视频（缺失模型时默认直接下载）\n"
     "      python3 chaijie.py --save 工程目录 --analysis 分析.json [--skip-pdf] [--chrome 路径]\n"
@@ -2514,6 +2569,7 @@ USAGE = (
     "\n"
     "选项：\n"
     "  --prepare 视频文件          会员本机的视频（先经 /mmb-xiazai 拿到，或会员自己保存的）\n"
+    "  --enrich 工程目录           给旧工程补采公开互动数据与发布日期；重新渲染就会带进工作台\n"
     "  --link 分享链接             公开分享链接；认平台与作品 ID\n"
     "  --metadata 元数据文件       一份统一元数据（platform / content_id / author / metrics / media）\n"
     "  --transcript 转写文件       已经有的转写 JSON；给了就不跑模型\n"
@@ -2534,6 +2590,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     """拆解脚本的参数；写错参数时的提示也是中文的。"""
     parser = Parser(prog="python3 chaijie.py", usage_text=USAGE, entry="python3 chaijie.py")
     parser.add_argument("--prepare", metavar="视频文件", help="本地视频：校验、抽关键帧、建工程")
+    parser.add_argument("--enrich", metavar="工程目录", help="补采旧工程的公开互动数据与发布日期")
     parser.add_argument("--link", metavar="分享链接", help="公开分享链接")
     parser.add_argument("--metadata", metavar="元数据文件", help="统一元数据 JSON")
     parser.add_argument("--transcript", metavar="转写文件", help="已有的转写 JSON")
@@ -2546,14 +2603,17 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--skip-pdf", dest="skip_pdf", action="store_true", help="跳过 PDF 生成，仅出 HTML")
     parser.add_argument("--chrome", metavar="路径", default=None, help="Chrome / Edge / Chromium 可执行文件路径")
     args = parser.parse_args(argv)
-    modes = [name for name in ("prepare", "transcribe", "save", "render_editorial") if getattr(args, name)]
+    modes = [name for name in ("prepare", "enrich", "transcribe", "save", "render_editorial") if getattr(args, name)]
     if len(modes) > 1:
-        parser.error("--prepare、--transcribe、--save、--render-editorial 一次只能用一个。")
+        parser.error("--prepare、--enrich、--transcribe、--save、--render-editorial 一次只能用一个。")
     if modes and modes[0] == "prepare":
         if args.analysis or args.model or args.skip_pdf or args.chrome:
             parser.error("--prepare 只认视频文件与 --link / --metadata / --transcript。")
         if args.legacy_allow_download:
             parser.error(f"{_LEGACY_DOWNLOAD_FLAG} 只跟 --transcribe 一起用。")
+    elif modes and modes[0] == "enrich":
+        if args.link or args.metadata or args.transcript or args.analysis or args.model or args.skip_pdf or args.legacy_allow_download:
+            parser.error("--enrich 只认工程目录（可选 --chrome）。")
     elif modes and modes[0] == "transcribe":
         if args.link or args.metadata or args.transcript or args.analysis or args.skip_pdf or args.chrome:
             parser.error("--transcribe 只认工程目录与 --model。")
@@ -2574,7 +2634,7 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     elif args.model:
         parser.error("--model 要跟 --transcribe 或 --render-editorial 一起用。")
     elif args.skip_pdf or args.chrome:
-        parser.error("--skip-pdf / --chrome 要跟 --save 或 --render-editorial 一起用。")
+        parser.error("--skip-pdf / --chrome 要跟 --save、--render-editorial 或 --enrich 一起用。")
     elif args.link or args.metadata or args.transcript:
         parser.error("--link、--metadata、--transcript 要跟 --prepare 一起用。")
     if not args.model:
@@ -2668,6 +2728,29 @@ def run(repo: Path, skill: Path, home: Path, argv: list[str]) -> int:
             )
             print(_prepared(work))
             return 0
+        if args.enrich:
+            work = refresh_public_metadata(
+                home,
+                Path(args.enrich),
+                chrome=str(args.chrome) if args.chrome else None,
+            )
+            values = _metric_map(work.metadata.get("metrics"))
+            print(f"公开数据补采完成：《{work.title}》")
+            print(
+                "  发布日期："
+                + (_date_text(work.metadata.get("published_at")) or "未获取")
+                + "；点赞："
+                + (values.get("likes") or "未获取")
+                + "；收藏："
+                + (values.get("collects") or "未获取")
+                + "；转发："
+                + (values.get("shares") or "未获取")
+                + "；评论："
+                + (values.get("comments") or "未获取")
+            )
+            print("  已同步：工程元数据、report-model-v1.json、已有大脑对标页。")
+            print(f"  重新出报告：python3 chaijie.py --render-editorial {show(work.directory)} --model {show(work.directory / 'report-model-v1.json')}")
+            return 0
         if args.transcribe:
             work = load_work(Path(args.transcribe))
             target = transcribe_work(home, work, str(args.model), bool(args.allow_download))
@@ -2724,16 +2807,17 @@ def _print_saved(saved: Saved, work: Work) -> None:
         print(f"  工程 PDF 副本（可直接发人）：{show(saved.work_pdf)}")
     elif saved.pdf_notice:
         print(f"  PDF 提示：{saved.pdf_notice}")
-    if saved.video_page is not None and saved.account_page is not None:
+    if saved.video_page is not None:
         print(f"  大脑：{show(saved.video_page)}")
-        print(f"        {show(saved.account_page)}")
+        if saved.account_page is not None:
+            print(f"        已关联正式对标账号：{show(saved.account_page)}")
     print(f"  转写与关键帧原图留在：{show(work.directory)}")
     print()
     print("跟会员说一句（用大白话）：杂志风拆解报告做好了，在工作台左边菜单的「报告」里；")
     if saved.work_pdf is not None:
         print(f"同款成对 PDF 也已经放在工程目录（{saved.work_pdf.name}），可以直接转发。")
     if saved.video_page is not None:
-        print("对标账号和这条视频的结论也存进大脑了，下一次选题、写稿会用到。想改结论就改 JSON 再存一次，是下一版。")
+        print("这条视频已经作为对标视频存进大脑；单条拆解不会自动创建对标账号。想改结论就改 JSON 再存一次，是下一版。")
 
 
 def _prepared(work: Work) -> str:

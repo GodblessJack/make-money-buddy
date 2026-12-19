@@ -12,6 +12,7 @@ from typing import Any
 FUNCTION_BUCKETS: tuple[str, ...] = (
     "rukou",
     "xuanti",
+    "duibiao",
     "chaijie",
     "xiegao",
     "zhizuo",

@@ -310,7 +310,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       <button type="button" id="zoom-out" aria-label="缩小" title="缩小"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
       <button type="button" id="zoom-reset" aria-label="回到全图" title="回到全图"><svg viewBox="0 0 16 16"><path d="M3 6V3h3M13 6V3h-3M3 10v3h3M13 10v3h-3"/></svg></button>
     </div>
-    <div class="graph-hint">拖动转一转 · 滚轮或双指缩放 · 点开看内容</div>
+    <div class="graph-hint">星图缓缓转动 · 拖动自己转 · 滚轮或双指缩放 · 点开看内容</div>
 
     <aside class="detail-panel" id="panel" aria-label="内容详情">
       <div class="d-top">
@@ -395,6 +395,8 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   var focusSet = new Set();
   var didInitialFit = false, ring3dActive = false, sucaiRing2dActive = false;
   var loadingHidden = false;
+  var reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  var AUTO_ROTATE_SPEED = 0.42;
 
   function domainOf(n) { return DOMAINS[n.domain] || DOMAINS.core; }
   function hideLoading() {
@@ -857,11 +859,13 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       open.setAttribute("href", node.href || "#");
     }
     panel.classList.add("open");
+    syncGraphAutoRotate();
   }
   function closePanel() {
     selected = null;
     focusSet = new Set();
     if (panel) { panel.classList.remove("open"); }
+    syncGraphAutoRotate();
   }
   document.getElementById("p-close").addEventListener("click", closePanel);
   document.getElementById("p-focus").addEventListener("click", function () { if (selected) { focusNode(selected, true); } });
@@ -1420,6 +1424,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
           setTimeout(hideLoading, 380);
         }
       });
+    syncGraphAutoRotate();
     var charge = graph.d3Force("charge");
     if (charge && charge.strength) { charge.strength(-120); }
     var linkF = graph.d3Force("link");
@@ -1438,6 +1443,13 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       requestAnimationFrame(loop);
       try { if (graph && didInitialFit) { updateLabels(); updateMedia(); updateCoreHalo(); } } catch (e) {}
     })();
+  }
+  function syncGraphAutoRotate() {
+    if (!graph) { return; }
+    var controls = graph.controls && graph.controls();
+    if (!controls) { return; }
+    controls.autoRotateSpeed = AUTO_ROTATE_SPEED;
+    controls.autoRotate = !selected && !document.hidden && !reduceMotion;
   }
   function zoomGraph(factor) {
     if (renderMode === "2d" && g2d) {
@@ -1542,6 +1554,7 @@ body.brain-page { overflow: hidden; background: var(--paper); }
       fitCamera2D(viewIds(), true);
     }
   });
+  document.addEventListener("visibilitychange", syncGraphAutoRotate);
   document.getElementById("zoom-in").addEventListener("click", function () { zoomGraph(1.32); });
   document.getElementById("zoom-out").addEventListener("click", function () { zoomGraph(1 / 1.32); });
   document.getElementById("zoom-reset").addEventListener("click", resetView);
