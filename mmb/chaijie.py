@@ -978,7 +978,7 @@ def load_analysis(path: Path, work: Work) -> Analysis:
     author = _optional_text(data.get("作者")) or work.author
     if not author.strip():
         raise ChaijieError(
-            "拆解结论里要有作者：对标账号页按「平台 + 作者」归并，作者认不出时先看一眼前面的画面或元数据，补上再保存。"
+            "拆解结论里要有作者：对标视频页要记录作者；作者认不出时先看一眼前面的画面或元数据，补上再保存。单条拆解不会自动创建对标账号。"
         )
     verdict = _required_text(data, "一句话结论", "拆解结论")
 
@@ -1311,7 +1311,7 @@ def report_markdown(work: Work, transcript: Transcript, metrics: Metrics, analys
         "| 指标 | 数值 | 说明 |",
         "| --- | --- | --- |",
         f"| 平台 | {_cell(work.label)} | {_cell(work.platform)} |",
-        f"| 作者 | {_cell(analysis.author)} | 对标账号页按它归并 |",
+        f"| 作者 | {_cell(analysis.author)} | 视频页记录作者；单条拆解不创建正式对标账号 |",
         f"| 时长 | {work.duration:.1f} 秒 | {work.width}×{work.height}，编码 {_cell(work.codec)} |",
         f"| 公开互动 | {_cell(_metrics_text(work.metadata))} | 没有拿到就如实写，不估算播放量 |",
         f"| 开头钩子 | {_cell(analysis.hook.kind)} | 开头 3 秒的判断见下一节 |",
@@ -1809,7 +1809,7 @@ def _author_from_model(model: Mapping[str, object], work: Work) -> str:
 
 
 def editorial_model_to_analysis(model: Mapping[str, object], work: Work) -> Analysis:
-    """从一份 report-model-v1.json 抽出摘要 Analysis，用于同步写入大脑对标视频与对标账号页。"""
+    """从一份 report-model-v1.json 抽出摘要 Analysis，用于同步写入大脑对标视频页。"""
     title = _optional_text(model.get("title")) or work.title
     author = _author_from_model(model, work)
     verdict = _optional_text(model.get("verdict")) or title
@@ -2059,7 +2059,9 @@ def render_editorial_for_work(
                 scene_count=sum(1 for frame in work.frames if frame.kind == FRAME_SCENE),
             )
         video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
-        linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+        linked_pages = [f"brain/duibiao/{video_page.name}"]
+        if account_page is not None:
+            linked_pages.append(f"brain/duibiao/{account_page.name}")
 
     placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
         home,
@@ -2090,7 +2092,7 @@ def render_editorial_for_work(
     )
 
 
-# ---- 写大脑：对标视频 + 对标账号 ----
+# ---- 写大脑：单条视频只写对标视频 ----
 
 
 def save(
@@ -2101,11 +2103,14 @@ def save(
     skip_pdf: bool = False,
     chrome: str | None = None,
 ) -> Saved:
-    """把拆解结论写进大脑的两类页面，并用野蛮姐杂志风模板渲染成对 HTML + PDF 交付进工作台。
+    """把单条视频拆解写进大脑，并渲染成对 HTML + PDF 交付进工作台。
 
     支持两种输入 JSON：
     - MMB 中文 `分析.json`：校验并自动转换为 `report-model-v1.json`，走杂志风模板渲染；
-    - 野蛮姐原版 `report-model-v1.json`：直接按原版模型走杂志风模板渲染并同步大脑对标库。
+    - 野蛮姐原版 `report-model-v1.json`：直接按原版模型走杂志风模板渲染并同步大脑对标视频。
+
+    单条视频拆解不自动创建正式对标账号。若该平台、作者已经有账号分析形成的
+    正式账号页，则把这条视频挂到该账号；否则只保留作者信息。
     """
     if not brain.initialized(home):
         raise ChaijieError(not_initialized())
@@ -2169,13 +2174,16 @@ def save(
 
     report_link = _next_report_link(home, source)
     video_page, account_page = _save_brain(home, work, metrics, analysis, report_link)
+    linked_pages = [f"brain/duibiao/{video_page.name}"]
+    if account_page is not None:
+        linked_pages.append(f"brain/duibiao/{account_page.name}")
     try:
         placed, title, version, delivered_pdf = _write_editorial_deliverable(
             home,
             source,
             f"《{analysis.title}》内容拆解",
             html_text,
-            [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"],
+            linked_pages,
             extra_files=files,
             pdf_path=work_pdf,
         )
@@ -2258,8 +2266,8 @@ def _save_brain(
     report_link: str,
     *,
     when: str | None = None,
-) -> tuple[Path, Path]:
-    """写对标视频页与对标账号页：新视频建页，重复拆解更新同一页并追加时间线。"""
+) -> tuple[Path, Path | None]:
+    """写对标视频页；已有正式对标账号时保留关联，不因单条拆解创建账号。"""
     day = when or brain.today()
     root = brain.folder(home) / "duibiao"
     try:
@@ -2268,6 +2276,7 @@ def _save_brain(
         raise ChaijieError(f"对标档案目录建不出来（{show(root)}）：{error.strerror or error}。") from error
     account_name = _account_name(work.platform, analysis.author)
     account_page = root / account_name
+    formal_account = account_page if account_page.is_file() else None
     video_page = root / f"视频-{work.platform}-{work.content_id}.md"
     new_video = not video_page.exists()
     facts = _resolved_facts(work, metrics, analysis)
@@ -2300,7 +2309,6 @@ def _save_brain(
         "CTA位置": analysis.structure.cta.position,
         "拆解日期": day,
         "更新": day,
-        "对标账号": account_name,
         "报告": report_link,
         "工程": (
             f"{WORK_IN_MMB.as_posix()}/{work.key}"
@@ -2313,50 +2321,15 @@ def _save_brain(
             else (show(work.transcript) if work.transcript is not None and work.transcript.is_file() else "未获取")
         ),
     }
+    if formal_account is not None:
+        video_fields["对标账号"] = formal_account.name
     video_sections = _video_sections(work, metrics, analysis, facts)
     video_timeline = (
         f"{day} {LOG_ACTOR}：拆了《{analysis.title}》（{work.label}，{work.duration:.1f} 秒），"
         f"报告在 {report_link}。"
     )
     _write_brain_page(video_page, video_fields, f"对标视频：{analysis.title}", video_sections, video_timeline, new_video)
-
-    videos = _videos_of(root, work.platform, analysis.author)
-    account_fields = {
-        "页面": "对标账号",
-        "平台": work.platform,
-        "平台名": work.label,
-        "作者": analysis.author,
-        "拆解视频数": str(len(videos)),
-        "最近拆解": f"{analysis.title}（{day}）",
-        "定位": analysis.account.positioning or "未获取",
-        "内容主线": analysis.account.mainline or "未获取",
-        "钩子习惯": analysis.account.hooks or "未获取",
-        "结构习惯": analysis.account.structure or "未获取",
-        "更新": day,
-    }
-    account_sections = [
-        (
-            "当前结论",
-            [
-                f"定位：{analysis.account.positioning or '未获取'}",
-                f"内容主线：{analysis.account.mainline}",
-                f"钩子习惯：{analysis.account.hooks}",
-                f"结构习惯：{analysis.account.structure}",
-                f"节奏与 CTA：{analysis.account.rhythm_cta}",
-                f"值得学：{analysis.account.worth}",
-                f"不要照抄：{analysis.account.avoid}",
-            ],
-        ),
-        ("已拆解的视频", [f"[{_alt(item['标题'])}]({item['页面']})（{item['拆解日期']}）" for item in videos] or ["（还没有）"]),
-    ]
-    account_timeline = (
-        f"{day} {LOG_ACTOR}：拆了《{analysis.title}》，"
-        f"{'新收录一条对标视频' if new_video else '重拆并更新了同一页'}。"
-    )
-    _write_brain_page(
-        account_page, account_fields, f"对标账号：{analysis.author}", account_sections, account_timeline, not account_page.exists()
-    )
-    return video_page, account_page
+    return video_page, formal_account
 
 
 def import_editorial_snapshot(
@@ -2369,7 +2342,7 @@ def import_editorial_snapshot(
     *,
     when: str | None = None,
 ) -> Saved:
-    """把一份已经做完的杂志风拆解接进 MMB：报告、对标视频和它的作者账号一起入库。
+    """把一份已经做完的杂志风拆解接进 MMB：只导入对标视频和报告。
 
     HTML 与模型都来自会员电脑上原来的拆解产物，不重新推演、不补写结论。
     """
@@ -2409,7 +2382,9 @@ def import_editorial_snapshot(
         except (OSError, brain.BrainError) as error:
             raise ChaijieError(f"对标视频的{key}没写进大脑：{error}") from error
 
-    linked_pages = [f"brain/duibiao/{video_page.name}", f"brain/duibiao/{account_page.name}"]
+    linked_pages = [f"brain/duibiao/{video_page.name}"]
+    if account_page is not None:
+        linked_pages.append(f"brain/duibiao/{account_page.name}")
     placed, delivered_title, version, delivered_pdf = _write_editorial_deliverable(
         home,
         source_key,
@@ -2421,7 +2396,7 @@ def import_editorial_snapshot(
     if actual_link != report_link:
         _set_video_report(video_page, actual_link)
     try:
-        brain.log(home, LOG_ACTOR, f"导入已有拆解《{title}》，同时归入对标账号「{analysis.author}」")
+        brain.log(home, LOG_ACTOR, f"导入已有拆解《{title}》")
     except brain.BrainError:
         pass
     return Saved(
@@ -2832,16 +2807,17 @@ def _print_saved(saved: Saved, work: Work) -> None:
         print(f"  工程 PDF 副本（可直接发人）：{show(saved.work_pdf)}")
     elif saved.pdf_notice:
         print(f"  PDF 提示：{saved.pdf_notice}")
-    if saved.video_page is not None and saved.account_page is not None:
+    if saved.video_page is not None:
         print(f"  大脑：{show(saved.video_page)}")
-        print(f"        {show(saved.account_page)}")
+        if saved.account_page is not None:
+            print(f"        已关联正式对标账号：{show(saved.account_page)}")
     print(f"  转写与关键帧原图留在：{show(work.directory)}")
     print()
     print("跟会员说一句（用大白话）：杂志风拆解报告做好了，在工作台左边菜单的「报告」里；")
     if saved.work_pdf is not None:
         print(f"同款成对 PDF 也已经放在工程目录（{saved.work_pdf.name}），可以直接转发。")
     if saved.video_page is not None:
-        print("对标账号和这条视频的结论也存进大脑了，下一次选题、写稿会用到。想改结论就改 JSON 再存一次，是下一版。")
+        print("这条视频已经作为对标视频存进大脑；单条拆解不会自动创建对标账号。想改结论就改 JSON 再存一次，是下一版。")
 
 
 def _prepared(work: Work) -> str:
