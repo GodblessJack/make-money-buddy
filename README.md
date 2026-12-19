@@ -2,7 +2,7 @@
 
 Make Money Buddy（MMB）是给会员（自媒体博主）用的 skill 集合，以单个包的形式分发：从选题、拆解、逐字稿、制作、剪辑到复盘，每个环节是一个 skill，由你正在用的宿主（Claude Code、Codex、WorkBuddy、DeepSeek Harness）来运行。
 
-**现状**：包的结构、安装命令与校验已经就位；目前发布 24 个 skill——[采访](skills/rukou/mmb-caifang/SKILL.md)、[长脑子](skills/rukou/mmb-zhangnaozi/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、[贴片](skills/jianji/mmb-tiepian/SKILL.md)、三个[封面](skills/jianji/mmb-fengmian-douyin/SKILL.md)（抖音、小红书、视频号各一个）、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[素材库](skills/zhizuo/mmb-sucai/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
+**现状**：包的结构、安装命令与校验已经就位；目前发布的能力包括[采访](skills/rukou/mmb-caifang/SKILL.md)、[长脑子](skills/rukou/mmb-zhangnaozi/SKILL.md)、[问问](skills/rukou/mmb-wenwen/SKILL.md)、[诊断](skills/rukou/mmb-zhenduan/SKILL.md)、[选题](skills/xuanti/mmb-xuanti/SKILL.md)、[逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md)、[找对标](skills/duibiao/mmb-duibiao-sousuo/SKILL.md)、[对标账号分析](skills/duibiao/mmb-duibiao-fenxizhanghao/SKILL.md)、[下载](skills/chaijie/mmb-xiazai/SKILL.md)、[拆解](skills/chaijie/mmb-chaijie/SKILL.md)、[报告](skills/fupan/mmb-baogao/SKILL.md)、[复盘](skills/fupan/mmb-fupan/SKILL.md)、[剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md)、[贴片](skills/jianji/mmb-tiepian/SKILL.md)、统一的[封面](skills/jianji/mmb-fengmian/SKILL.md)、[发布文案](skills/jianji/mmb-fabuwenan/SKILL.md)、[自动发布](skills/jianji/mmb-fabu/SKILL.md)、[提词器](skills/zhizuo/mmb-ticiqi/SKILL.md)、[提示词](skills/zhizuo/mmb-tishici/SKILL.md)、[配音](skills/zhizuo/mmb-peiyin/SKILL.md)、[素材库](skills/zhizuo/mmb-sucai/SKILL.md)、[动画](skills/zhizuo/mmb-donghua/SKILL.md)、[动画·HyperFrames 版](skills/zhizuo/mmb-donghua-hyperframes/SKILL.md)和[海报](skills/yunying/mmb-haibao/SKILL.md)。
 
 ## 安装
 
@@ -61,6 +61,8 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 | 写一条口播的稿子 | 在 AI 软件里说「帮我写逐字稿」，给它一个选题：写好的稿子存在你的电脑上，工作台里能看、能在页面上直接改、能一键复制 |
 | 整理我的素材、建素材库 | 在 AI 软件里说「整理我的素材」：告诉它你的素材文件夹在哪，扫描后视频、图片、音频、文本、PDF 与 Word 文档逐条建档，记下类型、大小、拍摄时间、设备、尺寸、时长、转写或摘要；再看图、看视频抽帧和转写、读文档内容，给每条写描述与标签。以后说「素材库里有什么」「搜早餐的素材」就能找到素材和原文件路径 |
 | 把一条对标视频下载回电脑 | 在 AI 软件里说「把这条视频下载下来」，粘贴分享链接：认出平台与作品后直接拿到本机并整理成统一元数据交给拆解 |
+| 搜对标账号和视频 | 在 AI 软件里描述你的赛道、目标用户或问题：Agent 结合本体和大脑搜索小红书、抖音、视频号，返回真实候选账号和视频；搜索只留在对话里，选中后再分析或拆解 |
+| 分析整个对标账号 | 在 AI 软件里选定账号并说「分析这个账号」：Agent 读取账号资料，复用已有视频拆解或调用拆解补齐代表视频，生成账号诊断；完成后账号和报告进入工作台 |
 | 拆一条对标视频：转写、关键帧、结构与钩子 | 在 AI 软件里说「拆解这条视频」：先经下载拿到本地视频，再转写、抽关键帧、做结构与开头 3 秒钩子分析；结论进大脑的对标档案，报告在工作台的「报告」里 |
 | 复盘一条自己发过的视频 | 在 AI 软件里说「复盘这条视频」，把平台后台的截图或导出的 CSV 交给它，或者直接从已登录的浏览器读取抖音/小红书/视频号后台数据（抖音也可选用官方 CLI）：它做首日/三日对比、人群、高频评论与下一条的调整建议；数据点记进那条视频的记录，报告在工作台的「报告」里 |
 | 给剪好的视频配发布文案 | 在 AI 软件里说「写发布文案」：小红书和抖音各一版标题、正文、标签、置顶评论，唯一一条与成片一致的 CTA；存在工作台的「文案页」里，每一块都能一键复制 |
@@ -117,14 +119,14 @@ Windows 上把 `python3` 换成 `py`（`py install.py`）。仓库是公开的�
 - [选题](skills/xuanti/mmb-xuanti/SKILL.md) — 结合你的账号定位、大脑里拆过的对标视频与做过的内容，给出下一条拍什么：3 到 5 条候选，每条有标题、角度、理由、参考对标与状态；存进工作台的「选题页」，能按状态筛、按标题搜、点表头排序，点一行打开关联的拆解报告；勾选后导出指令，粘回对话就能把状态写回去。在 AI 软件里说「帮我出几条选题」就能用。
 - [逐字稿](skills/xiegao/mmb-zhuizigao/SKILL.md) — 给它一个选题，按你的定位、口吻和对标写出能照着念的口播稿：结构大纲、预计总时长、违禁词提示、推荐标题和推荐标签都有；想改就说，每一版都留着。在 AI 软件里说「帮我写逐字稿」就能用。
 - [下载](skills/chaijie/mmb-xiazai/SKILL.md) — 粘贴一条抖音、小红书或视频号的分享链接，认出平台与作品 ID，把视频拿回本机并整理成统一元数据交给拆解；支持小红书直下及抖音/视频号本机工具与浏览器抓取。在 AI 软件里说「把这条视频下载下来」就能用。
-- [拆解](skills/chaijie/mmb-chaijie/SKILL.md) — 把一条对标视频拆开：先经下载拿到本地视频，再转写、按场景切换与均匀采样抽关键帧、拼联系单，做结构分段与开头 3 秒钩子分析；结论写进大脑的对标账号与对标视频，报告在工作台的「报告」里看。在 AI 软件里说「拆解这条视频」就能用。
+- [找对标](skills/duibiao/mmb-duibiao-sousuo/SKILL.md) — 根据你的描述和本体，在小红书、抖音、微信视频号寻找候选账号与视频，给出链接、推荐理由和与你的关系；候选留在 Agent 对话，不自动进入正式对标。
+- [对标账号分析](skills/duibiao/mmb-duibiao-fenxizhanghao/SKILL.md) — 分析一个完整账号：读取真实账号资料，复用已有单条视频拆解或调用拆解补齐代表视频，形成定位、内容结构、重复模式、证据边界和与你的关系；完成后生成正式对标账号和账号诊断报告。
+- [拆解](skills/chaijie/mmb-chaijie/SKILL.md) — 把一条对标视频拆开：先经下载拿到本地视频，再转写、按场景切换与均匀采样抽关键帧、拼联系单，做结构分段与开头 3 秒钩子分析；结论写进大脑的对标视频，报告在工作台的「报告」里看。单条拆解不会自动创建正式对标账号。在 AI 软件里说「拆解这条视频」就能用。
 - [报告](skills/fupan/mmb-baogao/SKILL.md) — 把一份 Markdown 主稿渲染成一页能在工作台里看的报告（指标卡片、图表都有），是给复盘、拆解这些 skill 用的渲染器；你说「把这份文档做成报告页」也能用它。
 - [复盘](skills/fupan/mmb-fupan/SKILL.md) — 有两条通道，数据点都只追加进那条视频的记录、阶段推进到「复盘」：一条把你从平台后台导出的截图或表格交给它，得到一页复盘报告——首日/三日对比、人群、高频评论与情绪、下一条的调整建议，每个结论都标了来源；另一条是授权读取：直接通过浏览器提取抖音、小红书、视频号真实卡片数据（抖音也可选用官方 CLI）。报告在工作台的「报告」里看。在 AI 软件里说「复盘这条视频」就能用。
 - [剪口播](skills/jianji/mmb-jianji-koubo/SKILL.md) — 把你录好的口播素材剪掉气口、重复和口误，出同比例的净剪成片：画面和比例不动，不加字幕；剪点默认做光流融合（没装 opencv 就硬切）。需要 ffmpeg 和转写模型。在 AI 软件里说「帮我把录好的口播剪干净」就能用。
 - [贴片](skills/jianji/mmb-tiepian/SKILL.md) — 成片剪好之后，按台词在素材库找素材给成片加贴片（b-roll、信息图、画中画、角落）：读带词级时间戳的转写找出值得贴的点，按标签、描述、转写搜素材库，先出一张贴片清单（第几秒到第几秒、用哪条、怎么贴）给你确认，确认后再用 ffmpeg 叠加渲染，保持原视频比例与分辨率、输出新成片不覆盖原片，并放进工作台的「贴片页」；找不到合适素材会如实说缺什么。剪口播仍然纯剪、不自动贴片。在 AI 软件里说「给这条成片加贴片」就能用。
-- [抖音封面](skills/jianji/mmb-fengmian-douyin/SKILL.md) — 给成片做抖音的封面：作品列表里那张 3:4 竖版（1080×1440）加一张 4:3 横版；取成片里眼睛睁开、表情自然的那一帧，盖一层半透明蒙版再排大字。字是程序排的，不会错。在 AI 软件里说「做个抖音封面」就能用。
-- [小红书封面](skills/jianji/mmb-fengmian-xiaohongshu/SKILL.md) — 给成片做小红书的封面，有两个版本：抽帧版（9:16 竖版大字报，超大标题、粗黑描边、绿色勾选清单，加一张 4:3 横版，取成片里的一帧，字由程序排）和生图版（按 8 种风格拼生图提示词，交给宿主的生图工具出图）；会员给了字就用会员的，想改字不用重做。在 AI 软件里说「做个小红书封面」就能用。
-- [视频号封面](skills/jianji/mmb-fengmian-shipinhao/SKILL.md) — 给成片做视频号的封面：9:16 竖版，默认「人物帧 → 黑色半透明蒙版 → 文字」三层，加一张 4:3 横版；三层结构按账号档案可以关。在 AI 软件里说「做个视频号封面」就能用。
+- [封面](skills/jianji/mmb-fengmian/SKILL.md) — 一套封面规则，默认自动交付 3:4 竖版和 4:3 横版，不按平台拆，也不先问选哪个方向。默认用 Arc CLI 和 Jack 本人参考做轻量微卡通、夸张表情、有网感的真实生图，缺命令会自动安装，缺配置会启动官方登录指引；也可以明确要求从干净的原人物视频里截一帧，再由程序贴文字和特效。在 AI 软件里说「做个封面」就能用。
 - [发布文案](skills/jianji/mmb-fabuwenan/SKILL.md) — 成片剪好后，给这条视频写小红书与抖音两版发布文案：标题/首句、正文、标签、置顶评论候选，和唯一一条与成片一致的 CTA；照你大脑里的定位与标签纪律写。都存在工作台的「文案页」里，每一块都能一键复制。在 AI 软件里说「写发布文案」就能用。
 - [自动发布](skills/jianji/mmb-fabu/SKILL.md) — 成片和发布文案都好了，把视频发到抖音、小红书、视频号：官方 CLI 现在只能读不能发，所以用你自己登录着的浏览器打开创作者后台上传页，自动填好标题、正文、标签并选好视频，停在发布前最后一步，由你亲手点「发布」；点完把链接发回来，阶段推进「已发布」、链接写进这条视频的记录，问问和复盘都看得到。在 AI 软件里说「自动发布」「帮我发出去」「传到抖音」就能用。
 - [提词器](skills/zhizuo/mmb-ticiqi/SKILL.md) — 把你写好的逐字稿变成工作台里的提词器页：点「开始跟读」、说「开始」，稿子跟着你的语速滚；短时没识别到也不停死。在 AI 软件里说「打开提词器」就能用。
@@ -143,7 +145,7 @@ MMB 对你的了解（画像、账号档案）存在你家目录下的 `~/.mmb/b
 | --- | --- | --- |
 | 入口 | 把模糊的想法逼清楚，指出下一步；用不顺时查清原因 | 采访、问问、诊断 |
 | 选题 | 下一条拍什么 | 选题 |
-| 拆解 | 把对标内容拿回来、拆开看 | 拆解、下载 |
+| 对标 | 找候选、分析账号、拆单条视频 | 找对标、对标账号分析、拆解、下载 |
 | 逐字稿 | 可以照着念的成稿 | 逐字稿 |
 | 制作 | 从逐字稿到录制、配音与 AI 生成 | 提词器、提示词、素材库 |
 | 剪辑 | 剪口播、封面、发布文案 | 剪口播、封面（按内容平台）、发布文案 |
