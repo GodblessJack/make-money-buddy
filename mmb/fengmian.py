@@ -1,10 +1,11 @@
-"""封面：给一条成片做统一封面，默认同时产出竖版和横版。
+"""封面：默认同时产出竖版和横版；旧的平台入口只做兼容转发。
 
-公开入口是 mmb-fengmian。旧的平台 skill 只保留兼容转发，不再维护独立规则。截面尺寸、安全区、
-版式清单和配色仍然是引擎里的数据；旧入口继续可用是为了不打断历史页面。
+公开入口是 mmb-fengmian。截图加工继续由本引擎用 HTML/CSS 和浏览器出图；默认的 Arc CLI
+生图规范在统一 skill 里，生好的图再交回这里存成交付物。旧平台键继续保留，是为了让历史页面
+和未迁移的工程还能打开，不再代表三套规则。
 
-字永远是程序排的：取成片里的一帧当底图，HTML/CSS 排版（蒙版、大字描边、勾选清单、贴纸都是 CSS 与 SVG），
-无头浏览器把这一页截成 PNG。不用生图模型——字不会画错，会员的人脸也不出本机。
+截图加工这条链路里，字永远是程序排的：取成片里的一帧当底图，HTML/CSS 排版（蒙版、大字描边、勾选清单、贴纸都是 CSS 与 SVG），
+无头浏览器把这一页截成 PNG。这条截图加工链路不用生图模型——字不会画错，会员的人脸也不出本机。
 
 - ``frames 成片``：ffmpeg 抽候选帧（场景切换点 + 均匀采样），拼一张联系单。**挑帧是 agent 的活**——
   脚本不认眼睛睁没睁开，它只负责把候选摆出来给 agent 亲眼看。
@@ -43,7 +44,7 @@ from .tools import RESTART, find_tool
 from .usage import entry_command
 from .zhuizigao import Name, Risk, account_tables, spans
 
-# 平台键 → skill 名、中文名。三个 skill 各是 mmb/ 里这一个引擎的一层薄壳。
+# 平台键 → skill 名。统一入口是公开入口；旧键仅供历史工程与兼容壳打开。
 SKILLS = {
     "fengmian": "mmb-fengmian",
     "douyin": "mmb-fengmian-douyin",
@@ -2021,13 +2022,20 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
     attach_cover_project(home, project_serial, placed, record)
     if record:
         link_record(home, record, spec, placed, order.title.replace("|", ""), order.title, version, project_serial)
+    if spec.key == "fengmian":
+        next_step = (
+            "接下来按统一 SKILL.md 用 Arc CLI 分别生成 3:4 竖版和 4:3 横版；"
+            "两张都亲眼看：文字、比例、夸张表情、轻量微卡通和肤质都过才算完成。\n"
+        )
+    else:
+        next_step = "接下来是你的活（脚本替不了）——亲眼看图：比例 3:4、标题字没错、脸没被字挡。\n"
     return (
         f"生图版封面做好了：{manifest['标题']}\n"
         f"  封面页：{show(placed)}\n"
         f"  风格：{style['名字']}（{style['适合']}）\n"
-        + (f"  已存图：{GENERATED_IMAGE}\n" if image_name else "  还没有出图：把提示词交给生图工具，出好图后运行 generate --图 <图片> 存进来。\n")
+        + (f"  已存图：{GENERATED_IMAGE}\n" if image_name else "  还没有出图：按 SKILL.md 生好图后，运行 generate --图 <图片> 存进来。\n")
         + "  提示词也在这一页里，可以直接复制。\n"
-        "接下来是你的活（脚本替不了）——亲眼看图：比例 3:4、标题字没错、脸没被字挡。\n"
+        + next_step
     )
 
 
@@ -2039,9 +2047,32 @@ def brief(home: Path, skill: Path, spec: Platform) -> str:
     root = brain.folder(home)
     policy = read_policy(root)
     layouts = "；".join(f"{paper.direction}版：{'、'.join(paper.layouts)}（默认「{paper.default}」）" for paper in spec.papers)
+    if spec.key == "fengmian":
+        mode_line = "默认用统一 SKILL.md 的 Arc CLI 生图，分别做 3:4 竖版和 4:3 横版；只有用户明确要从干净原视频截帧时，才用本脚本的程序排版模式。成片只读，过程文件不进交付。"
+        steps = [
+            "- 默认模式：先运行 scripts/ark_ready.py，再按 SKILL.md 用 Arc CLI 分别生成竖版和横版，并逐张验收。",
+            "- 截图模式：只有会员明确点名才用下面这套从原视频取帧的程序排版工序。",
+            "- frames <成片>：抽候选帧、拼联系单（镜头切换点 + 均匀采样）。",
+            "- 你亲眼看联系单挑帧：眼睛睁开、表情自然、脸完整；横版人物略偏右、保留上半身。",
+            "- 定文案：会员给了字以会员为准；没给先给 3 个候选（主标题 4–10 字；测评带数字；教程说低门槛）。",
+            "- render <工程> --竖帧 N --横帧 M --标题 …：默认横竖各一张（会员说了别的数量照会员的）；多给候选标题用 --候选，校验的结果用 --校验 记下来。",
+            "- 亲眼看图自查过了才交给会员：眼睛与表情、标题压没压脸、安全区、缩略图读不读得出、字有没有错。",
+            "- 会员要改字：rewrite <封面页目录> --标题 …（不重新取帧，旧的一版不动）。",
+        ]
+    else:
+        mode_line = "字由程序排（取一帧 → 盖蒙版 → 排字 → 截成图片）。成片只读，过程文件不进交付。"
+        steps = [
+            "- frames <成片>：抽候选帧、拼联系单（镜头切换点 + 均匀采样）。",
+            "- 你亲眼看联系单挑帧：眼睛睁开、表情自然、脸完整；横版人物略偏右、保留上半身。",
+            "- 定文案：会员给了字以会员为准；没给先给 3 个候选（主标题 4–10 字；测评带数字；教程说低门槛）。",
+            "  同主题爆款校验尽力而为：会员的宿主能联网就检索，没网或被平台挡住就如实说、跳过，不编造。",
+            "- render <工程> --竖帧 N --横帧 M --标题 …：默认横竖各一张（会员说了别的数量照会员的）；多给候选标题用 --候选，校验的结果用 --校验 记下来。",
+            "- 亲眼看图自查过了才交给会员：眼睛与表情、标题压没压脸、安全区、缩略图读不读得出、字有没有错。",
+            "- 会员要改字：rewrite <封面页目录> --标题 …（不重新取帧，旧的一版不动）。",
+        ]
     lines = [
         f"MMB {spec.name}封面：{spec.pitch}",
-        "字由程序排（取一帧 → 盖蒙版 → 排字 → 截成图片）；小红书封面还可以做生图版（拼提示词，交给宿主的生图工具）。成片只读，过程文件不进交付。",
+        mode_line,
         "",
         "环境：",
         *environment(),
@@ -2059,13 +2090,7 @@ def brief(home: Path, skill: Path, spec: Platform) -> str:
         f"  - 规范、取帧规则、文案规则与自查清单的全文：{show(skill / 'references' / spec.reference)}",
         "",
         "接下来（照 SKILL.md 的工序做）：",
-        "- frames <成片>：抽候选帧、拼联系单（镜头切换点 + 均匀采样）。",
-        "- 你亲眼看联系单挑帧：眼睛睁开、表情自然、脸完整；横版人物略偏右、保留上半身。",
-        "- 定文案：会员给了字以会员为准；没给先给 3 个候选（主标题 4–10 字；测评带数字；教程说低门槛）。",
-        "  同主题爆款校验尽力而为：会员的宿主能联网就检索，没网或被平台挡住就如实说、跳过，不编造。",
-        "- render <工程> --竖帧 N --横帧 M --标题 …：默认横竖各一张（会员说了别的数量照会员的）；多给候选标题用 --候选，校验的结果用 --校验 记下来。",
-        "- 亲眼看图自查过了才交给会员：眼睛与表情、标题压没压脸、安全区、缩略图读不读得出、字有没有错。",
-        "- 会员要改字：rewrite <封面页目录> --标题 …（不重新取帧，旧的一版不动）。",
+        *steps,
     ]
     return "\n".join(lines)
 

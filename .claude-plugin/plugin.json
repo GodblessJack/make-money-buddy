@@ -1,6 +1,6 @@
 {
   "name": "make-money-buddy",
-  "version": "0.0.13",
+  "version": "0.0.14",
   "description": "Make Money Buddy：面向自媒体博主的 skill 集合，以单个包的形式交付给会员。",
   "author": {
     "name": "GodblessJack",
@@ -20,8 +20,6 @@
     "./skills/xuanti/mmb-xuanti",
     "./skills/chaijie/mmb-xiazai",
     "./skills/chaijie/mmb-chaijie",
-    "./skills/duibiao/mmb-duibiao-sousuo",
-    "./skills/duibiao/mmb-duibiao-fenxizhanghao",
     "./skills/xiegao/mmb-zhuizigao",
     "./skills/fupan/mmb-baogao",
     "./skills/fupan/mmb-fupan",

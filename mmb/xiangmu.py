@@ -76,6 +76,10 @@ SKILL_STAGES: dict[str, str] = {
     "mmb-zhuizigao": "逐字稿",
     "mmb-jianji-koubo": "剪辑",
     "mmb-fengmian": "制作",
+    # 旧交付物仍可能带着 deprecated 时代的 skill 名；保留映射，历史项目才不会丢封面。
+    "mmb-fengmian-douyin": "制作",
+    "mmb-fengmian-xiaohongshu": "制作",
+    "mmb-fengmian-shipinhao": "制作",
     "mmb-fabuwenan": "制作",
     "mmb-ticiqi": "制作",
     "mmb-peiyin": "制作",

@@ -78,6 +78,10 @@ CONTENT_SKILLS = frozenset(
         "mmb-donghua-hyperframes",
         "mmb-donghua-openfilm",
         "mmb-fengmian",
+        # 读旧会话时仍能认出 deprecated 的平台封面入口，产出一律归到统一入口。
+        "mmb-fengmian-douyin",
+        "mmb-fengmian-xiaohongshu",
+        "mmb-fengmian-shipinhao",
         "mmb-peiyin",
         "mmb-haibao",
         "mmb-tiepian",

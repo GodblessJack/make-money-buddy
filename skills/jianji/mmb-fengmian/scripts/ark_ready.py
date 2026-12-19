@@ -101,8 +101,10 @@ def status(cli: str) -> dict[str, Any]:
 
 
 def ready(data: dict[str, Any]) -> bool:
-    sso = data.get("volc_sso") if isinstance(data.get("volc_sso"), dict) else {}
-    api_key = data.get("ark_api_key") if isinstance(data.get("ark_api_key"), dict) else {}
+    raw_sso = data.get("volc_sso")
+    raw_key = data.get("ark_api_key")
+    sso = raw_sso if isinstance(raw_sso, dict) else {}
+    api_key = raw_key if isinstance(raw_key, dict) else {}
     return bool(data.get("logged_in")) and not bool(sso.get("expired")) and bool(api_key.get("key"))
 
 

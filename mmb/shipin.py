@@ -148,7 +148,7 @@ def create(
 
 
 def merge_link(old: str | None, marker: str, new: str) -> str:
-    """内容记录里某一栏关联页面的值：同一个来源（marker，如 `/mmb-fengmian-douyin/`）只留最新的一条，
+    """内容记录里某一栏关联页面的值：同一个来源（marker，如 `/mmb-fengmian/`）只留最新的一条，
     别的条目原样留着，各项之间用「；」隔开。封面、文案都照这个合并不倒退。"""
     kept = [part for part in (old or "").split("；") if part.strip() and marker not in part]
     return "；".join([*kept, new])

@@ -397,6 +397,8 @@ body.brain-page { overflow: hidden; background: var(--paper); }
   var loadingHidden = false;
   var reduceMotion = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   var AUTO_ROTATE_SPEED = 0.42;
+  var pointerPaused = false, focusPaused = false;
+  var pointerIdleTimer = 0;
 
   function domainOf(n) { return DOMAINS[n.domain] || DOMAINS.core; }
   function hideLoading() {
@@ -1449,7 +1451,17 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     var controls = graph.controls && graph.controls();
     if (!controls) { return; }
     controls.autoRotateSpeed = AUTO_ROTATE_SPEED;
-    controls.autoRotate = !selected && !document.hidden && !reduceMotion;
+    controls.autoRotate = !selected && !pointerPaused && !focusPaused && !document.hidden && !reduceMotion;
+    if (container) { container.setAttribute("data-auto-rotate", controls.autoRotate ? "1" : "0"); }
+  }
+  function pauseForPointer() {
+    pointerPaused = true;
+    syncGraphAutoRotate();
+    clearTimeout(pointerIdleTimer);
+    pointerIdleTimer = setTimeout(function () {
+      pointerPaused = false;
+      syncGraphAutoRotate();
+    }, 5000);
   }
   function zoomGraph(factor) {
     if (renderMode === "2d" && g2d) {
@@ -1555,6 +1567,10 @@ body.brain-page { overflow: hidden; background: var(--paper); }
     }
   });
   document.addEventListener("visibilitychange", syncGraphAutoRotate);
+  document.addEventListener("pointermove", pauseForPointer, { passive: true });
+  document.addEventListener("pointerdown", pauseForPointer, { passive: true });
+  mediaLayer.addEventListener("focusin", function () { focusPaused = true; syncGraphAutoRotate(); });
+  mediaLayer.addEventListener("focusout", function () { focusPaused = false; syncGraphAutoRotate(); });
   document.getElementById("zoom-in").addEventListener("click", function () { zoomGraph(1.32); });
   document.getElementById("zoom-out").addEventListener("click", function () { zoomGraph(1 / 1.32); });
   document.getElementById("zoom-reset").addEventListener("click", resetView);

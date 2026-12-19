@@ -7,7 +7,7 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .venv/
-.scratch/
 
 # Claude Code 在仓库里建的隔离工作区，不属于包
 .claude/worktrees/
+.wrangler/

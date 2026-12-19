@@ -74,7 +74,7 @@ description: 复盘——把会员账号后台的数据做成复盘报告：首�
 ### 三个平台：浏览器提取（默认）
 
 1. 需要本机装 **Playwright**（可选依赖）；缺了可直接按 `python3 -m pip install playwright`、`python3 -m playwright install chromium` 安装，装不上就回到手工导出。
-2. 复用会员本机已登录的浏览器：按 [references/authorized.md](references/authorized.md) 用调试端口打开浏览器配置，让 MMB 连上去读取后台数据。
+2. 复用会员本机已登录的浏览器：先沿用默认浏览器里已有的登录数据，按 [references/authorized.md](references/authorized.md) 连接已登录会话。不要默认改用无头浏览器，也不要另起一个空白、无状态的新环境逼用户重新扫码；只有已有会话确实失效，用户完成一次登录后才继续。
 3. 运行命令（三个平台都是这一条，换 `--页面` 的地址）：
    ```bash
    python3 <本 skill 的目录>/scripts/fupan.py --授权 browser --记录 001 \

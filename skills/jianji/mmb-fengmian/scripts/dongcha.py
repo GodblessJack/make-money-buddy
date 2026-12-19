@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""对标账号分析的启动脚本：找回归属仓库并运行账号诊断模型校验、报告和账号保存。"""
+"""把对话里出现的封面要求、偏好、禁忌或判断记成大脑候选。"""
 
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ def main() -> int:
     script = Path(__file__).resolve()
     repo = find_repo(script)
     if repo is None:
-        print("MMB 对标账号分析：找不到安装目录。请确认 Make Money Buddy 仓库完整。")
+        print("MMB 我的洞察：找不到安装命令。请在 Make Money Buddy 仓库里更新后再试。")
         return 1
     sys.path.insert(0, str(repo))
-    from mmb import duibiao  # noqa: E402
+    from mmb import dongcha
 
-    return duibiao.run(repo, script.parent.parent, Path.home(), sys.argv[1:])
+    return dongcha.main()
 
 
 if __name__ == "__main__":
