@@ -68,8 +68,7 @@ description: 剪口播——把会员录好的口播素材剪掉气口、重复�
 想改哪里让会员在审查页上标，或者直接用大白话指——指哪段改哪段。
 这条片的内容记录在 `brain/shipin/` 里（阶段「剪辑」）；发布之后，发布文案、复盘会接着推进它。
 
-片子剪好定稿了，顺口问一句：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书
-`/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？
+片子剪好定稿了，顺口问一句：要不要顺手做封面（统一用 `/mmb-fengmian`，会自动做竖版和横版）或者写发布文案（`/mmb-fabuwenan`）？
 会员说要，再把需求交给对应的 skill——它们都是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
 
 ## 记录与整理（随时留下候选）

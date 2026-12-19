@@ -1,8 +1,7 @@
-"""封面：给一条成片做内容平台的封面——抖音、小红书、视频号各按各的规范。
+"""封面：给一条成片做统一封面，默认同时产出竖版和横版。
 
-三个 skill（mmb-fengmian-douyin / mmb-fengmian-xiaohongshu / mmb-fengmian-shipinhao）共用这一个引擎，
-各自只带一个薄薄的启动脚本和自己平台的规范与风格资料。平台之间的差别是**数据**（尺寸、安全区、
-版式清单、配色），不是三套代码。决策见 ADR-0005 增补四、ADR-0011 增补（ticket 10）。
+公开入口是 mmb-fengmian。旧的平台 skill 只保留兼容转发，不再维护独立规则。截面尺寸、安全区、
+版式清单和配色仍然是引擎里的数据；旧入口继续可用是为了不打断历史页面。
 
 字永远是程序排的：取成片里的一帧当底图，HTML/CSS 排版（蒙版、大字描边、勾选清单、贴纸都是 CSS 与 SVG），
 无头浏览器把这一页截成 PNG。不用生图模型——字不会画错，会员的人脸也不出本机。
@@ -12,9 +11,7 @@
 - ``render 工程``：照 agent 挑的帧和文案出封面，写成交付物「封面页」。交付物的清单里带着封面清单
   （取帧源、取帧时间、标题、路径、尺寸），顺手更新内容记录的「封面」与工作日志。
 - ``rewrite 封面页``：改文案不重做——照封面页里记着的取帧与版式重出一版，不重新取帧，旧的一版不动。
-- ``generate``（只有小红书封面）：**生图版**——按 8 种风格拼一段生图提示词，交给宿主自带的生图工具
-  （没有工具就把提示词给会员，用他顺手的即梦/豆包/GPT image 等）；出好的图和提示词一起存成一张封面页，
-  和抽帧版并列在工作台里。
+- ``generate``：把已经完成的生图存成封面页；统一入口也可以用它生成轻量提示词页。
 
 三层结构「人物帧 → 黑色半透明蒙版 → 文字」默认开着，账号档案可以关。原始视频只读；过程文件不进交付。
 只用 Python 标准库，提示全部是中文。
@@ -47,7 +44,12 @@ from .usage import entry_command
 from .zhuizigao import Name, Risk, account_tables, spans
 
 # 平台键 → skill 名、中文名。三个 skill 各是 mmb/ 里这一个引擎的一层薄壳。
-SKILLS = {"douyin": "mmb-fengmian-douyin", "xiaohongshu": "mmb-fengmian-xiaohongshu", "shipinhao": "mmb-fengmian-shipinhao"}
+SKILLS = {
+    "fengmian": "mmb-fengmian",
+    "douyin": "mmb-fengmian-douyin",
+    "xiaohongshu": "mmb-fengmian-xiaohongshu",
+    "shipinhao": "mmb-fengmian-shipinhao",
+}
 
 # 这一类交付物的名字：工作台按它分菜单。
 TYPE = "封面页"
@@ -152,6 +154,16 @@ class Platform:
 
 
 PLATFORMS: dict[str, Platform] = {
+    "fengmian": Platform(
+        "fengmian", "主视觉", SKILLS["fengmian"], POSTER,
+        Palette("#FFF59B", "#FF8A3D", "#FFF59B", "#111111", "#2FB344"),
+        "默认同时交付 3:4 竖版和 4:3 横版；不按内容平台拆规则，也不再问用户要选哪个方向。",
+        "cover-design.md",
+        (
+            Paper(UPRIGHT, 1080, 1440, "3:4", "竖版发布封面", 70, 150, 180, 150, 14, 32, ("大字压顶", "巨字拆分", "清单", "大数字", "底部"), "大字压顶"),
+            Paper(FLAT, 1440, 1080, "4:3", "横版发布封面", 110, 90, 110, 150, 16, 32, ("大字压顶", "巨字拆分", "清单", "大数字", "分栏", "底部"), "分栏"),
+        ),
+    ),
     "douyin": Platform(
         "douyin", "抖音", SKILLS["douyin"], PLAIN,
         Palette("#FFFFFF", "#FFD23F", "#FFD23F", "#111111", "#2FB344"),
@@ -1826,8 +1838,28 @@ def load_styles(skill: Path) -> list[dict[str, str]]:
     return out
 
 
-def build_prompt(style: Mapping[str, str], order: GeneratedOrder) -> str:
+def build_prompt(style: Mapping[str, str], order: GeneratedOrder, unified: bool = False) -> str:
     """把风格模板、标题、人物/素材与清单拼成一段能直接交给生图工具的提示词。"""
+    if unified:
+        text = style["提示词"]
+        replacements = {
+            "{标题}": order.title.replace("|", " "),
+            "{副标题}": order.subtitle,
+            "{素材}": "参考图里的产品证据只作为本次授权的截图、录屏或素材使用。" if order.materials else "",
+        }
+        for key, value in replacements.items():
+            text = text.replace(key, value)
+        return (
+            "# 封面生图提示词\n\n"
+            f"**风格**：{style['名字']}（{style['适合']}）\n"
+            f"**标题**：{order.title}\n\n"
+            "## 提示词\n\n"
+            f"{text}\n\n"
+            "## 出图后检查\n\n"
+            "- 竖版 3:4、横版 4:3 各生成一次，横版不能由竖版裁切。\n"
+            "- 标题、副标题、标签逐字准确；人物像本人，皮肤平滑，没有皱纹和眼袋。\n"
+            "- 表情夸张但仍是轻量微卡通；不能像真人照片贴纸。\n"
+        )
     person = (
         "参考图1的人物五官特征，保持人物一致性，真人半身出镜。"
         if order.person
@@ -1879,7 +1911,7 @@ code{background:var(--faint);padding:2px 6px;border-radius:6px;font-family:var(-
 """
 
 
-def generated_page(title: str, style_name: str, prompt: str, image_name: str) -> str:
+def generated_page(title: str, style_name: str, prompt: str, image_name: str, cover_name: str = "小红书封面") -> str:
     """生图版的封面页：出好的图 + 可复制的提示词；没出图时把提示词摆在最前面。"""
     image = (
         f'<figure><img src="{escape(image_name)}" alt="生图版封面">'
@@ -1900,7 +1932,7 @@ def generated_page(title: str, style_name: str, prompt: str, image_name: str) ->
 <main class="sheet">
 <p class="eyebrow">封面 · 生图版</p>
 <h1>{escape(title)}</h1>
-<p class="meta">小红书封面 · 生图版 · 风格：{escape(style_name)}</p>
+<p class="meta">{escape(cover_name)} · 生图版 · 风格：{escape(style_name)}</p>
 {image}
 <p class="actions"><button id="copy" class="btn primary" type="button">复制提示词</button></p>
 <pre id="prompt">{escape(prompt)}</pre>
@@ -1936,7 +1968,8 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
     for label, given in (("人物照片", order.person), *[(f"素材 {number}", path) for number, path in enumerate(order.materials, start=1)]):
         if given and not Path(given).expanduser().is_file():
             raise CoverError(f"{label} {show(Path(given).expanduser())} 找不到。把路径写对，或者去掉这一项。")
-    prompt = build_prompt(style, order)
+    unified = platform == "fengmian"
+    prompt = build_prompt(style, order, unified=unified)
     serial = next_serial(home, spec.skill)
     version = 1
     work = Path(tempfile.mkdtemp(prefix="mmb-fengmian-"))
@@ -1950,7 +1983,7 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
             raise CoverError(f"生图结果 {show(source)} 找不到。把生图工具保存的图片路径写对。")
         files[GENERATED_IMAGE] = source
         image_name = GENERATED_IMAGE
-    html = generated_page(order.title.replace("|", " "), style["名字"], prompt, image_name)
+    html = generated_page(order.title.replace("|", " "), style["名字"], prompt, image_name, f"{spec.name}封面")
     record = order.record.strip()
     if record and not shipin.page_path(home, record).is_file():
         raise CoverError(
@@ -1959,7 +1992,7 @@ def generate(home: Path, platform: str, skill: Path, order: GeneratedOrder) -> s
     project_serial = claim_cover_project(home, order.project, record, order.title.replace("|", ""), spec.name)
     pages = [f"brain/shipin/{record}.md"] if record else []
     manifest: dict[str, Any] = {
-        "标题": f"《{order.title.replace('|', '')}》小红书封面（生图版）",
+        "标题": f"《{order.title.replace('|', '')}》{spec.name}封面（生图版）",
         "类型": TYPE,
         "日期": brain.today(),
         "入口文件": ENTRY,
@@ -2065,7 +2098,7 @@ def usage_text(entry: str) -> str:
       {entry} rewrite 封面页目录 [--标题 文字] [选项]
                                                    改文案不重做：照封面页里记着的取帧重出一版
       {entry} generate --标题 文字 --风格 名字 [--人物 照片] [--素材 图 ...] [--图 已生成的图]
-                                                   生图版（小红书）：拼提示词，出好的图存成封面页
+                                                   生图版：拼提示词，把出好的图存成封面页
 
 出封面的选项：
   --竖帧 N / --横帧 N          用第几号候选帧（联系单上的编号；横版不写就跟竖版同一帧）
@@ -2080,7 +2113,7 @@ def usage_text(entry: str) -> str:
   --三层 开|关                 人物帧 → 蒙版 → 文字（默认照账号档案）
   --品牌 文字                  标题上方的小牌子：照账号档案的品牌名写（不写就不出现）
   --候选 文字                  多给一个标题候选，各出一张（可以重复写）
-  --只要 竖|横                 只出一张（默认横竖各一张）
+  --只要 竖|横                 只出一张（默认自动横竖各一张，不必让用户选择）
   --记录 编号                  这条成片的内容记录（brain/shipin/ 的编号；不写就自己找）
   --校验 说明                  同主题爆款校验的结果，或者没做的原因——照实写，记进封面清单
   --照写                       标题里的专名、禁用词照会员给的写，不拦
@@ -2277,8 +2310,8 @@ def run(skill: Path, home: Path, platform: str, argv: Sequence[str]) -> int:
         elif command == "render":
             said = render(home, platform, payload[0], payload[1])
         elif command == "generate":
-            if platform != "xiaohongshu":
-                raise CoverError("生图版目前只在小红书封面里（mmb-fengmian-xiaohongshu）。")
+            if platform not in ("fengmian", "xiaohongshu"):
+                raise CoverError("生图版只在统一的封面入口里；旧的平台入口只负责兼容转发。")
             said = generate(home, platform, skill, payload)
         else:
             said = rewrite(home, platform, payload[0], payload[1])

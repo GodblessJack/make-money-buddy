@@ -204,7 +204,7 @@ npx hyperframes snapshot --review --dir <项目>  # 抽帧看画面
 
 - **工作日志**：渲染出片或完成降级交付后，运行 `python3 <本skill目录>/scripts/preflight_hyperframes.py --log "<一句话记下模板、画幅、时长与结果>"` 写入 `~/.mmb/brain/log/YYYY-MM.md`；会员说「以后都这样」才把偏好升级进画像/账号档案。
 - **交付物进工作台**：选单页已经由 `build_picker_hyperframes.py` 写进 `~/.mmb/deliverables/mmb-donghua-hyperframes/`（类型「选单页」）；成片与项目路径在回复中交代清楚。
-- **成片出来后顺口问一句**：要不要顺手做封面（抖音 `/mmb-fengmian-douyin`、小红书 `/mmb-fengmian-xiaohongshu`、视频号 `/mmb-fengmian-shipinhao`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
+- **成片出来后顺口问一句**：要不要顺手做封面（统一用 `/mmb-fengmian`）或者写发布文案（`/mmb-fabuwenan`）？会员说要，再散文调用对应的 skill——它们是独立的 skill，别在这个 skill 里自己动手做，也别不吭声就闷头去做。
 - 改版直接改项目文件再 check + snapshot，不重跑整条流程。
 - 讲什么内容由会员定，本 skill 负责方向与做工。
 - `check` 没过不说「做好了」。
