@@ -1,0 +1,13 @@
+# 维护者的开发依赖。会员不需要：install.py 只用 Python 标准库。
+#
+#   python3 -m pip install -r requirements-dev.txt
+
+pytest>=7
+PyYAML>=5.4
+mypy>=1.8
+types-PyYAML
+# 问卷的签名初检与密钥生成用；测试里 Node 签出的签名要拿它再校一次。
+# 锁在仍支持 Python 3.10（cp39-abi3 轮子）与 CI 的 Python 3.14（cp314 轮子）的主版本上。
+cryptography>=46,<52
+# 剪口播的剪点光流融合用（会员侧是可选依赖：装了才做融合，没装退回硬切）；测试里装上才测融合路径。
+opencv-python-headless>=4.8

@@ -1,0 +1,31 @@
+# Make Money Buddy 的开发工具配置。
+# 包本身不靠 pip 安装：会员 clone 仓库后运行 install.py（仅用 Python 标准库）。
+# 维护者的开发依赖见 requirements-dev.txt。
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+# 路由评测（tests/test_wenwen_routes.py）要用包里那份路由表解析器，跟校验命令用的是同一份。
+pythonpath = ["."]
+
+[tool.mypy]
+strict = true
+python_version = "3.10"
+files = ["mmb", "tests", "skills", "install.py", "verify.py"]
+# 每个已发布 skill 的 scripts/dongcha.py 是同一份入口包装（各自独立、不跨目录链文件），同名会被 mypy 当成重复模块；
+# 真正的逻辑在 mmb/dongcha.py，照常做严格类型检查。
+# guanxi.py 同理：每个 skill 都有一份薄入口，逻辑在 mmb/associations.py。
+exclude = [
+  "^skills/[^/]+/[^/]+/scripts/dongcha\\.py$",
+  "^skills/[^/]+/[^/]+/scripts/guanxi\\.py$",
+]
+
+[[tool.mypy.overrides]]
+module = ["cv2"]
+follow_imports = "skip"
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["playwright", "playwright.*", "certifi"]
+follow_imports = "skip"
+ignore_missing_imports = true

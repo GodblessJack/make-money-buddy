@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Make Money Buddy · 工作台</title>
+<link rel="icon" href="__LOGO__">
+<style>
+__SHELL_CSS__
+</style>
+</head>
+<body>
+<aside class="rail" id="rail" aria-label="工作台菜单">
+  <div class="brand">
+    <img src="__LOGO__" alt="Make Money Buddy">
+    <div>
+      <div class="name">Make Money<br>Buddy</div>
+      <div class="sub">工作台</div>
+    </div>
+    <button class="rail-close" id="rail-close" aria-label="收起菜单">✕</button>
+  </div>
+
+  <div class="rail-label">我的工作台</div>
+  <nav id="side"></nav>
+
+  <div class="rail-foot">
+    <div class="row"><span class="pulse"></span>已保存</div>
+    <div class="row" id="counts" style="padding-left:15px"></div>
+    <div class="meta">你的素材、作品和想法，<br>都在这里慢慢攒起来。</div>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<div class="stage">
+  <header class="topbar">
+    <button class="menu-btn" id="menu-toggle" aria-label="打开菜单">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+    </button>
+    <div class="crumb"><span class="root">我的工作台</span><span class="now" id="where">本体</span></div>
+    <div class="top-spacer"></div>
+    <span class="top-pill"><i></i>已保存</span>
+    <button class="icon-btn" id="refresh" title="刷新内容" aria-label="刷新内容">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v7h-7"/></svg>
+    </button>
+  </header>
+  <div class="content" id="content"></div>
+</div>
+
+<script>
+(function () {
+  var side = document.getElementById("side");
+  var content = document.getElementById("content");
+  var where = document.getElementById("where");
+  var rail = document.getElementById("rail");
+  var scrim = document.getElementById("scrim");
+  var counts = document.getElementById("counts");
+  var currentAddr = "";
+  var currentTitle = "";
+
+  var ICONS = {
+    "user": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.4"/><path d="M5 20c.6-4 3.2-6 7-6s6.4 2 7 6"/></svg>',
+    "brain": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 4.5a3 3 0 0 0-3 3 3.2 3.2 0 0 0-1.2 5.4A3.2 3.2 0 0 0 7.6 18a3 3 0 0 0 4.4 1.5V5.6a2.7 2.7 0 0 0-2.5-1.1Z"/><path d="M14.5 4.5a3 3 0 0 1 3 3 3.2 3.2 0 0 1 1.2 5.4A3.2 3.2 0 0 1 16.4 18a3 3 0 0 1-4.4 1.5"/><path d="M9 9.5h1.5M14 12.5h1.5"/></svg>',
+    "desk": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></svg>',
+    "folder": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5A1.5 1.5 0 0 1 5.5 6h4l2 2h7A1.5 1.5 0 0 1 20 9.5v8A1.5 1.5 0 0 1 18.5 19h-13A1.5 1.5 0 0 1 4 17.5z"/></svg>'
+  };
+
+  function el(tag, text, cls) {
+    var node = document.createElement(tag);
+    if (cls) { node.className = cls; }
+    if (text !== undefined && text !== null) { node.textContent = text; }
+    return node;
+  }
+  function closeDrawer() {
+    rail.classList.remove("open");
+    document.body.classList.remove("drawer-open");
+  }
+  function openDrawer() {
+    rail.classList.add("open");
+    document.body.classList.add("drawer-open");
+  }
+  function clearOn() {
+    var chosen = side.querySelectorAll(".on"), i;
+    for (i = 0; i < chosen.length; i++) { chosen[i].classList.remove("on"); }
+  }
+  function frameAddress(addr) {
+    var hashAt = addr.indexOf("#");
+    var hash = hashAt >= 0 ? addr.slice(hashAt) : "";
+    var base = hashAt >= 0 ? addr.slice(0, hashAt) : addr;
+    return base + (base.indexOf("?") >= 0 ? "&" : "?") + "embed=1" + hash;
+  }
+  function pick(link, addr, title) {
+    if (!addr) { return; }
+    var frame = content.querySelector("iframe");
+    if (!frame) {
+      content.textContent = "";
+      frame = el("iframe");
+      frame.setAttribute("title", "内容区");
+      frame.setAttribute("allow", "microphone; fullscreen");
+      frame.setAttribute("allowfullscreen", "");
+      content.appendChild(frame);
+    }
+    frame.src = frameAddress(addr);
+    currentAddr = addr;
+    currentTitle = title || "";
+    if (title) { where.textContent = title; }
+    clearOn();
+    if (link) { link.classList.add("on"); }
+    try {
+      history.replaceState(null, "", "/?page=" + encodeURIComponent(addr));
+    } catch (error) {}
+    closeDrawer();
+  }
+  function lineFor(item, box) {
+    var btn = el("button");
+    btn.type = "button";
+    btn.appendChild(el("span", item["标题"]));
+    if (item["条数"] !== undefined && item["条数"] !== null) {
+      btn.appendChild(el("span", String(item["条数"]), "n"));
+    } else if (item["说明"]) {
+      btn.appendChild(el("span", item["说明"], "n"));
+    }
+    btn.title = item["说明"] || item["标题"] || "";
+    btn.setAttribute("data-addr", item["地址"] || "");
+    btn.setAttribute("data-title", item["标题"] || "");
+    if (item["地址"]) {
+      btn.addEventListener("click", function () {
+        pick(btn, item["地址"], item["标题"]);
+      });
+    }
+    box.appendChild(btn);
+    return btn;
+  }
+  function render(data, wantedAddr) {
+    if (data["统计"]) {
+      counts.textContent = (data["统计"]["内容"] || 0) + " 条内容 · " + (data["统计"]["项目"] || 0) + " 个项目";
+    }
+    side.textContent = "";
+    var blocks = data["块"] || [];
+    var first = null;
+    blocks.forEach(function (block) {
+      var main = el("button", null, "nav-main");
+      main.type = "button";
+      var icon = el("span", null, "ico");
+      icon.innerHTML = ICONS[block["图标"]] || ICONS["desk"];
+      main.appendChild(icon);
+      var txt = el("span", null, "txt");
+      txt.appendChild(document.createTextNode(block["名称"] || ""));
+      if (block["说明"]) { txt.appendChild(el("small", block["说明"])); }
+      main.appendChild(txt);
+      if (block["地址"]) {
+        main.setAttribute("data-addr", block["地址"]);
+        main.setAttribute("data-title", block["名称"] || "");
+        main.addEventListener("click", function () {
+          pick(main, block["地址"], block["名称"]);
+        });
+        if (!first) { first = { line: main, addr: block["地址"], title: block["名称"] }; }
+      }
+      side.appendChild(main);
+
+      var items = block["项"] || [];
+      if (!items.length) { return; }
+      var sub = el("div", null, "subnav");
+      items.forEach(function (item) {
+        var line = lineFor(item, sub);
+        if (!first && item["地址"]) { first = { line: line, addr: item["地址"], title: item["标题"] }; }
+      });
+      side.appendChild(sub);
+    });
+    var hasWanted = typeof wantedAddr === "string" && wantedAddr.charAt(0) === "/";
+    var chosen = hasWanted ? null : first;
+    var wantedTitle = "";
+    if (hasWanted) {
+      var links = side.querySelectorAll("[data-addr]"), i;
+      for (i = 0; i < links.length; i++) {
+        if (links[i].getAttribute("data-addr") === wantedAddr) {
+          chosen = {
+            line: links[i],
+            addr: wantedAddr,
+            title: links[i].getAttribute("data-title") || links[i].getAttribute("title") || where.textContent
+          };
+          break;
+        }
+      }
+      if (!chosen && wantedAddr) {
+        pick(null, wantedAddr, wantedTitle);
+        return;
+      }
+    }
+    if (!chosen) {
+      content.innerHTML = '<div class="empty-state"><h2>从左边挑一项</h2><p>你的设定、大脑和项目都在左边。写好的稿子、做好的报告会在项目里出现。</p></div>';
+      return;
+    }
+    pick(chosen.line, chosen.addr, chosen.title);
+  }
+  function load(wantedAddr) {
+    fetch("menu.json", { cache: "no-store" }).then(function (answer) {
+      return answer.json();
+    }).then(function (data) {
+      render(data, wantedAddr);
+    }, function () {
+      content.innerHTML = '<div class="empty-state"><h2>菜单没读出来</h2><p>点一下上面的刷新按钮再试。</p></div>';
+    });
+  }
+  window.mmbRefreshMenu = load;
+  window.addEventListener("message", function (event) {
+    if (event.origin !== window.location.origin) { return; }
+    var data = event.data;
+    if (!data || typeof data !== "object") { return; }
+    if (data.type === "mmb:refresh-menu" || data.type === "mmb:zhuizigao-saved" || data.refresh === true) {
+      load(data.addr || data["入口地址"] || "");
+    }
+    if (data.mmb === "filter") {
+      var names = { "all": "大脑", "sucai": "大脑 · 素材库", "ziliao": "大脑 · 知道的事", "duibiao": "大脑 · 对标库", "dongcha": "大脑 · 我的洞察" };
+      currentTitle = names[data.value] || "大脑";
+      where.textContent = currentTitle;
+    }
+  });
+  document.getElementById("refresh").addEventListener("click", function () { load(currentAddr || ""); });
+  document.getElementById("menu-toggle").addEventListener("click", openDrawer);
+  document.getElementById("rail-close").addEventListener("click", closeDrawer);
+  scrim.addEventListener("click", closeDrawer);
+  var initialPage = new URLSearchParams(window.location.search).get("page") || "";
+  load(initialPage);
+})();
+</script>
+</body>
+</html>

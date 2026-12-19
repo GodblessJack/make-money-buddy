@@ -1,0 +1,39 @@
+{
+  "name": "make-money-buddy",
+  "version": "0.0.14",
+  "description": "Make Money Buddy：面向自媒体博主的 skill 集合，以单个包的形式交付给会员。",
+  "author": {
+    "name": "GodblessJack",
+    "url": "https://github.com/GodblessJack"
+  },
+  "repository": "https://github.com/GodblessJack/make-money-buddy",
+  "keywords": [
+    "content-creation",
+    "self-media",
+    "skills"
+  ],
+  "skills": [
+    "./skills/rukou/mmb-caifang",
+    "./skills/rukou/mmb-zhangnaozi",
+    "./skills/rukou/mmb-wenwen",
+    "./skills/rukou/mmb-zhenduan",
+    "./skills/xuanti/mmb-xuanti",
+    "./skills/chaijie/mmb-xiazai",
+    "./skills/chaijie/mmb-chaijie",
+    "./skills/xiegao/mmb-zhuizigao",
+    "./skills/fupan/mmb-baogao",
+    "./skills/fupan/mmb-fupan",
+    "./skills/jianji/mmb-jianji-koubo",
+    "./skills/jianji/mmb-tiepian",
+    "./skills/jianji/mmb-fengmian",
+    "./skills/jianji/mmb-fabuwenan",
+    "./skills/jianji/mmb-fabu",
+    "./skills/zhizuo/mmb-ticiqi",
+    "./skills/zhizuo/mmb-tishici",
+    "./skills/zhizuo/mmb-peiyin",
+    "./skills/zhizuo/mmb-sucai",
+    "./skills/zhizuo/mmb-donghua",
+    "./skills/zhizuo/mmb-donghua-hyperframes",
+    "./skills/yunying/mmb-haibao"
+  ]
+}

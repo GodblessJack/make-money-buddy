@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="description" content="MMB 提词器：照着逐字稿跟读录制；语音识别在这台设备上完成。" />
+    <meta name="theme-color" content="#17220F" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="{{LOGO}}" />
+    <title>{{TITLE}}</title>
+    <style>{{STYLE}}</style>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="dlv-bar topbar">
+        <a class="brand dlv-brand" href="./" aria-label="提词器">
+          <span class="brand__mark brand__mark--logo" aria-hidden="true">
+            <img src="{{LOGO}}" alt="" />
+          </span>
+          <span class="brand__text">
+            <strong>Make Money Buddy</strong>
+            <span>提词器</span>
+          </span>
+        </a>
+
+        <div class="voice-status" id="voiceStatus" role="status" aria-live="polite">
+          <span class="voice-status__dot" aria-hidden="true"></span>
+          <span id="statusLabel">准备就绪</span>
+          <button class="voice-status__stop" id="stopVoiceButton" type="button" aria-label="关闭语音跟读" hidden>×</button>
+        </div>
+
+        <div class="topbar__actions">
+          <span class="mmb-source" id="mmbSource" title="稿子从大脑里的逐字稿导入">导入自逐字稿</span>
+                    <button class="icon-button icon-button--help" id="helpButton" type="button" aria-label="查看使用说明">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M9.8 9.3a2.4 2.4 0 0 1 4.6.9c0 1.7-2.4 1.9-2.4 3.6"></path>
+              <path d="M12 17.4h.01"></path>
+            </svg>
+          </button>
+          <button class="icon-button" id="mirrorButton" type="button" aria-label="开启镜像显示" title="镜像显示">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m4.5 7 4-3v16l-4-3V7Z"></path>
+              <path d="m19.5 7-4-3v16l4-3V7Z"></path>
+            </svg>
+          </button>
+          <button class="icon-button" id="fullscreenButton" type="button" aria-label="进入全屏" title="全屏">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8.5 4H4v4.5M15.5 4H20v4.5M8.5 20H4v-4.5M15.5 20H20v-4.5"></path>
+            </svg>
+          </button>
+          <button class="edit-button" id="editButton" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m4 20 4.3-1 10.9-11a2 2 0 0 0-2.8-2.8L5.5 16 4 20Z"></path>
+              <path d="m14.8 6.8 2.8 2.8"></path>
+            </svg>
+            <span>编辑稿件</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="stage" id="stage">
+        <div class="guide" aria-hidden="true">
+          <span class="guide__line"></span>
+          <span class="guide__tick guide__tick--left"></span>
+          <span class="guide__tick guide__tick--right"></span>
+          <span class="guide__label">正在读</span>
+        </div>
+
+        <div class="script-viewport" id="scriptViewport" tabindex="0" aria-label="提词稿">
+          <article class="script-reader" id="scriptReader"></article>
+        </div>
+
+        <div class="edge-fade edge-fade--top" aria-hidden="true"></div>
+        <div class="edge-fade edge-fade--bottom" aria-hidden="true"></div>
+
+        <aside class="progress-rail" aria-label="朗读进度">
+          <span class="progress-rail__track" aria-hidden="true">
+            <span class="progress-rail__fill" id="progressRailFill"></span>
+          </span>
+          <span class="progress-rail__value" id="progressPercent">0%</span>
+        </aside>
+
+        <div class="first-run-tip" id="firstRunTip">
+          <span class="first-run-tip__spark" aria-hidden="true">✦</span>
+          <p><strong>点「开始跟读」，再说「开始」</strong><span>之后匀速滚动，语音识别负责校准位置</span></p>
+          <button id="dismissTipButton" type="button" aria-label="关闭提示">×</button>
+        </div>
+
+        <section class="wake-card" id="wakeCard" aria-live="assertive" hidden>
+          <div class="wake-card__orb" aria-hidden="true">
+            <span></span>
+            <svg viewBox="0 0 24 24">
+              <rect x="9" y="3.5" width="6" height="11" rx="3"></rect>
+              <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3M9 20h6"></path>
+            </svg>
+          </div>
+          <p class="wake-card__eyebrow" id="wakeEyebrow">麦克风已开启</p>
+          <h2 id="wakeTitle">说「<span>开始</span>」</h2>
+    <p class="wake-card__hint" id="wakeHint">然后自然朗读。自动滚动会持续，语音识别负责校准位置。</p>
+          <div class="wake-progress" id="wakeProgress" hidden>
+            <span><i id="wakeProgressBar"></i></span>
+            <strong id="wakeProgressText">首次载入中 · 0%</strong>
+          </div>
+          <button class="wake-card__skip" id="startWithoutWakeButton" type="button">不等待，直接开始</button>
+        </section>
+
+        <section class="finish-card" id="finishCard" hidden>
+          <span class="finish-card__check" aria-hidden="true">✓</span>
+          <p>本次朗读完成</p>
+                    <button id="finishRestartButton" type="button">从头再读一次</button>
+        </section>
+      </main>
+
+      
+      <footer class="dock" aria-label="提词器控制">
+        <div class="dock__inner">
+          <button class="primary-control" id="primaryButton" type="button">
+            <svg class="primary-control__play" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 5.7v12.6L18.5 12 8 5.7Z"></path>
+            </svg>
+            <svg class="primary-control__pause" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="7" y="5" width="3.5" height="14" rx="1"></rect>
+              <rect x="13.5" y="5" width="3.5" height="14" rx="1"></rect>
+            </svg>
+            <span id="primaryLabel">语音跟读</span>
+          </button>
+
+          <button class="dock-button" id="restartButton" type="button" aria-label="回到开头">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4.5 9.5V4.8M4.5 9.5h4.7"></path>
+              <path d="M5.5 9.2A7.5 7.5 0 1 1 4.8 15"></path>
+            </svg>
+          </button>
+
+          <span class="dock__divider" aria-hidden="true"></span>
+
+          <div class="pace-readout" aria-live="polite">
+            <span class="pace-readout__label" id="paceLabel">自动滚动</span>
+            <strong><span id="paceValue">180</span><small> 字/分</small></strong>
+          </div>
+
+          <div class="manual-pace" id="manualPace">
+            <button type="button" id="slowerButton" aria-label="降低滚动速度">−</button>
+            <span><strong id="manualSpeedValue">180</strong> 字/分</span>
+            <button type="button" id="fasterButton" aria-label="提高滚动速度">＋</button>
+          </div>
+
+          <div class="manual-pace font-pace" id="fontPace">
+            <button type="button" id="fontSmallerButton" aria-label="缩小字号">字−</button>
+            <span>字号</span>
+            <button type="button" id="fontLargerButton" aria-label="放大字号">字＋</button>
+          </div>
+        </div>
+      </footer>
+    </div>
+
+    <div class="drawer-backdrop" id="editorBackdrop" hidden></div>
+    <aside class="editor-drawer" id="editorDrawer" aria-labelledby="editorTitle" aria-hidden="true">
+      <div class="editor-drawer__head">
+        <div>
+          <p class="eyebrow">稿件</p>
+          <h2 id="editorTitle">编辑提词稿</h2>
+        </div>
+        <button class="drawer-close" id="closeEditorButton" type="button" aria-label="关闭编辑面板">×</button>
+      </div>
+
+      <label class="script-input-label" for="scriptInput">
+        粘贴或输入你的稿子
+        <span>换行会保留为段落。换稿会清空上一轮的识别状态，需要重新说「开始」</span>
+      </label>
+      <textarea
+        id="scriptInput"
+        spellcheck="false"
+        placeholder="把你的演讲稿粘贴到这里……"
+      ></textarea>
+
+      <div class="editor-meta">
+        <span><strong id="characterCount">0</strong> 字</span>
+        <span>预计朗读 <strong id="estimatedDuration">0 分钟</strong></span>
+      </div>
+
+      <div class="editor-tools">
+        <button class="text-button" id="loadSampleButton" type="button">载入示例稿</button>
+        <button class="text-button text-button--quiet" id="clearButton" type="button">清空</button>
+        <label class="text-button text-button--quiet file-button">
+          导入 TXT
+          <input id="fileInput" type="file" accept=".txt,text/plain" />
+        </label>
+      </div>
+
+      <div class="editor-drawer__foot">
+        <button class="secondary-button" id="cancelEditorButton" type="button">取消</button>
+        <button class="save-button" id="saveScriptButton" type="button">保存并继续</button>
+      </div>
+    </aside>
+
+    <div class="help-backdrop" id="helpBackdrop" hidden></div>
+    <section class="help-modal" id="helpModal" role="dialog" aria-modal="true" aria-labelledby="helpTitle" hidden>
+      <button class="modal-close" id="closeHelpButton" type="button" aria-label="关闭使用说明">×</button>
+      <p class="eyebrow">怎么用</p>
+      <h2 id="helpTitle">不用背稿，跟着它读</h2>
+      <ol class="help-steps">
+        <li>
+          <span>01</span>
+          <div><strong>点「开始跟读」</strong><p>语音识别就在 MMB 里完成，不上传声音；会请求麦克风权限。</p></div>
+        </li>
+        <li>
+          <span>02</span>
+          <div><strong>说「开始」</strong><p>听到后，提词稿开始跟随你。也可以点「直接开始」。</p></div>
+        </li>
+        <li>
+          <span>03</span>
+          <div><strong>自然朗读</strong><p>稿件会匀速滚动，语音识别到偏差时快速校正。说「暂停」或按空格键可停下。</p></div>
+        </li>
+      </ol>
+      <p class="help-note">
+        语音识别在浏览器里完成，不上传声音；模型随 MMB 装好，不用联网。
+      </p>
+      <p class="help-note mmb-note">
+        提词稿从大脑里的逐字稿导入，改动只留在这份提词器里、不回写大脑；要长期改稿，回到对话里改逐字稿。
+      </p>
+      <button class="help-confirm" id="helpConfirmButton" type="button">知道了</button>
+    </section>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+{{RUNTIME}}
+<script>{{BOOT}}</script>
+<script>{{APP}}</script>
+  </body>
+</html>

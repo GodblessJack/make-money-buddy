@@ -1,0 +1,15 @@
+# Vosk 浏览器识别库：出处与许可证
+
+`vosk.js` 是 **vosk-browser**（GitHub `ccoreilly/vosk-browser`）的打包文件，版本按它 README 里的安装示例为
+`vosk-browser@0.0.3`。它把 Vosk（GitHub `alphacep/vosk-api`，Apache-2.0）编成 WebAssembly，并在同一个文件里
+带了几段第三方代码，文件头保留了它们的声明：
+
+- Microsoft Corporation：一个宽松许可（文件头原文为 “Permission to use, copy, modify, and/or distribute this software
+  for any purpose with or without fee is hereby granted”）。
+- Sebastian Tschan：MIT。
+- Paul Johnston：BSD。
+
+**结论**：`vosk.js` 按 **Apache-2.0** 使用，文件内保留的 MIT / BSD / Microsoft 声明不删除。上游项目与 Vosk 本体的
+Apache-2.0 许可全文见同目录的 `LICENSE-mediapipe.txt`（Apache License 2.0 的原文；MediaPipe 与 Vosk 用的是同一份）。
+如果产品负责人要求更严格的逐文件核对，需要回到上游仓库取 `vosk-browser` 的 `LICENSE`；本机收编时手头的
+`teleprompter/` 只带了 `README.md`，没有单独的 `LICENSE` 文件。
